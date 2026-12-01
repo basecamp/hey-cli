@@ -170,6 +170,8 @@ func TestHeySkillNamesTheAppEndpointAndWhenToUseIt(t *testing.T) {
 		"exit 6 that hey can't reach the app",
 		// A refusal is the person's to act on in the app, not a reason to sign in some other way.
 		"offer no other way to do it yourself",
+		// An ask to unsubscribe is screening out, which the app answers, not a refusal to relay.
+		"HEY has no unsubscribe, so an ask to unsubscribe from a sender means screening them out: do it",
 	} {
 		if !strings.Contains(content, want) {
 			t.Errorf("embedded HEY skill does not contain %q", want)
