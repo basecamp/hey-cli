@@ -172,6 +172,9 @@ func TestHeySkillNamesTheAppEndpointAndWhenToUseIt(t *testing.T) {
 		"offer no other way to do it yourself",
 		// An ask to unsubscribe is screening out, which the app answers, not a refusal to relay.
 		"HEY has no unsubscribe, so an ask to unsubscribe from a sender means screening them out: do it",
+		"say that it contacted no one and how to screen them back in",
+		// A preflight `hey auth status` before every data command only slows the answer.
+		"Run the requested data command, with no login preflight",
 	} {
 		if !strings.Contains(content, want) {
 			t.Errorf("embedded HEY skill does not contain %q", want)
