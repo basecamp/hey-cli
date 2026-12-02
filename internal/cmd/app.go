@@ -46,11 +46,12 @@ is answered by the app, never by HEY's server, and needs no sign-in. On it:
   hey screener approve|deny <id>      screens a sender in or out
   hey draft list                      every draft, with whether HEY would send it now
   hey compose|reply ... --draft       writes a draft
-  hey draft send <id>                 asks HEY to send it: it waits until you press Send
+  hey draft send <id>                 sends it through HEY's Undo Send; an older app
+                                      waits until you press Send there
 
 meta.has_more and the notice say when a box holds more than the app has loaded;
 meta.senders_words names the fields senders wrote. Exit 6 is the door shut, 3 nobody
-signed in to the app, and 9 a send waiting for the person.`,
+signed in to the app, and 9 a send an older app holds for the person.`,
 	}
 	command.cmd.AddCommand(newAppToolsCommand())
 	command.cmd.AddCommand(newAppCallCommand())

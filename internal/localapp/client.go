@@ -4,8 +4,10 @@
 // tools/list and tools/call.
 //
 // What the door serves is the app's, not HEY's: it runs the app's own commands over the
-// mail the app holds, and a command that reaches people (a send) answers pending, waiting
-// in the app's window for the person to press Send. Nothing here can confirm one.
+// mail the app holds. A command that reaches people (a send) goes at once and answers sent,
+// as HEY's own Send does, the Outbox holding it through Undo Send; an older app answers
+// pending instead, waiting in its window for the person to press Send, and nothing here
+// can confirm one.
 package localapp
 
 import (
@@ -192,6 +194,31 @@ func (r *Result) Answer() json.RawMessage {
 		return json.RawMessage(text)
 	}
 	return nil
+}
+
+// Sent is what a send the app made at once answers: its snapshot, what went, and the
+// app's own words for it.
+type Sent struct {
+	Snapshot json.RawMessage `json:"snapshot,omitempty"`
+	Detail   string          `json:"detail,omitempty"`
+}
+
+// Sent reports a call the app answered "sent": a structured answer, not an error, whose
+// status is sent. Read as strictly as Pending, so nothing else is ever taken for a send.
+func (r *Result) Sent() (*Sent, bool) {
+	answer := r.Answer()
+	if r.IsError || answer == nil {
+		return nil, false
+	}
+	var sent struct {
+		Status   string          `json:"status"`
+		Snapshot json.RawMessage `json:"snapshot"`
+		Detail   string          `json:"detail"`
+	}
+	if err := json.Unmarshal(answer, &sent); err != nil || sent.Status != "sent" {
+		return nil, false
+	}
+	return &Sent{Snapshot: sent.Snapshot, Detail: sent.Detail}, true
 }
 
 // Pending reports a call the app answered "pending, waiting in HEY": a structured answer

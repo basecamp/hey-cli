@@ -18,9 +18,10 @@ import (
 
 // The writes the HEY app answers on an app profile: hey screener approve and deny
 // (screener.decide), hey compose --draft (draft.write), hey reply --draft (draft.reply)
-// and hey draft send (message.send). The app sends nothing without the person: a send
-// answers pending, waiting in HEY's window for them to press Send, and exits 9. A verb
-// that would send now is refused before anything happens (appSendsNow).
+// and hey draft send (message.send). hey draft send sends the draft at once, as HEY's own
+// Send does, the Outbox holding it through Undo Send; an older app answers pending instead,
+// waiting in HEY's window for the person to press Send, and exits 9. A verb that would
+// write and send in one step is refused before anything happens (appSendsNow).
 
 // appRefusesFlags refuses the first of names that was given, which the app does not take.
 func appRefusesFlags(cmd *cobra.Command, names ...string) error {
@@ -278,16 +279,16 @@ func writeAppDraft(cmd *cobra.Command, name string, result *localapp.Result, thr
 	}
 	send := appCommandLine(fmt.Sprintf("draft send %d", draft.ID))
 	return writeMutationLine(cmd,
-		line+" Ask HEY to send it with: "+send,
+		line+" Send it with: "+send,
 		fmt.Sprintf("Draft %d saved; nothing has been sent", draft.ID),
 		data,
-		output.WithBreadcrumbs(output.Breadcrumb{Action: "send", Command: send, Description: "Ask HEY to send it: it waits in HEY until the person presses Send"}),
+		output.WithBreadcrumbs(output.Breadcrumb{Action: "send", Command: send, Description: "Send it through HEY's Undo Send, once the person says to"}),
 	)
 }
 
-// runApp asks the app to send a draft it holds. The app never sends it on its own: it
-// shows the person the draft and waits for them to press Send, so the answer is pending,
-// exit 9, and anything else it answers is never read as a send.
+// runApp asks the app to send a draft it holds. The app sends it at once and answers
+// sent; an older one shows the person the draft and waits for them to press Send, which
+// answers pending, exit 9. Anything else it answers is read as neither.
 func (c *draftSendCommand) runApp(cmd *cobra.Command, args []string) error {
 	draftID, err := parseDraftID(args[0])
 	if err != nil {
@@ -296,6 +297,9 @@ func (c *draftSendCommand) runApp(cmd *cobra.Command, args []string) error {
 	result, err := callAppTool(cmd, "message.send", map[string]any{"draft": draftID})
 	if err != nil {
 		return err
+	}
+	if sent, ok := result.Sent(); ok {
+		return writeAppSent(cmd, draftID, sent)
 	}
 	if pending, ok := result.Pending(); ok {
 		return writeAppPending(cmd, pending)
@@ -306,7 +310,7 @@ func (c *draftSendCommand) runApp(cmd *cobra.Command, args []string) error {
 	}
 	return &apierr.Error{
 		Code:    apierr.CodeAPI,
-		Message: terminal.SanitizeLine("The HEY app's answer to message.send is not a send waiting for you, and it may have done something: " + answer),
+		Message: terminal.SanitizeLine("The HEY app's answer to message.send is neither sent nor waiting for you, and it may have done something: " + answer),
 		Hint:    "Check in HEY what it did before running it again",
 	}
 }
@@ -316,6 +320,44 @@ func (c *draftSendCommand) runApp(cmd *cobra.Command, args []string) error {
 type appSendSnapshot struct {
 	To      []string `json:"to"`
 	Subject string   `json:"subject"`
+}
+
+// writeAppSent says the app sent the draft: it went to HEY's Outbox, which holds it
+// through Undo Send, then sends it. The answer keeps the draft's id, as the server's
+// hey draft send does, with what went.
+func writeAppSent(cmd *cobra.Command, draftID int64, sent *localapp.Sent) error {
+	summary := fmt.Sprintf("Draft %d sent: HEY's Outbox holds it through Undo Send, then it goes", draftID)
+	var snapshot appSendSnapshot
+	_ = json.Unmarshal(sent.Snapshot, &snapshot)
+
+	switch writer.EffectiveFormat() {
+	case output.FormatStyled:
+		out := cmd.OutOrStdout()
+		fmt.Fprintf(out, "Draft %d sent. HEY's Outbox holds it through Undo Send, then it goes.\n", draftID)
+		if len(snapshot.To) > 0 {
+			fmt.Fprintln(out, "  To:      "+terminal.SanitizeLine(strings.Join(snapshot.To, ", ")))
+		}
+		if snapshot.Subject != "" {
+			fmt.Fprintln(out, "  Subject: "+terminal.SanitizeLine(snapshot.Subject))
+		}
+		return nil
+	case output.FormatIDs, output.FormatCount:
+		if writer.EffectiveFormat() == output.FormatIDs {
+			fmt.Fprintln(cmd.OutOrStdout(), draftID)
+		}
+		fmt.Fprintln(cmd.ErrOrStderr(), summary)
+		return nil
+	default:
+		data := map[string]any{"id": draftID, "status": "sent"}
+		var value any
+		if len(sent.Snapshot) > 0 && decodeJSONExactly(string(sent.Snapshot), &value) == nil {
+			data["snapshot"] = value
+		}
+		if sent.Detail != "" {
+			data["detail"] = terminal.SanitizeLine(sent.Detail)
+		}
+		return writeOK(data, output.WithSummary(summary), output.WithMeta("status", "sent"))
+	}
 }
 
 // writeAppPending says a send waits in HEY's window, and returns ErrPending so the run

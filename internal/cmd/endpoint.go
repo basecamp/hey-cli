@@ -116,8 +116,8 @@ var appRoutes = map[string]bool{
 	"hey screener list":    true,
 	"hey screener history": true,
 	"hey draft list":       true,
-	// The writes its door serves: a screening decision, a draft written, and a send that
-	// waits for the person. A verb that would send now is refused (appSendsNow).
+	// The writes its door serves: a screening decision, a draft written, and a send of a
+	// saved draft. A verb that would write and send in one step is refused (appSendsNow).
 	"hey screener approve": true,
 	"hey screener deny":    true,
 	"hey compose":          true,
@@ -125,10 +125,10 @@ var appRoutes = map[string]bool{
 	"hey draft send":       true,
 }
 
-// appSendsNow reports a command that would send mail now. The app sends nothing without
-// the person: it saves a draft, and hey draft send asks HEY to send it, which waits for
-// them to press Send. So these are refused before anything happens, never turned into a
-// draft quietly, which would make the word send mean two things.
+// appSendsNow reports a command that would write mail and send it in one step. The app's
+// door sends only a draft it holds: it saves a draft, and hey draft send sends it. So these
+// are refused before anything happens, never turned into a draft quietly, which would make
+// the word send mean two things.
 func appSendsNow(cmd *cobra.Command) bool {
 	switch cmd.CommandPath() {
 	case "hey compose":
@@ -146,7 +146,7 @@ func appSendsNow(cmd *cobra.Command) bool {
 }
 
 // appSendRefusal points a command that would send now at the draft it can write instead,
-// and at hey draft send, which asks HEY to send it.
+// and at hey draft send, which sends it.
 func appSendRefusal(cmd *cobra.Command) error {
 	path := cmd.CommandPath()
 	instead := "add --draft to save it in HEY instead"
@@ -154,8 +154,8 @@ func appSendRefusal(cmd *cobra.Command) error {
 		instead = "write a draft with " + appCommandLine("compose --draft") + " or " + appCommandLine("reply <thread-id> --draft") + " instead"
 	}
 	return apierr.ErrUsageHint(
-		fmt.Sprintf("%s would send now, and the HEY app on this computer sends nothing without you: %s", path, instead),
-		"Then ask HEY to send it with "+appCommandLine("draft send <id>")+": it waits in HEY until you press Send")
+		fmt.Sprintf("%s would write and send in one step, and the HEY app on this computer sends only a draft it holds: %s", path, instead),
+		"Then send it with "+appCommandLine("draft send <id>"))
 }
 
 // appOffers refuses a command the app endpoint does not answer. Commands that read no
@@ -325,9 +325,9 @@ func appRefusal(name string, arguments map[string]any, result *localapp.Result) 
 		refusal.Message = terminal.SanitizeLine(fmt.Sprintf("The HEY app's session ended while it ran %s: it may have been done", name))
 		refusal.Hint = "Check in HEY whether it was done before running it again"
 		if name == "message.send" {
-			// A send never goes without the person, so "done" is at most a wait.
-			refusal.Message = "The HEY app's session ended while it took the send: it may be waiting in HEY for you to press Send, and nothing has been sent without you"
-			refusal.Hint = "Look in HEY before asking again"
+			// The app sends at once, so it may have gone; an older one may hold it waiting.
+			refusal.Message = "The HEY app's session ended while it took the send: it may have gone, or be waiting in HEY for you to press Send"
+			refusal.Hint = "Look in HEY's Sent and Drafts before sending it again"
 		}
 	case why == "saved_not_listed":
 		refusal.Message = terminal.SanitizeLine(fmt.Sprintf("The HEY app saved draft %v but couldn't list it back: it may be gone or changed", reason["draft"]))
@@ -342,6 +342,19 @@ func appRefusal(name string, arguments map[string]any, result *localapp.Result) 
 		// No confirmation waits and no sheet shows: HEY would refuse it at Send.
 		refusal.Message = terminal.SanitizeLine(fmt.Sprintf("The HEY app won't send draft %v: it goes from %v, which this account no longer sends from", reason["draft"], reason["from"]))
 		refusal.Hint = "Change From in HEY, or write a new draft with " + appCommandLine("compose --draft")
+	case why == "changed" && name == "message.send":
+		// Read again as it went, the draft no longer read as it was asked to send.
+		refusal.Code = apierr.CodeConflict
+		refusal.Message = terminal.SanitizeLine(fmt.Sprintf("The HEY app sent nothing: draft %v changed as it went", arguments["draft"]))
+		refusal.Hint = "Read it again with " + appCommandLine("draft list") + " before sending it"
+	case why == "gone" && name == "message.send":
+		// An equal send, as one asked twice, was answered first.
+		refusal.Code = apierr.CodeConflict
+		refusal.Message = terminal.SanitizeLine(fmt.Sprintf("The HEY app sent nothing more: draft %v's send was answered already", arguments["draft"]))
+		refusal.Hint = "Look in HEY's Sent before sending it again"
+	case why == "refused" && name == "message.send":
+		refusal.Message = terminal.SanitizeLine(fmt.Sprintf("The HEY app sent nothing: draft %v can't go right now, so it's still in Drafts", arguments["draft"]))
+		refusal.Hint = "Finish it in HEY"
 	case why == "disabled" && name == "message.send":
 		// The draft is there, but not one HEY would ask to send now; available lists those it would.
 		refusal.Code = apierr.CodeUsage

@@ -350,8 +350,8 @@ func TestAppReplyDraftRefusesWhatTheAppDoesNotTake(t *testing.T) {
 	}
 }
 
-// A verb that would send now is refused on the app before anything happens, pointing at
-// --draft and then hey draft send, which waits for the person.
+// A verb that would write and send in one step is refused on the app before anything
+// happens, pointing at --draft and then hey draft send.
 func TestAppRefusesWhatWouldSendNow(t *testing.T) {
 	door := appWritesDoor(t)
 	appTestHome(t, door.Path, true)
@@ -374,7 +374,66 @@ func TestAppRefusesWhatWouldSendNow(t *testing.T) {
 	}
 }
 
-// hey draft send on the app asks HEY to send, and HEY waits for the person: exit 9,
+// hey draft send on the app sends at once, as HEY's Send does: exit 0, meta.status sent,
+// the draft's id with what went, and words that say it went through Undo Send.
+func TestAppDraftSendSendsAtOnce(t *testing.T) {
+	door := appWritesDoor(t)
+	door.Answer("message.send", map[string]any{
+		"status": "sent",
+		"snapshot": map[string]any{
+			"draft": 9001, "account": "jason@example.com", "from": "jason@example.com",
+			"to": []string{"marcus@example.com"}, "cc": []string{}, "bcc": []string{},
+			"subject": "Re: Stint plan for Saturday", "body": "Works for me", "rich": false,
+			"attachments": []any{}, "thread": 801,
+		},
+		"detail": "On its way. It waits in your Outbox until it goes.",
+	})
+	appTestHome(t, door.Path, true)
+
+	stdout, _, err := runProfileCLI(t, "draft", "send", "9001", "--json")
+	if err != nil {
+		t.Fatalf("err = %v", err)
+	}
+	response := appEnvelope(t, stdout)
+	if response.Meta["status"] != "sent" || response.Meta["endpoint"] != "app" ||
+		!strings.Contains(response.Summary, "Draft 9001 sent") || !strings.Contains(response.Summary, "Undo Send") {
+		t.Errorf("meta = %v, summary %q", response.Meta, response.Summary)
+	}
+	data := appData[map[string]any](t, response)
+	if data["status"] != "sent" || fmt.Sprint(data["id"]) != "9001" || data["snapshot"] == nil ||
+		data["detail"] != "On its way. It waits in your Outbox until it goes." {
+		t.Errorf("data = %v", data)
+	}
+	calls := appCalls(t, door)
+	if len(calls) != 1 || calls[0].Name != "message.send" || fmt.Sprint(calls[0].Arguments["draft"]) != "9001" {
+		t.Errorf("calls = %+v", calls)
+	}
+
+	styled, _, err := runProfileCLI(t, "draft", "send", "9001", "--styled")
+	if err != nil || !strings.Contains(styled, "Draft 9001 sent") || !strings.Contains(styled, "marcus@example.com") ||
+		strings.Contains(styled, "Waiting in HEY") {
+		t.Errorf("styled = %q, err = %v", styled, err)
+	}
+	ids, stderr, err := runProfileCLI(t, "draft", "send", "9001", "--ids-only")
+	if err != nil || ids != "9001\n" || !strings.Contains(stderr, "Draft 9001 sent") {
+		t.Errorf("--ids-only = %q, stderr %q, err = %v", ids, stderr, err)
+	}
+}
+
+// A refusal that says sent is still a refusal: only a structured answer that is no error
+// reads as a send.
+func TestAppDraftSendRefusalSayingSentIsNotASend(t *testing.T) {
+	door := appWritesDoor(t)
+	door.Refuse("message.send", map[string]any{"status": "sent"})
+	appTestHome(t, door.Path, true)
+
+	stdout, _, err := runProfileCLI(t, "draft", "send", "9001", "--json")
+	if output.ExitCodeFor(err) != output.ExitAPI || strings.Contains(stdout, `"sent"`) {
+		t.Fatalf("stdout %q, err = %v", stdout, err)
+	}
+}
+
+// hey draft send on an older app asks HEY to send, and HEY waits for the person: exit 9,
 // meta.status pending, and words that never say it was sent.
 func TestAppDraftSendWaitsInHEY(t *testing.T) {
 	door := appWritesDoor(t)
@@ -409,7 +468,7 @@ func TestAppDraftSendWaitsInHEY(t *testing.T) {
 	}
 }
 
-// An answer to message.send that is not pending is never read as a send.
+// An answer to message.send that is neither sent nor pending is never read as a send.
 func TestAppDraftSendAnswerNotPendingIsNotASend(t *testing.T) {
 	door := appWritesDoor(t)
 	door.Answer("message.send", map[string]any{"sent": true})
@@ -447,7 +506,13 @@ func TestAppWriteRefusalsSayWhatToDo(t *testing.T) {
 		{"drafts unloaded", "message.send", map[string]any{"error": "unavailable"},
 			[]string{"draft", "send", "9001"}, output.ExitAPI, "once the app has synced"},
 		{"send cut off", "message.send", map[string]any{"error": "session_ended"},
-			[]string{"draft", "send", "9001"}, output.ExitAPI, "nothing has been sent without you"},
+			[]string{"draft", "send", "9001"}, output.ExitAPI, "it may have gone"},
+		{"changed as it went", "message.send", map[string]any{"error": "changed", "detail": "Nothing was sent."},
+			[]string{"draft", "send", "9001"}, output.ExitUsage, "draft 9001 changed as it went"},
+		{"answered already", "message.send", map[string]any{"error": "gone"},
+			[]string{"draft", "send", "9001"}, output.ExitUsage, "answered already"},
+		{"refused at send", "message.send", map[string]any{"error": "refused"},
+			[]string{"draft", "send", "9001"}, output.ExitAPI, "still in Drafts"},
 		{"signed out", "message.send", map[string]any{"error": "signed_out"},
 			[]string{"draft", "send", "9001"}, output.ExitAuth, "Sign in"},
 		{"not an address", "draft.write", map[string]any{"error": "not_an_address", "arg": "to", "given": []any{"marcus"}},
