@@ -418,6 +418,10 @@ func TestAppDraftSendSendsAtOnce(t *testing.T) {
 	if err != nil || ids != "9001\n" || !strings.Contains(stderr, "Draft 9001 sent") {
 		t.Errorf("--ids-only = %q, stderr %q, err = %v", ids, stderr, err)
 	}
+	count, stderr, err := runProfileCLI(t, "draft", "send", "9001", "--count")
+	if err != nil || count != "1\n" || !strings.Contains(stderr, "Draft 9001 sent") {
+		t.Errorf("--count = %q, stderr %q, err = %v", count, stderr, err)
+	}
 }
 
 // A refusal that says sent is still a refusal: only a structured answer that is no error

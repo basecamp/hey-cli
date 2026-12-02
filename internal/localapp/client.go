@@ -158,8 +158,11 @@ func (c *Client) Call(ctx context.Context, name string, arguments map[string]any
 		return nil, err
 	}
 	// MCP's result always carries content. One that does not is no answer, unless it says
-	// it is pending, which is never read as anything less.
-	if _, pending := result.Pending(); result.Content == nil && !pending {
+	// it is pending or sent, which are never read as anything less: a send that went, read
+	// as a failure, could be sent again.
+	_, pending := result.Pending()
+	_, sent := result.Sent()
+	if result.Content == nil && !pending && !sent {
 		return nil, &ProtocolError{Method: "tools/call", Reason: "the result carries no content"}
 	}
 	return &result, nil
@@ -210,15 +213,18 @@ func (r *Result) Sent() (*Sent, bool) {
 	if r.IsError || answer == nil {
 		return nil, false
 	}
-	var sent struct {
-		Status   string          `json:"status"`
-		Snapshot json.RawMessage `json:"snapshot"`
-		Detail   string          `json:"detail"`
+	var status struct {
+		Status string `json:"status"`
 	}
-	if err := json.Unmarshal(answer, &sent); err != nil || sent.Status != "sent" {
+	if err := json.Unmarshal(answer, &status); err != nil || status.Status != "sent" {
 		return nil, false
 	}
-	return &Sent{Snapshot: sent.Snapshot, Detail: sent.Detail}, true
+	// Read apart from the status, so a field of another shape never unmakes a send that went.
+	var fields map[string]json.RawMessage
+	_ = json.Unmarshal(answer, &fields)
+	var detail string
+	_ = json.Unmarshal(fields["detail"], &detail)
+	return &Sent{Snapshot: fields["snapshot"], Detail: detail}, true
 }
 
 // Pending reports a call the app answered "pending, waiting in HEY": a structured answer

@@ -346,6 +346,21 @@ func TestAPendingAnswerWithNoContentIsStillPending(t *testing.T) {
 	}
 }
 
+// A send that went, answered with no content, is still a send that went: read as a
+// failure, it could be sent again.
+func TestASentAnswerWithNoContentIsStillSent(t *testing.T) {
+	door := localapptest.Start(t)
+	door.AnswerRaw("message.send", map[string]any{"structuredContent": map[string]any{"status": "sent", "detail": 7}})
+
+	result, err := dial(t, door.Path).Call(context.Background(), "message.send", map[string]any{"draft": 99})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := result.Sent(); !ok {
+		t.Errorf("not sent: %+v", result)
+	}
+}
+
 // Each call is bounded by its own context, not by the one the dial was given, which here
 // has no deadline at all.
 func TestACallThatGoesUnansweredTimesOutOnItsOwnContext(t *testing.T) {

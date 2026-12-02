@@ -329,6 +329,14 @@ func writeAppSent(cmd *cobra.Command, draftID int64, sent *localapp.Sent) error 
 	summary := fmt.Sprintf("Draft %d sent: HEY's Outbox holds it through Undo Send, then it goes", draftID)
 	var snapshot appSendSnapshot
 	_ = json.Unmarshal(sent.Snapshot, &snapshot)
+	data := map[string]any{"id": draftID, "status": "sent"}
+	var value any
+	if len(sent.Snapshot) > 0 && decodeJSONExactly(string(sent.Snapshot), &value) == nil {
+		data["snapshot"] = value
+	}
+	if sent.Detail != "" {
+		data["detail"] = terminal.SanitizeLine(sent.Detail)
+	}
 
 	switch writer.EffectiveFormat() {
 	case output.FormatStyled:
@@ -342,20 +350,11 @@ func writeAppSent(cmd *cobra.Command, draftID int64, sent *localapp.Sent) error 
 		}
 		return nil
 	case output.FormatIDs, output.FormatCount:
-		if writer.EffectiveFormat() == output.FormatIDs {
-			fmt.Fprintln(cmd.OutOrStdout(), draftID)
-		}
+		// A list of one, as a draft written is, so --ids-only prints the draft's id and
+		// --count 1: a send that went never reads as nothing done. The words go to stderr.
 		fmt.Fprintln(cmd.ErrOrStderr(), summary)
-		return nil
+		return writeOK([]map[string]any{data})
 	default:
-		data := map[string]any{"id": draftID, "status": "sent"}
-		var value any
-		if len(sent.Snapshot) > 0 && decodeJSONExactly(string(sent.Snapshot), &value) == nil {
-			data["snapshot"] = value
-		}
-		if sent.Detail != "" {
-			data["detail"] = terminal.SanitizeLine(sent.Detail)
-		}
 		return writeOK(data, output.WithSummary(summary), output.WithMeta("status", "sent"))
 	}
 }
