@@ -111,6 +111,7 @@ func pendingExitCodeRow() string {
 		return ""
 	}
 	return `  9  Waiting in HEY: the HEY app on this computer holds a send for the person
-     to confirm, and nothing has been sent (a profile whose endpoint is the app).
+     to confirm, and nothing has been sent (a profile whose endpoint is an older
+     HEY app).
 `
 }

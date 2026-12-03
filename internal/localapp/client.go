@@ -4,8 +4,10 @@
 // tools/list and tools/call.
 //
 // What the door serves is the app's, not HEY's: it runs the app's own commands over the
-// mail the app holds, and a command that reaches people (a send) answers pending, waiting
-// in the app's window for the person to press Send. Nothing here can confirm one.
+// mail the app holds. A command that reaches people (a send) goes at once and answers sent,
+// as HEY's own Send does, the Outbox holding it through Undo Send; an older app answers
+// pending instead, waiting in its window for the person to press Send, and nothing here
+// can confirm one.
 package localapp
 
 import (
@@ -156,8 +158,11 @@ func (c *Client) Call(ctx context.Context, name string, arguments map[string]any
 		return nil, err
 	}
 	// MCP's result always carries content. One that does not is no answer, unless it says
-	// it is pending, which is never read as anything less.
-	if _, pending := result.Pending(); result.Content == nil && !pending {
+	// it is pending or sent, which are never read as anything less: a send that went, read
+	// as a failure, could be sent again.
+	_, pending := result.Pending()
+	_, sent := result.Sent()
+	if result.Content == nil && !pending && !sent {
 		return nil, &ProtocolError{Method: "tools/call", Reason: "the result carries no content"}
 	}
 	return &result, nil
@@ -192,6 +197,34 @@ func (r *Result) Answer() json.RawMessage {
 		return json.RawMessage(text)
 	}
 	return nil
+}
+
+// Sent is what a send the app made at once answers: its snapshot, what went, and the
+// app's own words for it.
+type Sent struct {
+	Snapshot json.RawMessage `json:"snapshot,omitempty"`
+	Detail   string          `json:"detail,omitempty"`
+}
+
+// Sent reports a call the app answered "sent": a structured answer, not an error, whose
+// status is sent. Read as strictly as Pending, so nothing else is ever taken for a send.
+func (r *Result) Sent() (*Sent, bool) {
+	answer := r.Answer()
+	if r.IsError || answer == nil {
+		return nil, false
+	}
+	var status struct {
+		Status string `json:"status"`
+	}
+	if err := json.Unmarshal(answer, &status); err != nil || status.Status != "sent" {
+		return nil, false
+	}
+	// Read apart from the status, so a field of another shape never unmakes a send that went.
+	var fields map[string]json.RawMessage
+	_ = json.Unmarshal(answer, &fields)
+	var detail string
+	_ = json.Unmarshal(fields["detail"], &detail)
+	return &Sent{Snapshot: fields["snapshot"], Detail: detail}, true
 }
 
 // Pending reports a call the app answered "pending, waiting in HEY": a structured answer
