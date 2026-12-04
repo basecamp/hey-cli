@@ -61,8 +61,12 @@ skip passed. A list or clock read that fails is retried on that backoff, and an
 interrupt during one ends quietly (`skipFailed`). A calendar's 409 skips the same way. `resync` is an event of its own — reported by default,
 left out by `--events new` — so a script for new mail never runs on one. With
 `--label`, a genuine label gain on a thread the watch already saw without the folder
-also counts as new (`classify` in `watch.go`), so `--events new` reports it; a late
-tag on a thread never seen before still needs `--events updated`. The Omarchy bar plugin toasts from those lines itself (app-name, glyph,
+also counts as new (`classify` in `watch.go`), so `--events new` reports it; a thread
+already filed under one selected label is not new when it later gains another, and a
+late tag on a thread never seen before still needs `--events updated`. A 409 skip-ahead
+clears the label baseline (`seenPostings` and `labeledPostings`), since the watch never
+read the gap, so a later update is not a late label gain; the resync line, when one is
+reported, already marks that gap. The Omarchy bar plugin toasts from those lines itself (app-name, glyph,
 click-to-focus and the replace-not-stack id all live in the plugin), and nothing
 desktop-shaped lives in `watch*.go`.
 

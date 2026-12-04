@@ -1902,3 +1902,101 @@ func TestWatchLabelReAddCountsAsNew(t *testing.T) {
 		t.Errorf("event = %+v, want posting 9003 with new true", event)
 	}
 }
+
+func TestWatchMultipleLabelsNotANewGain(t *testing.T) {
+	watch, out := newTestWatch("new")
+	watch.labels = []watchEventLabel{{ID: 789, Name: "agent-trades"}, {ID: 12, Name: "Receipts"}}
+	box := watch.boxes[24088]
+	before := watchStarted.Add(-time.Hour)
+
+	firstLabel := generated.Posting{
+		Id:       9001,
+		AppUrl:   "https://app.hey.com/topics/5511",
+		ActiveAt: before,
+		Folders:  []generated.Folder{{Id: 789, Name: "agent-trades"}},
+	}
+	first := watch.classify(box, firstLabel)
+	if *first {
+		t.Fatal("first sighting of old labeled mail should not be new")
+	}
+	if watch.report(context.Background(), watchEvent{Change: "updated", At: "2026-08-18T09:14:22.031Z", PostingID: 9001, New: first}, box, &firstLabel) {
+		t.Error("catch-up labeled mail should be dropped under --events new")
+	}
+
+	bothLabels := generated.Posting{
+		Id:       9001,
+		AppUrl:   "https://app.hey.com/topics/5511",
+		ActiveAt: before,
+		Folders: []generated.Folder{
+			{Id: 789, Name: "agent-trades"},
+			{Id: 12, Name: "Receipts"},
+		},
+	}
+	gained := watch.classify(box, bothLabels)
+	if *gained {
+		t.Fatal("a thread already filed under one selected label should not count as new when it gains another")
+	}
+	if watch.report(context.Background(), watchEvent{Change: "updated", At: "2026-08-18T09:15:00.000Z", PostingID: 9001, New: gained}, box, &bothLabels) {
+		t.Error("a second selected label should not pass --events new")
+	}
+	if out.Len() != 0 {
+		t.Errorf("wrote %q, want nothing for a second selected label", out.String())
+	}
+}
+
+func TestWatchSkipAheadForgetsLabelBaseline(t *testing.T) {
+	skipHEY(t, func(http.ResponseWriter, *http.Request) bool { return false })
+	watch, out, _ := behindWatch(t)
+	watch.labels = []watchEventLabel{{ID: 789, Name: "agent-trades"}}
+	watch.changes = map[string]bool{"new": true}
+	box := watch.boxes[24088]
+	before := watchStarted.Add(-time.Hour)
+
+	unlabeled := generated.Posting{Id: 9001, AppUrl: "https://app.hey.com/topics/5511", ActiveAt: before}
+	if *watch.classify(box, unlabeled) {
+		t.Fatal("first sighting of old unlabeled mail should not be new")
+	}
+	if err := readBehind(context.Background(), watch, "box"); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(watch.seenPostings) != 0 || len(watch.labeledPostings) != 0 {
+		t.Fatalf("seen = %v, labeled = %v; want the label baseline forgotten after a skip-ahead", watch.seenPostings, watch.labeledPostings)
+	}
+
+	labeled := generated.Posting{
+		Id:       9001,
+		AppUrl:   "https://app.hey.com/topics/5511",
+		ActiveAt: before,
+		Folders:  []generated.Folder{{Id: 789, Name: "agent-trades"}},
+	}
+	gained := watch.classify(box, labeled)
+	if *gained {
+		t.Fatal("a label added across a skip-ahead should not count as a new gain")
+	}
+	if watch.report(context.Background(), watchEvent{Change: "updated", At: "2026-08-18T09:15:00.000Z", PostingID: 9001, New: gained}, box, &labeled) {
+		t.Error("a label added across a skip-ahead should not pass --events new")
+	}
+
+	fresh := generated.Posting{Id: 9002, AppUrl: "https://app.hey.com/topics/5512", ActiveAt: before}
+	if *watch.classify(box, fresh) {
+		t.Fatal("first sighting of old unlabeled mail should not be new")
+	}
+	freshLabeled := generated.Posting{
+		Id:       9002,
+		AppUrl:   "https://app.hey.com/topics/5512",
+		ActiveAt: before,
+		Folders:  []generated.Folder{{Id: 789, Name: "agent-trades"}},
+	}
+	genuine := watch.classify(box, freshLabeled)
+	if !*genuine {
+		t.Fatal("a label gain the watch sees after a skip-ahead should still count as new")
+	}
+	if !watch.report(context.Background(), watchEvent{Change: "updated", At: "2026-08-18T09:16:00.000Z", PostingID: 9002, New: genuine}, box, &freshLabeled) {
+		t.Fatal("a label gain seen after a skip-ahead should pass --events new")
+	}
+
+	lines := watchLines(t, out)
+	if len(lines) != 1 || lines[0]["posting_id"] != float64(9002) || lines[0]["new"] != true {
+		t.Errorf("wrote %v, want only posting 9002 as a genuine gain", lines)
+	}
+}

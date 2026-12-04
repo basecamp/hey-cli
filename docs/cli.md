@@ -378,9 +378,13 @@ is judged across all of them — a reply in The Feed and then a move into the Im
 `hey label list`), and each reported line includes `label` `{id,name}`. With `--events new`,
 that means new mail that already carries the label, and a thread this watch already saw
 without the label that later gains it when the feed returns an update with the folder. A
-late tag on a thread the watch has never seen still needs `--events updated` (or `updated`
-alongside `new`). The one-liner above is what any desktop does with it; on Omarchy the bar
-plugin reads the same lines and sends one batched, replacing toast instead.
+thread already filed under one selected label is not new when it later gains another. A
+409 skip-ahead forgets the label baseline, since the watch never read the gap, so a later
+update is not a late label gain; the resync line, when one is reported, already marks that
+gap. A late tag on a thread the watch has never seen still needs `--events updated` (or
+`updated` alongside `new`). The one-liner above is what any desktop does with it; on
+Omarchy the bar plugin reads the same lines and sends one batched, replacing toast
+instead.
 
 The calendars are followed too, by default. A changed event, todo, habit or journal entry
 is a `recording_added`, `recording_updated` or `recording_deleted` line naming its

@@ -103,10 +103,13 @@ changes (added, updated, deleted, new, resync) does the same.
 --label keeps only mail already filed under that label (by id or name, from
 hey label list). --events new reports new mail that already has the label, and a
 thread this watch already saw without the label that later gains it when the feed
-returns an update with the folder. A late tag on a thread the watch has never seen
-still needs --events updated (or updated alongside new). Deletions and resyncs
-carry no folders, so they are left out while --label is set. Each reported line
-includes label {id,name}.
+returns an update with the folder. A thread already filed under one selected label
+is not new when it later gains another. A late tag on a thread the watch has never
+seen still needs --events updated (or updated alongside new). A 409 skip-ahead
+forgets the label baseline, since the watch never read the gap, so a later update
+is not a late "gained the label" alert; the resync line, when one is reported,
+already marks that gap. Deletions and resyncs carry no folders, so they are left
+out while --label is set. Each reported line includes label {id,name}.
 
 Besides the thread changes, three lines describe the watch itself: "ready" once every box
 and calendar is caught up and the subscription is live (again after every reconnect's
@@ -145,7 +148,7 @@ Ready and disconnected are written to stdout only.`,
 
 	flags := watchCommand.cmd.Flags()
 	flags.StringArrayVar(&watchCommand.boxes, "box", nil, "Box whose changes to report, by name or ID (repeatable, defaults to all; every box is followed either way, so new mail is judged across all of them)")
-	flags.StringArrayVar(&watchCommand.labels, "label", nil, "Label whose mail to report, by name or ID (repeatable; calendars off; only mail already filed under the label)")
+	flags.StringArrayVar(&watchCommand.labels, "label", nil, "Label whose mail to report, by name or ID (repeatable; calendars off; only mail already filed under the label; a thread already filed under one selected label is not new when it gains another; a 409 skip-ahead forgets the label baseline)")
 	flags.StringSliceVar(&watchCommand.events, "events", defaultChanges, "Changes to report: added, updated, deleted, resync and new for mail; recording_added, recording_updated, recording_deleted, calendar_added, calendar_updated, calendar_deleted and calendar_resync for the calendars")
 	flags.StringVar(&watchCommand.since, "since", "", "Report changes since this time first (RFC 3339 or YYYY-MM-DD)")
 	flags.StringVar(&watchCommand.asyncScript, "run-async", "", "Shell command to spawn per change, without waiting for it")
@@ -831,6 +834,15 @@ func (w *postingsWatch) recoverBox(ctx context.Context, box *watchedBox) error {
 	return w.readBox(ctx, box)
 }
 
+// resetLabelBaseline forgets the label match state a skip-ahead invalidated. The
+// watch never read the gap, so a label added there is not a gain it saw; clearing
+// seenPostings as well as labeledPostings keeps the next sighting from counting as
+// a gain on its own.
+func (w *postingsWatch) resetLabelBaseline() {
+	clear(w.seenPostings)
+	clear(w.labeledPostings)
+}
+
 // classify decides whether a posting is new mail and records it, in that order.
 // With --label, a thread this watch already saw without the label that later
 // gains it counts as new, so --events new reports that filing. Match state is
@@ -957,6 +969,7 @@ func (w *postingsWatch) skipAhead(ctx context.Context, box *watchedBox) (time.Ti
 		cursor.Since = watchStartSince(now)
 		box.cursor = cursor
 		w.newMail.skippedTo(box.id, cursor)
+		w.resetLabelBaseline()
 		return now, true, nil
 	}
 
