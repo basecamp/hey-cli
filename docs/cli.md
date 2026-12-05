@@ -520,31 +520,21 @@ stdout, so the JSON isn't printed as well.
 
 ```bash
 hey sync                           # incremental sync of boxes, clearances, bodies, and avatars
-hey sync --box imbox --limit 50    # sync one box and cap body hydration
-hey sync --no-bodies               # index-only pass (boxes, clearances, avatars)
-hey sync --full                    # re-walk full mailbox history
+hey sync --full                    # re-walk full mailbox history and reconcile membership
 hey watch --sync                   # keep the local mail store updated continuously
-hey search "quarterly" --live      # bypass the local store and query the HEY API directly
 ```
 
 `hey sync` and `hey watch --sync` populate a local SQLite WAL + FTS5 database at
 `~/.local/share/hey/mail.db` (override with `HEY_DB_PATH`) and cache contact avatars under
 `~/.local/share/hey/avatars/` (override with `HEY_AVATARS_DIR`). The database is bound to the
 verified server origin and HEY user ID; switching users requires a separate `HEY_DB_PATH` or
-removing the existing cache.
+removing the existing cache. Reading or hydrating threads never marks them seen, and
+organization mutations (`seen`, `unseen`, `move`, `trash`, `spam`, `bubble`, `screener`,
+`reply`, `compose`, `forward`, `thread comment`, `thread update`) write through to `mail.db`
+on success.
 
-When the local store is synced for the active user and server, `hey box list`,
-`hey box view`, `hey search`, `hey thread read`, `hey screener list`, and `hey bubble list`
-read from it automatically for sub-millisecond responses and fall back to the HEY API whenever
-requested data is missing, unsynced, or requires server-only filters (`--in trash`, `--label`,
-`--attachment`). Pass `--live` on any invocation to bypass the local store and query the HEY
-API directly. Reading a thread never marks it seen, and organization mutations (`seen`, `unseen`,
-`move`, `trash`, `spam`, `bubble`, `ignore`, `screener`, `reply`, `compose`, `forward`,
-`thread comment`, `thread update`) write through to `mail.db` on success.
-
-Every CLI invocation (excluding shell completion probes) appends a JSON line to
-`~/.local/share/hey/cli-audit.jsonl` (override with `HEY_AUDIT_LOG`) recording the timestamp,
-command path and flag names, whether the command mutates server state, exit code, and duration.
+Set `HEY_AUDIT_LOG=/path/to/cli-audit.jsonl` to opt into appending a JSON line per CLI
+invocation recording timestamp, arguments (with `--token` redacted), exit code, and duration.
 
 ## Calendars
 

@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,7 +31,6 @@ var (
 	styledFlag  bool
 	agentFlag   bool
 	statsFlag   bool
-	liveFlag    bool
 	jqFlag      string
 	versionFlag bool
 	verboseFlag int
@@ -54,7 +52,6 @@ func newRootCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
-			auditSessionFromContext(cmd.Context()).noteCommand(cmd)
 			answeringEndpoint = ""
 			jqRequested := cmd.Flags().Changed("jq")
 			format := output.FormatFromFlags(jsonFlag || jqRequested, quietFlag, idsOnly, countFlag, markdownF, styledFlag, agentFlag)
@@ -172,7 +169,6 @@ func newRootCmd() *cobra.Command {
 				}
 			}
 
-			auditSessionFromContext(cmd.Context()).logStartIfLongRunning(cmd)
 			return nil
 		},
 		PersistentPostRunE: func(cmd *cobra.Command, args []string) error {
@@ -226,7 +222,6 @@ func newRootCmd() *cobra.Command {
 	_ = root.RegisterFlagCompletionFunc("profile", completeProfileNames) // flag is registered immediately above
 	root.PersistentFlags().CountVarP(&verboseFlag, "verbose", "v", "Show request details")
 	root.PersistentFlags().BoolVar(&statsFlag, "stats", false, "Include request stats in response meta")
-	root.PersistentFlags().BoolVar(&liveFlag, "live", false, "Bypass local mail store and query the HEY API directly")
 	root.PersistentFlags().StringVar(&jqFlag, "jq", "", "Filter JSON with a built-in jq expression")
 	root.Flags().BoolVar(&versionFlag, "version", false, "Show version")
 
@@ -330,70 +325,38 @@ func commandUsesAccountScope(cmd *cobra.Command) bool {
 	}
 }
 
-type exitCodeError struct {
-	code int
-	err  error
-}
-
-func (e *exitCodeError) Error() string {
-	if e.err != nil {
-		return e.err.Error()
-	}
-	return fmt.Sprintf("exited with status %d", e.code)
-}
-
-func (e *exitCodeError) Unwrap() error {
-	return e.err
-}
-
 func Execute() {
-	if code := execute(); code != 0 {
-		os.Exit(code)
-	}
-}
-
-func execute() int {
-	auditSess := newAuditSession(os.Args)
+	start := time.Now()
 	root := newRootCmd()
 
-	err := root.ExecuteContext(withAuditSession(context.Background(), auditSess))
-	if err == nil {
-		auditSess.finish(0, nil)
-		return 0
-	}
-
-	auditSess.noteFallbackCommand(root, os.Args)
-
+	err := root.Execute()
 	if errors.Is(err, output.ErrPending) {
 		// The command already wrote its answer: waiting for the person is no failure.
-		auditSess.finish(output.ExitPending, err)
-		return output.ExitPending
+		logAudit(os.Args, output.ExitPending, time.Since(start))
+		os.Exit(output.ExitPending)
 	}
-	var exitErr *exitCodeError
-	if errors.As(err, &exitErr) {
-		auditSess.finish(exitErr.code, exitErr.err)
-		return exitErr.code
-	}
-
-	err = addressLoginHint(normalizeCobraError(err))
-	if writer == nil {
-		// An error Cobra raised before the pre-run — an unknown flag — gets the
-		// writer the pre-run would have built, --html included, so an --html
-		// invocation's error reads as text on stderr rather than as JSON.
-		format := output.FormatFromFlags(jsonFlag || jqFlag != "", quietFlag, idsOnly, countFlag, markdownF, styledFlag, agentFlag)
-		if htmlOutput || htmlRequested(os.Args[1:]) {
-			format = output.FormatHTML
+	if err != nil {
+		err = addressLoginHint(normalizeCobraError(err))
+		if writer == nil {
+			// An error Cobra raised before the pre-run — an unknown flag — gets the
+			// writer the pre-run would have built, --html included, so an --html
+			// invocation's error reads as text on stderr rather than as JSON.
+			format := output.FormatFromFlags(jsonFlag || jqFlag != "", quietFlag, idsOnly, countFlag, markdownF, styledFlag, agentFlag)
+			if htmlOutput || htmlRequested(os.Args[1:]) {
+				format = output.FormatHTML
+			}
+			writer = output.New(output.Options{Format: format, JQFilter: jqFlag})
 		}
-		writer = output.New(output.Options{Format: format, JQFilter: jqFlag})
+		exitCode := output.ExitCodeFor(err)
+		logAudit(os.Args, exitCode, time.Since(start))
+		if writer.IsStyled() && strings.HasPrefix(err.Error(), "Usage:") {
+			fmt.Fprintln(os.Stderr, err.Error())
+			os.Exit(exitCode)
+		}
+		writer.Err(withProfileMeta(err))
+		os.Exit(exitCode)
 	}
-	exitCode := output.ExitCodeFor(err)
-	auditSess.finish(exitCode, err)
-	if writer.IsStyled() && strings.HasPrefix(err.Error(), "Usage:") {
-		fmt.Fprintln(os.Stderr, err.Error())
-		return exitCode
-	}
-	writer.Err(withProfileMeta(err))
-	return exitCode
+	logAudit(os.Args, 0, time.Since(start))
 }
 
 // withProfileMeta names the active profile, and in an experimental build the endpoint, on

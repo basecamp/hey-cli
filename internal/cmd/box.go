@@ -116,15 +116,6 @@ func (c *boxCommand) run(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	if handled, err := c.tryLocal(cmd, args[0]); err != nil {
-		return err
-	} else if handled {
-		return nil
-	}
-	if isLocalCursor(c.page) {
-		return apierr.ErrUsage(fmt.Sprintf("local page cursor %q cannot be sent to the HEY server; re-run without --page or ensure the local store is available", c.page))
-	}
-
 	resp, err := resolveBox(cmd.Context(), args[0], boxPageArgument(c.page))
 	if err != nil {
 		return err
@@ -136,71 +127,6 @@ func (c *boxCommand) run(cmd *cobra.Command, args []string) error {
 	listing := boxListing
 	listing.payload = boxPayload(resp)
 	return listing.write(cmd, mail.BoxSource(resp), seed, request, c.page != "")
-}
-
-func (c *boxCommand) tryLocal(cmd *cobra.Command, nameOrID string) (bool, error) {
-	ctx := cmd.Context()
-	s, accID, ok := canUseLocalStore(ctx)
-	if !ok {
-		return false, nil
-	}
-	defer func() { _ = s.Close() }()
-
-	offset, ok := parseLocalBoxOffset(c.page)
-	if !ok {
-		return false, nil
-	}
-
-	box, found, err := resolveLocalBox(ctx, s, accID, nameOrID)
-	if err != nil || !found {
-		return false, nil
-	}
-
-	readPage := func(rCtx context.Context, off int) (pageResult[generated.Posting], bool, error) {
-		rows, hasMore, qErr := s.PostingsForBoxID(rCtx, box.ID, box.Kind, localBoxPageSize, off)
-		if qErr != nil {
-			return pageResult[generated.Posting]{}, false, qErr
-		}
-		items := make([]generated.Posting, len(rows))
-		for i, r := range rows {
-			items[i] = storeRecordToPosting(r)
-		}
-		nextURL := ""
-		if hasMore {
-			nextURL = localNextHistoryURL(off + len(rows))
-		}
-		return pageResult[generated.Posting]{Items: items, Cursor: nextURL}, hasMore, nil
-	}
-
-	seed, hasMore, err := readPage(ctx, offset)
-	if err != nil {
-		return false, nil
-	}
-	if !box.FullySynced && (c.all || len(seed.Items) == 0 || (c.limit > 0 && !hasMore && len(seed.Items) < c.limit) || (offset > 0 && !hasMore)) {
-		return false, nil
-	}
-
-	resp := &generated.BoxShowResponse{
-		Id:             box.ID,
-		Kind:           box.Kind,
-		Name:           box.Name,
-		NextHistoryUrl: seed.Cursor,
-		Postings:       seed.Items,
-	}
-
-	request := pageRequest{Limit: c.limit, All: c.all, MaxPages: maxPostingPages}
-	localReader := func(rCtx context.Context, cursor string) (pageResult[generated.Posting], error) {
-		nextOff, valid := parseLocalBoxOffset(cursor)
-		if !valid {
-			return pageResult[generated.Posting]{}, fmt.Errorf("invalid local page cursor %q", cursor)
-		}
-		page, _, qErr := readPage(rCtx, nextOff)
-		return page, qErr
-	}
-
-	listing := boxListing
-	listing.payload = boxPayload(resp)
-	return true, listing.writePages(cmd, mail.BoxSource(resp), seed, request, c.page != "", localReader)
 }
 
 func boxSummary(count int, name string) string {

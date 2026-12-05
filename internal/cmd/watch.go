@@ -251,10 +251,8 @@ func (c *watchCommand) run(cmd *cobra.Command, args []string) error {
 	// A synchronous script's verdict is the command's verdict when we only waited
 	// for the one change, and there's no other way to answer with its exit code.
 	if c.exitOnFirst && watch.lastScriptExit != 0 {
-		return &exitCodeError{
-			code: watch.lastScriptExit,
-			err:  fmt.Errorf("script exited %d", watch.lastScriptExit),
-		}
+		logAudit(os.Args, watch.lastScriptExit, 0)
+		os.Exit(watch.lastScriptExit)
 	}
 
 	return nil

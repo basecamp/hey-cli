@@ -61,15 +61,6 @@ func (c *screenerListCommand) run(cmd *cobra.Command, _ []string) error {
 		return c.runCount(cmd)
 	}
 
-	if handled, err := c.tryLocal(cmd); err != nil {
-		return err
-	} else if handled {
-		return nil
-	}
-	if isLocalCursor(c.page) {
-		return apierr.ErrUsage(fmt.Sprintf("local page cursor %q cannot be sent to the HEY server; re-run without --page or ensure the local store is available", c.page))
-	}
-
 	first, err := readPendingClearances(cmd.Context(), c.page)
 	if err != nil {
 		return err
@@ -79,11 +70,7 @@ func (c *screenerListCommand) run(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	pending := collected.Items
-	return c.writePending(cmd, pending, collected.Read, collected.Total, collected.Cursor, collected.Truncated)
-}
-
-func (c *screenerListCommand) writePending(cmd *cobra.Command, pending []pendingClearance, pagesFetched, total int, cursor string, truncated bool) error {
-	notice := screenerTruncationNotice(pagesFetched, truncated)
+	notice := screenerTruncationNotice(collected.Read, collected.Truncated)
 
 	if writer.IsStyled() {
 		if len(pending) == 0 {
@@ -112,80 +99,23 @@ func (c *screenerListCommand) writePending(cmd *cobra.Command, pending []pending
 	opts := []output.ResponseOption{
 		output.WithSummary(fmt.Sprintf("%d %s waiting", len(pending), senderNoun(len(pending)))),
 		output.WithNotice(notice),
-		output.WithMeta("pages_fetched", pagesFetched),
-		output.WithMeta("total_count", total),
+		output.WithMeta("pages_fetched", collected.Read),
+		output.WithMeta("total_count", collected.Total),
 		output.WithBreadcrumbs(
 			output.Breadcrumb{Action: "approve", Command: "hey screener approve <id>", Description: "Let a sender through"},
 			output.Breadcrumb{Action: "deny", Command: "hey screener deny <id>", Description: "Turn a sender away"},
 		),
 	}
-	if cursor != "" {
-		opts = append(opts, output.WithMeta("next_page", cursor))
+	if collected.Cursor != "" {
+		opts = append(opts, output.WithMeta("next_page", collected.Cursor))
 	}
 	return writeOK(pending, opts...)
-}
-
-func (c *screenerListCommand) tryLocal(cmd *cobra.Command) (bool, error) {
-	ctx := cmd.Context()
-	s, accID, ok := canUseLocalStore(ctx)
-	if !ok {
-		return false, nil
-	}
-	defer func() { _ = s.Close() }()
-
-	offset, ok := parseLocalBoxOffset(c.page)
-	if !ok {
-		return false, nil
-	}
-	if !hasClearanceCoverage(ctx, s, accID) {
-		return false, nil
-	}
-
-	limit := localBoxPageSize
-	if c.all {
-		limit = 0
-	}
-	records, total, err := s.Clearances(ctx, accID, limit, offset)
-	if err != nil {
-		return false, nil
-	}
-
-	pending := make([]pendingClearance, len(records))
-	for i, r := range records {
-		pending[i] = pendingClearance{
-			ID:      r.ID,
-			Name:    r.SenderName,
-			Email:   r.SenderEmail,
-			Subject: r.Subject,
-			Summary: r.Summary,
-			TopicID: r.TopicID,
-		}
-	}
-	nextCursor := ""
-	if !c.all && offset+len(pending) < total {
-		nextCursor = fmt.Sprintf("%s%d", localPageCursorPrefx, offset+len(pending))
-	}
-	pagesFetched := 1
-	if c.all && len(pending) > localBoxPageSize {
-		pagesFetched = (len(pending) + localBoxPageSize - 1) / localBoxPageSize
-	}
-	return true, c.writePending(cmd, pending, pagesFetched, total, nextCursor, false)
 }
 
 // runCount answers the global --count with the number alone, which is a much cheaper
 // request than the queue. It writes the number itself: --count is a bare count on every
 // other command, and `n=$(hey screener list --count)` has to be that number.
 func (c *screenerListCommand) runCount(cmd *cobra.Command) error {
-	ctx := cmd.Context()
-	if s, accID, ok := canUseLocalStore(ctx); ok {
-		defer func() { _ = s.Close() }()
-		if hasClearanceCoverage(ctx, s, accID) {
-			if _, total, cErr := s.Clearances(ctx, accID, 1, 0); cErr == nil {
-				fmt.Fprintln(cmd.OutOrStdout(), total)
-				return nil
-			}
-		}
-	}
 	count, err := sdk.Clearances().PendingCount(cmd.Context())
 	if err != nil {
 		return apierr.FromSDK(err)

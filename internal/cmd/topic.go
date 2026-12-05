@@ -139,22 +139,13 @@ func (c *topicCommand) run(cmd *cobra.Command, args []string) error {
 	// delivery records. HTML retains only the recipients it renders. Styled and Markdown
 	// output show neither, so that metadata must not consume their body budget.
 	format := writer.EffectiveFormat()
-	if entries, handled := c.tryLocalThread(cmd, threadID, format); handled {
-		return c.writeThreadResponse(cmd, threadID, format, entries, "")
-	}
-
 	hydrate := format != output.FormatCount && format != output.FormatIDs
 	load := loadThread
-	retainRecipients := false
-	retainReceivedVia := false
 	switch format {
 	case output.FormatJSON, output.FormatQuiet:
 		load = loadThreadWithJSONMetadata
-		retainRecipients = true
-		retainReceivedVia = true
 	case output.FormatHTML:
 		load = loadThreadWithRecipients
-		retainRecipients = true
 	case output.FormatAuto, output.FormatStyled, output.FormatIDs, output.FormatCount, output.FormatMarkdown:
 	}
 	thread, err := load(cmd.Context(), threadID, hydrate)
@@ -165,73 +156,7 @@ func (c *topicCommand) run(cmd *cobra.Command, args []string) error {
 	if notice != "" && !c.allowPartial {
 		return errPartialThread(threadID, notice)
 	}
-	if !appEndpoint() {
-		persistLoadedThread(cmd.Context(), threadID, thread, hydrate, retainRecipients, retainReceivedVia)
-	}
 	entries := threadEntries(thread, format == output.FormatHTML)
-	return c.writeThreadResponse(cmd, threadID, format, entries, notice)
-}
-
-func (c *topicCommand) tryLocalThread(cmd *cobra.Command, threadID int64, format output.Format) ([]threadEntry, bool) {
-	ctx := cmd.Context()
-	s, accID, ok := canUseLocalStore(ctx)
-	if !ok {
-		return nil, false
-	}
-	defer func() { _ = s.Close() }()
-
-	ts, found, err := s.TopicSyncState(ctx, threadID)
-	if err != nil || !found || !ts.IndexComplete {
-		return nil, false
-	}
-	if accID > 0 {
-		topicAcc := ts.AccountID
-		if topicAcc == 0 {
-			if id, idErr := s.TopicAccountID(ctx, threadID); idErr == nil {
-				topicAcc = id
-			}
-		}
-		if topicAcc != accID {
-			return nil, false
-		}
-	}
-
-	needBody := format != output.FormatCount && format != output.FormatIDs
-	needRecipients := format == output.FormatHTML
-	needFullMeta := format == output.FormatJSON || format == output.FormatQuiet || format == output.FormatAuto
-	if needBody && !ts.BodiesComplete {
-		return nil, false
-	}
-	if needRecipients && !ts.RecipientsComplete {
-		return nil, false
-	}
-	if needFullMeta && !ts.FullMetaComplete {
-		return nil, false
-	}
-
-	records, err := s.EntriesForTopic(ctx, threadID)
-	if err != nil || len(records) == 0 {
-		return nil, false
-	}
-	for _, r := range records {
-		if needBody && !r.HasBody {
-			return nil, false
-		}
-		if needFullMeta && !r.HasFullMeta {
-			return nil, false
-		}
-	}
-
-	includeHTML := format == output.FormatHTML
-	includeMeta := format == output.FormatJSON || format == output.FormatQuiet || format == output.FormatAuto || format == output.FormatHTML
-	entries := make([]threadEntry, len(records))
-	for i, r := range records {
-		entries[i] = entryFromStoreRecord(r, includeHTML, includeMeta)
-	}
-	return entries, true
-}
-
-func (c *topicCommand) writeThreadResponse(cmd *cobra.Command, threadID int64, format output.Format, entries []threadEntry, notice string) error {
 
 	// The envelope carries the notice, the styled view, the Markdown document and the
 	// HTML document print it; every other format — a count, IDs, --quiet — gets it on

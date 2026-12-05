@@ -6,7 +6,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/basecamp/hey-cli/internal/apierr"
-	"github.com/basecamp/hey-cli/internal/store"
 )
 
 type ignoreCommand struct {
@@ -44,9 +43,6 @@ func (c *ignoreCommand) run(cmd *cobra.Command, args []string) error {
 	if err := sdk.Postings().Mute(cmd.Context(), ids...); err != nil {
 		return apierr.FromSDK(err)
 	}
-	writeThroughStore(cmd.Context(), func(s *store.Store) {
-		_ = s.SetMuted(cmd.Context(), ids, true)
-	})
 
 	return writeMutation(cmd, fmt.Sprintf("%d %s ignored", len(ids), threadNoun(len(ids))), nil)
 }

@@ -310,7 +310,7 @@ func renderCommandHelp(cmd *cobra.Command) {
 // account and the profile first, then the output shaping, then verbosity. It orders the
 // flags rather than choosing them, so a flag registered without a place
 // here still gets listed, at the end.
-var globalFlagReadingOrder = []string{"account", "profile", "json", "jq", "markdown", "quiet", "ids-only", "count", "styled", "html", "stats", "live", "base-url", "verbose"}
+var globalFlagReadingOrder = []string{"account", "profile", "json", "jq", "markdown", "quiet", "ids-only", "count", "styled", "html", "stats", "base-url", "verbose"}
 
 var rootFlagDescriptions = map[string]string{
 	"account":  "Select a linked mail account",
@@ -324,7 +324,6 @@ var rootFlagDescriptions = map[string]string{
 	"styled":   "Force human-readable terminal output",
 	"html":     "Write original HTML",
 	"stats":    "Include request statistics",
-	"live":     "Bypass local mail store",
 	"base-url": "Override the server URL",
 	"verbose":  "Show request details",
 }

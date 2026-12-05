@@ -124,7 +124,7 @@ MAIL
   attachment  List and save files from a thread
   draft       Manage unsent drafts
   watch       Follow email threads and calendars as they change
-  sync        Sync mail to the local store for instant search and reading
+  sync        Sync mail to the local store
 
 WRITE & SHARE
   bulk-reply  Reply to multiple email threads
@@ -187,7 +187,6 @@ FLAGS
       --styled     Force human-readable terminal output
       --html       Write original HTML
       --stats      Include request statistics
-      --live       Bypass local mail store
       --base-url   Override the server URL
   -v, --verbose    Show request details
   -h, --help       Show help

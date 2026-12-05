@@ -14,12 +14,9 @@ import (
 )
 
 const (
-	watchClearanceInterval       = 60 * time.Second
-	watchBackfillDelay           = 100 * time.Millisecond
-	watchSyncLockWait            = 2 * time.Second
-	watchHydrateBatchSize        = 3
-	watchHydrateCooldown         = 60 * time.Second
-	watchHydrateMaxFailedEntries = 1024
+	watchClearanceInterval = 60 * time.Second
+	watchBackfillDelay     = 100 * time.Millisecond
+	watchSyncLockWait      = 2 * time.Second
 )
 
 type watchSyncer struct {
@@ -107,26 +104,12 @@ func (ws *watchSyncer) OnBoxResync(ctx context.Context, box *watchedBox) error {
 	return nil
 }
 
-// runMaintenanceLoop is the single background worker for `hey watch --sync`.
-// It catches up offline box changes, drains resumable history pages under
-// sync.lock, hydrates small batches from SQLite (which already orders newest
-// imbox topics first), and refreshes clearances and avatars.
 func (ws *watchSyncer) runMaintenanceLoop() {
-	accounts := ws.accounts
-	if len(accounts) == 0 {
-		accs, err := ws.engine.verifyAndBind(ws.ctx)
-		if err != nil {
-			return
-		}
-		accounts = accs
-	}
-
-	_, _, _ = ws.engine.discoverAndRefreshBoxes(ws.ctx, accounts, "", false)
-	_, _ = ws.engine.refreshClearances(ws.ctx, accounts)
+	_, _ = ws.engine.discoverAndRefreshBoxes(ws.ctx, ws.accounts, false)
+	_, _ = ws.engine.refreshClearances(ws.ctx, ws.accounts)
 	_, _ = ws.engine.syncAvatars(ws.ctx)
 
-	failedUntil := make(map[int64]time.Time)
-	seenCursors := make(map[int64]map[string]bool)
+	skipTopics := make(map[int64]bool)
 	ticker := time.NewTicker(watchClearanceInterval)
 	defer ticker.Stop()
 
@@ -136,28 +119,16 @@ func (ws *watchSyncer) runMaintenanceLoop() {
 		}
 
 		didWork := false
-
-		// 1. Service requested clearance refresh.
 		if ws.needClearance.Swap(false) {
-			_, _ = ws.engine.refreshClearances(ws.ctx, accounts)
+			_, _ = ws.engine.refreshClearances(ws.ctx, ws.accounts)
 			didWork = true
 		}
 
-		// 2. Hydrate a small batch from SQLite (newest imbox topics sort first).
-		hydrated := ws.hydrateSmallBatch(failedUntil)
-		if hydrated > 0 {
+		stepWorked, lockBusy, _, _ := ws.engine.step(ws.ctx, ws.accounts, skipTopics)
+		if stepWorked {
 			ws.needAvatars.Store(true)
 			didWork = true
 		}
-
-		// 3. Advance one resumable history step for the next unsynced box.
-		histProgressed, lockBusy := ws.stepNextHistoryPage(accounts, seenCursors)
-		if histProgressed {
-			ws.needAvatars.Store(true)
-			didWork = true
-		}
-
-		// 4. Sync pending avatars when woken or after new rows landed.
 		if ws.needAvatars.Swap(false) {
 			_, _ = ws.engine.syncAvatars(ws.ctx)
 		}
@@ -180,103 +151,11 @@ func (ws *watchSyncer) runMaintenanceLoop() {
 			return
 		case <-ws.wake:
 		case <-ticker.C:
+			clear(skipTopics)
 			ws.needClearance.Store(true)
 			ws.needAvatars.Store(true)
 		}
 	}
-}
-
-func (ws *watchSyncer) stepNextHistoryPage(accounts []int64, seenCursors map[int64]map[string]bool) (progressed, lockBusy bool) {
-	for _, accID := range accounts {
-		if ws.ctx.Err() != nil {
-			return false, false
-		}
-		boxes, err := ws.engine.store.Boxes(ws.ctx, accID)
-		if err != nil {
-			continue
-		}
-		for _, b := range boxes {
-			if b.FullySynced || b.NextHistoryURL == "" {
-				continue
-			}
-			client, cErr := ws.engine.clientForAccount(ws.ctx, accID)
-			if cErr != nil {
-				continue
-			}
-			seen := seenCursors[b.ID]
-			if seen == nil {
-				seen = map[string]bool{"": true}
-				seenCursors[b.ID] = seen
-			}
-			done, locked, pages, stepErr := ws.engine.stepBoxHistory(ws.ctx, client, b.ID, seen)
-			if !locked {
-				return false, true
-			}
-			if done || stepErr != nil {
-				delete(seenCursors, b.ID)
-			}
-			return pages > 0, false
-		}
-	}
-	return false, false
-}
-
-func (ws *watchSyncer) hydrateSmallBatch(failedUntil map[int64]time.Time) int {
-	now := time.Now()
-	for tid, until := range failedUntil {
-		if !now.Before(until) {
-			delete(failedUntil, tid)
-		}
-	}
-	candidates, err := ws.engine.store.NextUnhydratedTopics(ws.ctx, 0, watchHydrateBatchSize+len(failedUntil))
-	if err != nil || len(candidates) == 0 {
-		return 0
-	}
-	hydrated := 0
-	attempted := 0
-	for _, tid := range candidates {
-		if ws.ctx.Err() != nil || attempted >= watchHydrateBatchSize {
-			break
-		}
-		if until, cooling := failedUntil[tid]; cooling && now.Before(until) {
-			continue
-		}
-		attempted++
-		n, hErr := ws.engine.hydrateOneTopic(ws.ctx, tid, 0)
-		if hErr == nil && n > 0 {
-			delete(failedUntil, tid)
-			hydrated++
-		} else {
-			recordFailedHydration(failedUntil, tid, time.Now())
-		}
-	}
-	return hydrated
-}
-
-func recordFailedHydration(failedUntil map[int64]time.Time, topicID int64, now time.Time) {
-	if topicID <= 0 {
-		return
-	}
-	if _, exists := failedUntil[topicID]; !exists && len(failedUntil) >= watchHydrateMaxFailedEntries {
-		var oldestID int64
-		var oldestAt time.Time
-		first := true
-		for id, until := range failedUntil {
-			if !now.Before(until) {
-				delete(failedUntil, id)
-				continue
-			}
-			if first || until.Before(oldestAt) {
-				oldestID = id
-				oldestAt = until
-				first = false
-			}
-		}
-		if len(failedUntil) >= watchHydrateMaxFailedEntries && oldestID != 0 {
-			delete(failedUntil, oldestID)
-		}
-	}
-	failedUntil[topicID] = now.Add(watchHydrateCooldown)
 }
 
 func (ws *watchSyncer) sleep(d time.Duration) bool {

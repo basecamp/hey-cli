@@ -7,7 +7,6 @@ hey --html
 hey --ids-only
 hey --jq
 hey --json
-hey --live
 hey --markdown
 hey --profile
 hey --quiet
@@ -393,11 +392,7 @@ hey snippet update --name
 hey spam
 hey stop-ignoring
 hey sync
-hey sync --box
 hey sync --full
-hey sync --limit
-hey sync --no-avatars
-hey sync --no-bodies
 hey thread
 hey thread comment
 hey thread comment --dry-run
