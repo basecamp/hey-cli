@@ -1,7 +1,21 @@
 package store
 
-// SchemaVersion is the current SQLite store schema version stored in meta.
-const SchemaVersion = "2"
+import "errors"
+
+// CurrentSchemaVersion is the numeric SQLite schema version supported by this build.
+const CurrentSchemaVersion = 3
+
+// SchemaVersion is the string form stored in meta.schema_version.
+const SchemaVersion = "3"
+
+// ErrIdentityMismatch is returned when opening or syncing a store whose bound
+// (origin, user_id) differs from the active identity, or when an existing
+// populated database has no identity binding.
+var ErrIdentityMismatch = errors.New("local mail store belongs to a different user or server")
+
+// ErrSchemaVersionTooNew is returned when mail.db was created by a newer CLI
+// schema version than this binary supports.
+var ErrSchemaVersionTooNew = errors.New("mail database schema version is newer than supported")
 
 // BoxRecord represents a row in the boxes table.
 type BoxRecord struct {
@@ -11,6 +25,9 @@ type BoxRecord struct {
 	Name               string
 	NextHistoryURL     string
 	NextIncrementalURL string
+	FeedSince          string
+	FeedVersion        string
+	SyncGen            int64
 	FullySynced        bool
 	SyncedAt           string
 }
@@ -95,6 +112,18 @@ type EntryRecord struct {
 	HasFullMeta           bool
 }
 
+// TopicSyncRecord records authoritative local completion state for a topic
+// independently of whether individual entry rows carry cached bodies.
+type TopicSyncRecord struct {
+	TopicID            int64
+	AccountID          int64
+	IndexComplete      bool
+	BodiesComplete     bool
+	RecipientsComplete bool
+	FullMetaComplete   bool
+	UpdatedAt          string
+}
+
 // ClearanceRecord represents a row in the clearances table.
 type ClearanceRecord struct {
 	ID                int64
@@ -109,6 +138,38 @@ type ClearanceRecord struct {
 	Subject           string
 	Summary           string
 	CreatedAt         string
+}
+
+// BoxPageCommit bundles a synced box page with its durable checkpoint and
+// optional membership reconciliation so they commit atomically.
+type BoxPageCommit struct {
+	BoxID              int64
+	Contacts           []ContactRecord
+	Postings           []PostingRecord
+	NextHistoryURL     string
+	NextIncrementalURL string
+	FeedSince          string
+	FeedVersion        string
+	SetFeedCheckpoint  bool
+	FullySynced        bool
+	SyncGen            int64
+	Reconcile          bool
+	SyncedAt           string
+	FetchStartedAt     string
+	IsHistory          bool
+}
+
+// FeedBatchCommit bundles a box's incremental feed delta with its durable
+// cache checkpoint so they commit atomically.
+type FeedBatchCommit struct {
+	BoxID           int64
+	Contacts        []ContactRecord
+	Upserts         []PostingRecord
+	Deletes         []int64
+	BatchStartSince string
+	NextFeedSince   string
+	NextFeedVersion string
+	SyncedAt        string
 }
 
 // SearchQuery describes a local FTS5 + SQL search across postings and entries.
@@ -128,7 +189,7 @@ type SearchQuery struct {
 	Limit       int    // results per page (default 25)
 }
 
-// SearchMatch represents one matching thread and its matching/latest entries.
+// SearchMatch represents one matching thread and its summary entries.
 type SearchMatch struct {
 	PostingID int64
 	TopicID   int64

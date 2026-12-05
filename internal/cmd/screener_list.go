@@ -66,6 +66,9 @@ func (c *screenerListCommand) run(cmd *cobra.Command, _ []string) error {
 	} else if handled {
 		return nil
 	}
+	if isLocalCursor(c.page) {
+		return apierr.ErrUsage(fmt.Sprintf("local page cursor %q cannot be sent to the HEY server; re-run without --page or ensure the local store is available", c.page))
+	}
 
 	first, err := readPendingClearances(cmd.Context(), c.page)
 	if err != nil {
@@ -123,7 +126,8 @@ func (c *screenerListCommand) writePending(cmd *cobra.Command, pending []pending
 }
 
 func (c *screenerListCommand) tryLocal(cmd *cobra.Command) (bool, error) {
-	s, accID, ok := canUseLocalStore(cmd)
+	ctx := cmd.Context()
+	s, accID, ok := canUseLocalStore(ctx)
 	if !ok {
 		return false, nil
 	}
@@ -133,13 +137,7 @@ func (c *screenerListCommand) tryLocal(cmd *cobra.Command) (bool, error) {
 	if !ok {
 		return false, nil
 	}
-
-	ctx := cmd.Context()
-	st, err := s.Stats(ctx)
-	if err != nil || st.TotalBoxes == 0 {
-		return false, nil
-	}
-	if unsynced, err := s.AnyBoxUnsynced(ctx, accID); err != nil || unsynced {
+	if !hasClearanceCoverage(ctx, s, accID) {
 		return false, nil
 	}
 
@@ -178,16 +176,13 @@ func (c *screenerListCommand) tryLocal(cmd *cobra.Command) (bool, error) {
 // request than the queue. It writes the number itself: --count is a bare count on every
 // other command, and `n=$(hey screener list --count)` has to be that number.
 func (c *screenerListCommand) runCount(cmd *cobra.Command) error {
-	if s, accID, ok := canUseLocalStore(cmd); ok {
+	ctx := cmd.Context()
+	if s, accID, ok := canUseLocalStore(ctx); ok {
 		defer func() { _ = s.Close() }()
-		ctx := cmd.Context()
-		st, err := s.Stats(ctx)
-		if err == nil && st.TotalBoxes > 0 {
-			if unsynced, uErr := s.AnyBoxUnsynced(ctx, accID); uErr == nil && !unsynced {
-				if _, total, cErr := s.Clearances(ctx, accID, 1, 0); cErr == nil {
-					fmt.Fprintln(cmd.OutOrStdout(), total)
-					return nil
-				}
+		if hasClearanceCoverage(ctx, s, accID) {
+			if _, total, cErr := s.Clearances(ctx, accID, 1, 0); cErr == nil {
+				fmt.Fprintln(cmd.OutOrStdout(), total)
+				return nil
 			}
 		}
 	}

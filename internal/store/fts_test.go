@@ -156,15 +156,22 @@ func TestSearchFiltersAndFTSQueries(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			matches, total, err := s.searchWithNow(ctx, tc.query, now)
+			matches, hasMore, err := s.searchWithNow(ctx, tc.query, now)
 			if err != nil {
 				t.Fatalf("Search failed: %v", err)
 			}
-			if total != tc.wantCount || len(matches) != tc.wantCount {
-				t.Fatalf("got total=%d len=%d, want %d (matches=%#v)", total, len(matches), tc.wantCount, matches)
+			if hasMore || len(matches) != tc.wantCount {
+				t.Fatalf("got hasMore=%v len=%d, want %d (matches=%#v)", hasMore, len(matches), tc.wantCount, matches)
 			}
 			if tc.wantTopic > 0 && matches[0].TopicID != tc.wantTopic {
 				t.Fatalf("topic = %d, want %d", matches[0].TopicID, tc.wantTopic)
+			}
+			for _, m := range matches {
+				for _, e := range m.Entries {
+					if e.BodyHTML != "" || e.BodyText != "" {
+						t.Fatalf("search loaded full body columns unexpectedly: %+v", e)
+					}
+				}
 			}
 		})
 	}

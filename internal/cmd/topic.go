@@ -165,27 +165,54 @@ func (c *topicCommand) run(cmd *cobra.Command, args []string) error {
 	if notice != "" && !c.allowPartial {
 		return errPartialThread(threadID, notice)
 	}
-	if hydrate && !appEndpoint() {
-		persistLoadedThread(cmd.Context(), threadID, thread, retainRecipients, retainReceivedVia)
+	if !appEndpoint() {
+		persistLoadedThread(cmd.Context(), threadID, thread, hydrate, retainRecipients, retainReceivedVia)
 	}
 	entries := threadEntries(thread, format == output.FormatHTML)
 	return c.writeThreadResponse(cmd, threadID, format, entries, notice)
 }
 
 func (c *topicCommand) tryLocalThread(cmd *cobra.Command, threadID int64, format output.Format) ([]threadEntry, bool) {
-	s, _, ok := canUseLocalStore(cmd)
+	ctx := cmd.Context()
+	s, accID, ok := canUseLocalStore(ctx)
 	if !ok {
 		return nil, false
 	}
 	defer func() { _ = s.Close() }()
 
-	records, err := s.EntriesForTopic(cmd.Context(), threadID)
-	if err != nil || len(records) == 0 {
+	ts, found, err := s.TopicSyncState(ctx, threadID)
+	if err != nil || !found || !ts.IndexComplete {
 		return nil, false
+	}
+	if accID > 0 {
+		topicAcc := ts.AccountID
+		if topicAcc == 0 {
+			if id, idErr := s.TopicAccountID(ctx, threadID); idErr == nil {
+				topicAcc = id
+			}
+		}
+		if topicAcc != accID {
+			return nil, false
+		}
 	}
 
 	needBody := format != output.FormatCount && format != output.FormatIDs
-	needFullMeta := format == output.FormatJSON || format == output.FormatQuiet
+	needRecipients := format == output.FormatHTML
+	needFullMeta := format == output.FormatJSON || format == output.FormatQuiet || format == output.FormatAuto
+	if needBody && !ts.BodiesComplete {
+		return nil, false
+	}
+	if needRecipients && !ts.RecipientsComplete {
+		return nil, false
+	}
+	if needFullMeta && !ts.FullMetaComplete {
+		return nil, false
+	}
+
+	records, err := s.EntriesForTopic(ctx, threadID)
+	if err != nil || len(records) == 0 {
+		return nil, false
+	}
 	for _, r := range records {
 		if needBody && !r.HasBody {
 			return nil, false

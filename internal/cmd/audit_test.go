@@ -8,31 +8,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 
 	"github.com/basecamp/hey-cli/internal/output"
 )
 
-func TestAuditRedactionAndClassification(t *testing.T) {
-	args := []string{
-		"/usr/local/bin/hey",
-		"auth", "login",
-		"--token", "super-secret-1",
-		"--token=super-secret-2",
-		"--json",
-	}
-	redacted := redactAuditArgs(args)
-	want := []string{"hey", "auth", "login", "--token", "[REDACTED]", "--token=[REDACTED]", "--json"}
-	if len(redacted) != len(want) {
-		t.Fatalf("redacted = %v, want %v", redacted, want)
-	}
-	for i := range want {
-		if redacted[i] != want[i] {
-			t.Fatalf("redacted[%d] = %q, want %q", i, redacted[i], want[i])
-		}
-	}
-
+func TestAuditSafeCmdAndClassification(t *testing.T) {
 	if !shouldSkipAuditArgs([]string{"hey", "__complete", "bo"}) {
 		t.Fatal("expected __complete skipped")
 	}
@@ -43,55 +27,73 @@ func TestAuditRedactionAndClassification(t *testing.T) {
 		t.Fatal("did not expect normal command skipped")
 	}
 
+	root := newRootCmd()
+	found, _, err := root.Find([]string{"compose"})
+	if err != nil || found == nil {
+		t.Fatalf("find compose: %v", err)
+	}
+	cmdSlice := safeAuditCmdWithRawFlags(found, []string{
+		"compose", "--to", "alice@example.com", "--subject=Secret", "-m", "Private body", "--json",
+	})
+	joined := strings.Join(cmdSlice, " ")
+	for _, secret := range []string{"alice@example.com", "Secret", "Private body"} {
+		if strings.Contains(joined, secret) {
+			t.Fatalf("audit command leaked sensitive value %q: %v", secret, cmdSlice)
+		}
+	}
+	for _, want := range []string{"hey", "compose", "--to", "--subject", "-m", "--json"} {
+		if !slices.Contains(cmdSlice, want) {
+			t.Fatalf("expected %q in %v", want, cmdSlice)
+		}
+	}
+
 	mutatingCases := []struct {
 		path string
-		args []string
 		want bool
 	}{
-		{"hey seen", nil, true},
-		{"hey unseen", nil, true},
-		{"hey move", nil, true},
-		{"hey trash", nil, true},
-		{"hey restore", nil, true},
-		{"hey spam", nil, true},
-		{"hey ignore", nil, true},
-		{"hey stop-ignoring", nil, true},
-		{"hey bubble up", nil, true},
-		{"hey bubble pop", nil, true},
-		{"hey screener approve", nil, true},
-		{"hey screener deny", nil, true},
-		{"hey screener clear", nil, true},
-		{"hey reply", nil, true},
-		{"hey bulk-reply send", nil, true},
-		{"hey bulk-reply undo", nil, true},
-		{"hey forward", nil, true},
-		{"hey compose", nil, true},
-		{"hey draft edit", nil, true},
-		{"hey draft send", nil, true},
-		{"hey draft delete", nil, true},
-		{"hey thread update", nil, true},
-		{"hey thread comment", nil, true},
-		{"hey label add", nil, true},
-		{"hey set-aside group create", nil, true},
-		{"hey collection create", nil, true},
-		{"hey workflow add", nil, true},
-		{"hey contact deliver", nil, true},
-		{"hey clip create", nil, true},
-		{"hey snippet update", nil, true},
-		{"hey event add", nil, true},
-		{"hey todo complete", nil, true},
-		{"hey habit complete", nil, true},
-		{"hey timetrack start", nil, true},
-		{"hey journal write", nil, true},
-		{"hey box view", nil, false},
-		{"hey search", nil, false},
-		{"hey thread read", nil, false},
-		{"hey sync", nil, false},
-		{"", []string{"hey", "--json", "seen", "--unknown"}, true},
+		{"hey seen", true},
+		{"hey unseen", true},
+		{"hey move", true},
+		{"hey trash", true},
+		{"hey restore", true},
+		{"hey spam", true},
+		{"hey ignore", true},
+		{"hey stop-ignoring", true},
+		{"hey bubble up", true},
+		{"hey bubble pop", true},
+		{"hey screener approve", true},
+		{"hey screener deny", true},
+		{"hey screener clear", true},
+		{"hey reply", true},
+		{"hey bulk-reply send", true},
+		{"hey bulk-reply undo", true},
+		{"hey forward", true},
+		{"hey compose", true},
+		{"hey draft edit", true},
+		{"hey draft send", true},
+		{"hey draft delete", true},
+		{"hey thread update", true},
+		{"hey thread comment", true},
+		{"hey label add", true},
+		{"hey set-aside group create", true},
+		{"hey collection create", true},
+		{"hey workflow add", true},
+		{"hey contact deliver", true},
+		{"hey clip create", true},
+		{"hey snippet update", true},
+		{"hey event add", true},
+		{"hey todo complete", true},
+		{"hey habit complete", true},
+		{"hey timetrack start", true},
+		{"hey journal write", true},
+		{"hey box view", false},
+		{"hey search", false},
+		{"hey thread read", false},
+		{"hey sync", false},
 	}
 	for _, tc := range mutatingCases {
-		if got := isMutatingAuditCommand(tc.path, tc.args); got != tc.want {
-			t.Errorf("isMutatingAuditCommand(%q, %v) = %v, want %v", tc.path, tc.args, got, tc.want)
+		if got := mutatingCommandPaths[tc.path]; got != tc.want {
+			t.Errorf("mutatingCommandPaths[%q] = %v, want %v", tc.path, got, tc.want)
 		}
 	}
 }
@@ -110,7 +112,7 @@ func TestAuditConcurrentFlockWrites(t *testing.T) {
 			for i := range perWorker {
 				err := writeAuditRecord(auditPath, auditRecord{
 					TS:         "2026-12-05T18:00:00.000Z",
-					Cmd:        []string{"hey", "seen", "123"},
+					Cmd:        []string{"hey", "seen"},
 					Mutating:   true,
 					ExitCode:   0,
 					OK:         true,
@@ -175,7 +177,7 @@ func TestAuditSubprocessExecuteLogsSuccessAndOsExit(t *testing.T) {
 	auditPath := filepath.Join(dataHome, "hey", "cli-audit.jsonl")
 
 	// 1. Successful command via Execute()
-	cmd1 := exec.Command(os.Args[0], "-test.run=TestAuditSubprocessExecuteLogsSuccessAndOsExit")
+	cmd1 := exec.CommandContext(t.Context(), os.Args[0], "-test.run=TestAuditSubprocessExecuteLogsSuccessAndOsExit")
 	cmd1.Env = append(os.Environ(),
 		"HEY_AUDIT_SUBPROCESS=1",
 		"HEY_NO_KEYRING=1",
@@ -189,7 +191,7 @@ func TestAuditSubprocessExecuteLogsSuccessAndOsExit(t *testing.T) {
 	}
 
 	// 2. Failing command hitting os.Exit(ExitUsage)
-	cmd2 := exec.Command(os.Args[0], "-test.run=TestAuditSubprocessExecuteLogsSuccessAndOsExit")
+	cmd2 := exec.CommandContext(t.Context(), os.Args[0], "-test.run=TestAuditSubprocessExecuteLogsSuccessAndOsExit")
 	cmd2.Env = append(os.Environ(),
 		"HEY_AUDIT_SUBPROCESS=2",
 		"HEY_NO_KEYRING=1",
@@ -208,6 +210,10 @@ func TestAuditSubprocessExecuteLogsSuccessAndOsExit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read audit log %s: %v", auditPath, err)
 	}
+	if strings.Contains(string(raw), "secret-val") || strings.Contains(string(raw), "inline-secret") {
+		t.Fatalf("audit log leaked token values: %s", string(raw))
+	}
+
 	lines := bufio.NewScanner(bytes.NewReader(raw))
 	var records []auditRecord
 	for lines.Scan() {
@@ -221,10 +227,10 @@ func TestAuditSubprocessExecuteLogsSuccessAndOsExit(t *testing.T) {
 		t.Fatalf("expected 2 audit records, got %d: %s", len(records), string(raw))
 	}
 
-	if !records[0].OK || records[0].Mutating || records[0].ExitCode != 0 || records[0].Cmd[4] != "[REDACTED]" {
+	if !records[0].OK || records[0].Mutating || records[0].ExitCode != 0 {
 		t.Fatalf("unexpected record 0: %+v", records[0])
 	}
-	if records[1].OK || !records[1].Mutating || records[1].ExitCode != output.ExitUsage || records[1].Error == "" || records[1].Cmd[3] != "--token=[REDACTED]" {
+	if records[1].OK || !records[1].Mutating || records[1].ExitCode != output.ExitUsage || records[1].Error == "" {
 		t.Fatalf("unexpected record 1: %+v", records[1])
 	}
 }

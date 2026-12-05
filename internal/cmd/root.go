@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -53,7 +54,7 @@ func newRootCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
-			noteAuditCommand(cmd)
+			auditSessionFromContext(cmd.Context()).noteCommand(cmd)
 			answeringEndpoint = ""
 			jqRequested := cmd.Flags().Changed("jq")
 			format := output.FormatFromFlags(jsonFlag || jqRequested, quietFlag, idsOnly, countFlag, markdownF, styledFlag, agentFlag)
@@ -171,7 +172,7 @@ func newRootCmd() *cobra.Command {
 				}
 			}
 
-			logAuditStartIfLongRunning(cmd)
+			auditSessionFromContext(cmd.Context()).logStartIfLongRunning(cmd)
 			return nil
 		},
 		PersistentPostRunE: func(cmd *cobra.Command, args []string) error {
@@ -329,40 +330,70 @@ func commandUsesAccountScope(cmd *cobra.Command) bool {
 	}
 }
 
-func Execute() {
-	auditSess := startAuditSession(os.Args)
-	defer clearAuditSession(auditSess)
+type exitCodeError struct {
+	code int
+	err  error
+}
 
+func (e *exitCodeError) Error() string {
+	if e.err != nil {
+		return e.err.Error()
+	}
+	return fmt.Sprintf("exited with status %d", e.code)
+}
+
+func (e *exitCodeError) Unwrap() error {
+	return e.err
+}
+
+func Execute() {
+	if code := execute(); code != 0 {
+		os.Exit(code)
+	}
+}
+
+func execute() int {
+	auditSess := newAuditSession(os.Args)
 	root := newRootCmd()
 
-	err := root.Execute()
+	err := root.ExecuteContext(withAuditSession(context.Background(), auditSess))
+	if err == nil {
+		auditSess.finish(0, nil)
+		return 0
+	}
+
+	auditSess.noteFallbackCommand(root, os.Args)
+
 	if errors.Is(err, output.ErrPending) {
 		// The command already wrote its answer: waiting for the person is no failure.
 		auditSess.finish(output.ExitPending, err)
-		os.Exit(output.ExitPending)
+		return output.ExitPending
 	}
-	if err != nil {
-		err = addressLoginHint(normalizeCobraError(err))
-		if writer == nil {
-			// An error Cobra raised before the pre-run — an unknown flag — gets the
-			// writer the pre-run would have built, --html included, so an --html
-			// invocation's error reads as text on stderr rather than as JSON.
-			format := output.FormatFromFlags(jsonFlag || jqFlag != "", quietFlag, idsOnly, countFlag, markdownF, styledFlag, agentFlag)
-			if htmlOutput || htmlRequested(os.Args[1:]) {
-				format = output.FormatHTML
-			}
-			writer = output.New(output.Options{Format: format, JQFilter: jqFlag})
-		}
-		exitCode := output.ExitCodeFor(err)
-		auditSess.finish(exitCode, err)
-		if writer.IsStyled() && strings.HasPrefix(err.Error(), "Usage:") {
-			fmt.Fprintln(os.Stderr, err.Error())
-			os.Exit(exitCode)
-		}
-		writer.Err(withProfileMeta(err))
-		os.Exit(exitCode)
+	var exitErr *exitCodeError
+	if errors.As(err, &exitErr) {
+		auditSess.finish(exitErr.code, exitErr.err)
+		return exitErr.code
 	}
-	auditSess.finish(0, nil)
+
+	err = addressLoginHint(normalizeCobraError(err))
+	if writer == nil {
+		// An error Cobra raised before the pre-run — an unknown flag — gets the
+		// writer the pre-run would have built, --html included, so an --html
+		// invocation's error reads as text on stderr rather than as JSON.
+		format := output.FormatFromFlags(jsonFlag || jqFlag != "", quietFlag, idsOnly, countFlag, markdownF, styledFlag, agentFlag)
+		if htmlOutput || htmlRequested(os.Args[1:]) {
+			format = output.FormatHTML
+		}
+		writer = output.New(output.Options{Format: format, JQFilter: jqFlag})
+	}
+	exitCode := output.ExitCodeFor(err)
+	auditSess.finish(exitCode, err)
+	if writer.IsStyled() && strings.HasPrefix(err.Error(), "Usage:") {
+		fmt.Fprintln(os.Stderr, err.Error())
+		return exitCode
+	}
+	writer.Err(withProfileMeta(err))
+	return exitCode
 }
 
 // withProfileMeta names the active profile, and in an experimental build the endpoint, on

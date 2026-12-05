@@ -27,7 +27,6 @@ import (
 
 	"github.com/basecamp/hey-cli/internal/apierr"
 	"github.com/basecamp/hey-cli/internal/cable"
-	"github.com/basecamp/hey-cli/internal/config"
 	"github.com/basecamp/hey-cli/internal/output"
 	"github.com/basecamp/hey-cli/internal/store"
 	"github.com/basecamp/hey-cli/internal/terminal"
@@ -185,12 +184,15 @@ func (c *watchCommand) run(cmd *cobra.Command, args []string) error {
 
 	var syncer *watchSyncer
 	if c.sync {
-		syncStore, sErr := store.OpenPath(ctx, config.DBPath())
+		syncStore, sErr := store.Open(ctx, store.Options{})
 		if sErr != nil {
 			return fmt.Errorf("open local mail store: %w", sErr)
 		}
 		defer func() { _ = syncStore.Close() }()
 		syncer = newWatchSyncer(syncStore, rootSDK, sdk, authMgr, cfg)
+		if initErr := syncer.Init(ctx); initErr != nil {
+			return initErr
+		}
 		syncer.Start(ctx)
 		defer syncer.Stop()
 	}
@@ -249,8 +251,10 @@ func (c *watchCommand) run(cmd *cobra.Command, args []string) error {
 	// A synchronous script's verdict is the command's verdict when we only waited
 	// for the one change, and there's no other way to answer with its exit code.
 	if c.exitOnFirst && watch.lastScriptExit != 0 {
-		finishCurrentAudit(watch.lastScriptExit, fmt.Errorf("script exited %d", watch.lastScriptExit))
-		os.Exit(watch.lastScriptExit)
+		return &exitCodeError{
+			code: watch.lastScriptExit,
+			err:  fmt.Errorf("script exited %d", watch.lastScriptExit),
+		}
 	}
 
 	return nil
@@ -715,11 +719,23 @@ func (w *postingsWatch) readBox(ctx context.Context, box *watchedBox) error {
 	if changes.FullSyncRequired {
 		return w.recoverBox(ctx, box)
 	}
+	batchStartSince := box.cursor.Since
+	if w.syncer != nil {
+		if box.recovery.skipped {
+			if syncErr := w.syncer.OnBoxResync(ctx, box); syncErr != nil {
+				fmt.Fprintf(w.errOut, "warning: could not resync local store for %s: %v\n", box.name, syncErr)
+				w.readAgainLater(box)
+				return nil
+			}
+		}
+		if syncErr := w.syncer.ApplyFeedChanges(ctx, box, batchStartSince, changes); syncErr != nil {
+			fmt.Fprintf(w.errOut, "warning: could not apply changes to local store for %s: %v\n", box.name, syncErr)
+			w.readAgainLater(box)
+			return nil
+		}
+	}
 	w.wasRead(box)
 	if box.recovery.skipped {
-		if w.syncer != nil {
-			w.syncer.OnBoxResync(box)
-		}
 		w.report(ctx, watchEvent{Change: watchResync, At: watchTime(box.recovery.skippedTo)}, box, nil)
 	}
 	box.recovery = feedRecovery{}
@@ -734,21 +750,12 @@ func (w *postingsWatch) readBox(ctx context.Context, box *watchedBox) error {
 	// one went unreported. Recorded one at a time, so a posting a read carries
 	// twice is new once at most.
 	for _, posting := range changes.Added {
-		if w.syncer != nil {
-			w.syncer.OnPostingUpsert(box, posting)
-		}
 		w.report(ctx, watchEvent{Change: "added", At: watchTime(posting.CreatedAt), PostingID: posting.Id, New: w.classify(box, posting)}, box, &posting)
 	}
 	for _, posting := range changes.Updated {
-		if w.syncer != nil {
-			w.syncer.OnPostingUpsert(box, posting)
-		}
 		w.report(ctx, watchEvent{Change: "updated", At: watchTime(posting.UpdatedAt), PostingID: posting.Id, New: w.classify(box, posting)}, box, &posting)
 	}
 	for _, posting := range changes.Deleted {
-		if w.syncer != nil {
-			w.syncer.OnPostingDelete(posting.Id)
-		}
 		w.report(ctx, watchEvent{Change: "deleted", At: watchTime(posting.DeletedAt), PostingID: posting.Id}, box, nil)
 	}
 

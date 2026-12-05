@@ -1,15 +1,18 @@
 package cmd
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/gofrs/flock"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/basecamp/hey-cli/internal/config"
 )
@@ -25,6 +28,8 @@ type auditRecord struct {
 	Phase      string   `json:"phase,omitempty"`
 }
 
+type auditContextKey struct{}
+
 type auditSession struct {
 	mu              sync.Mutex
 	start           time.Time
@@ -34,57 +39,66 @@ type auditSession struct {
 	loggedCompleted bool
 }
 
-var (
-	activeAuditMu sync.Mutex
-	activeAudit   *auditSession
-)
-
-func startAuditSession(args []string) *auditSession {
-	sess := &auditSession{
+func newAuditSession(args []string) *auditSession {
+	return &auditSession{
 		start: time.Now(),
-		cmd:   redactAuditArgs(args),
+		cmd:   []string{"hey"},
 		skip:  shouldSkipAuditArgs(args),
 	}
-	activeAuditMu.Lock()
-	activeAudit = sess
-	activeAuditMu.Unlock()
+}
+
+func withAuditSession(ctx context.Context, sess *auditSession) context.Context {
+	return context.WithValue(ctx, auditContextKey{}, sess)
+}
+
+func auditSessionFromContext(ctx context.Context) *auditSession {
+	if ctx == nil {
+		return nil
+	}
+	sess, _ := ctx.Value(auditContextKey{}).(*auditSession)
 	return sess
 }
 
-func currentAuditSession() *auditSession {
-	activeAuditMu.Lock()
-	defer activeAuditMu.Unlock()
-	return activeAudit
-}
-
-func clearAuditSession(sess *auditSession) {
-	activeAuditMu.Lock()
-	if activeAudit == sess {
-		activeAudit = nil
-	}
-	activeAuditMu.Unlock()
-}
-
-func noteAuditCommand(cmd *cobra.Command) {
-	sess := currentAuditSession()
-	if sess == nil || cmd == nil {
+func (s *auditSession) noteCommand(cmd *cobra.Command) {
+	if s == nil || cmd == nil {
 		return
 	}
-	sess.mu.Lock()
-	defer sess.mu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if cmd.Name() == cobra.ShellCompRequestCmd || cmd.Name() == cobra.ShellCompNoDescRequestCmd {
-		sess.skip = true
+		s.skip = true
 		return
 	}
-	sess.cmdPath = cmd.CommandPath()
+	s.cmdPath = cmd.CommandPath()
+	s.cmd = safeAuditCmd(cmd)
 }
 
-func logAuditStartIfLongRunning(cmd *cobra.Command) {
-	if cmd == nil {
+// noteFallbackCommand resolves command path + flag names when Cobra fails
+// before PersistentPreRunE (e.g. invalid flag or argument count) without
+// logging raw positional arguments or flag values.
+func (s *auditSession) noteFallbackCommand(root *cobra.Command, args []string) {
+	if s == nil || root == nil {
 		return
 	}
-	sess := currentAuditSession()
-	if sess == nil {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.skip || s.cmdPath != "" {
+		return
+	}
+	if len(args) > 1 {
+		if found, _, err := root.Find(args[1:]); err == nil && found != nil {
+			if found.Name() == cobra.ShellCompRequestCmd || found.Name() == cobra.ShellCompNoDescRequestCmd {
+				s.skip = true
+				return
+			}
+			s.cmdPath = found.CommandPath()
+			s.cmd = safeAuditCmdWithRawFlags(found, args[1:])
+		}
+	}
+}
+
+func (s *auditSession) logStartIfLongRunning(cmd *cobra.Command) {
+	if s == nil || cmd == nil {
 		return
 	}
 	path := cmd.CommandPath()
@@ -93,31 +107,24 @@ func logAuditStartIfLongRunning(cmd *cobra.Command) {
 	default:
 		return
 	}
-	sess.mu.Lock()
-	if sess.skip {
-		sess.mu.Unlock()
+	s.mu.Lock()
+	if s.skip {
+		s.mu.Unlock()
 		return
 	}
-	sess.cmdPath = path
+	s.cmdPath = path
+	s.cmd = safeAuditCmd(cmd)
 	rec := auditRecord{
 		TS:         time.Now().UTC().Format("2006-01-02T15:04:05.000Z"),
-		Cmd:        sess.cmd,
+		Cmd:        append([]string(nil), s.cmd...),
 		Mutating:   false,
 		ExitCode:   0,
 		OK:         true,
 		DurationMS: 0,
 		Phase:      "start",
 	}
-	sess.mu.Unlock()
+	s.mu.Unlock()
 	_ = writeAuditRecord(config.AuditLogPath(), rec)
-}
-
-func finishCurrentAudit(exitCode int, err error) {
-	sess := currentAuditSession()
-	if sess == nil {
-		return
-	}
-	sess.finish(exitCode, err)
 }
 
 func (s *auditSession) finish(exitCode int, err error) {
@@ -130,17 +137,13 @@ func (s *auditSession) finish(exitCode int, err error) {
 		return
 	}
 	s.loggedCompleted = true
-	mutating := isMutatingAuditCommand(s.cmdPath, s.cmd)
 	rec := auditRecord{
 		TS:         time.Now().UTC().Format("2006-01-02T15:04:05.000Z"),
-		Cmd:        s.cmd,
-		Mutating:   mutating,
+		Cmd:        append([]string(nil), s.cmd...),
+		Mutating:   mutatingCommandPaths[s.cmdPath],
 		ExitCode:   exitCode,
 		OK:         exitCode == 0,
-		DurationMS: time.Since(s.start).Milliseconds(),
-	}
-	if rec.DurationMS < 0 {
-		rec.DurationMS = 0
+		DurationMS: max(time.Since(s.start).Milliseconds(), 0),
 	}
 	if !rec.OK && err != nil {
 		rec.Error = err.Error()
@@ -159,35 +162,47 @@ func shouldSkipAuditArgs(args []string) bool {
 	return false
 }
 
-func redactAuditArgs(args []string) []string {
-	if len(args) == 0 {
-		return []string{"hey"}
+// safeAuditCmd builds the audit command slice from the resolved Cobra command
+// path plus sorted changed flag names, omitting raw flag values and positional
+// arguments (compose bodies, recipients, search terms, tokens).
+func safeAuditCmd(cmd *cobra.Command) []string {
+	out := strings.Fields(cmd.CommandPath())
+	if len(out) == 0 {
+		out = []string{"hey"}
 	}
-	out := make([]string, len(args))
-	copy(out, args)
-	if base := filepath.Base(out[0]); base != "" && base != "." && base != string(filepath.Separator) {
-		out[0] = base
+	var flags []string
+	cmd.Flags().Visit(func(f *pflag.Flag) {
+		flags = append(flags, "--"+f.Name)
+	})
+	sort.Strings(flags)
+	return append(out, flags...)
+}
+
+func safeAuditCmdWithRawFlags(cmd *cobra.Command, rawArgs []string) []string {
+	out := strings.Fields(cmd.CommandPath())
+	if len(out) == 0 {
+		out = []string{"hey"}
 	}
-	redactNext := false
-	for i := 1; i < len(out); i++ {
-		arg := out[i]
-		if redactNext {
-			out[i] = "[REDACTED]"
-			redactNext = false
-			continue
-		}
-		if arg == "--" {
+	seen := make(map[string]bool)
+	var flags []string
+	for _, a := range rawArgs {
+		if a == "--" {
 			break
 		}
-		if arg == "--token" {
-			redactNext = true
+		if !strings.HasPrefix(a, "-") || a == "-" {
 			continue
 		}
-		if strings.HasPrefix(arg, "--token=") {
-			out[i] = "--token=[REDACTED]"
+		name := a
+		if idx := strings.IndexByte(name, '='); idx >= 0 {
+			name = name[:idx]
+		}
+		if !seen[name] {
+			seen[name] = true
+			flags = append(flags, name)
 		}
 	}
-	return out
+	sort.Strings(flags)
+	return append(out, flags...)
 }
 
 func writeAuditRecord(auditPath string, rec auditRecord) error {
@@ -198,9 +213,6 @@ func writeAuditRecord(auditPath string, rec auditRecord) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	if err := os.Chmod(dir, 0o700); err != nil {
-		return err
-	}
 
 	lockPath := auditPath + ".lock"
 	lockFile, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
@@ -208,13 +220,13 @@ func writeAuditRecord(auditPath string, rec auditRecord) error {
 		return err
 	}
 	_ = lockFile.Close()
-	if err := os.Chmod(lockPath, 0o600); err != nil {
-		return err
+	if chmodErr := os.Chmod(lockPath, 0o600); chmodErr != nil {
+		return chmodErr
 	}
 
 	fl := flock.New(lockPath)
-	if err := fl.Lock(); err != nil {
-		return err
+	if lockErr := fl.Lock(); lockErr != nil {
+		return lockErr
 	}
 	defer func() { _ = fl.Unlock() }()
 
@@ -228,13 +240,13 @@ func writeAuditRecord(auditPath string, rec auditRecord) error {
 	if err != nil {
 		return err
 	}
-	if err := f.Chmod(0o600); err != nil {
+	if chmodErr := f.Chmod(0o600); chmodErr != nil {
 		_ = f.Close()
-		return err
+		return chmodErr
 	}
-	if _, err := f.Write(line); err != nil {
+	if _, writeErr := f.Write(line); writeErr != nil {
 		_ = f.Close()
-		return err
+		return writeErr
 	}
 	return f.Close()
 }
@@ -321,41 +333,4 @@ var mutatingCommandPaths = map[string]bool{
 	"hey timetrack category delete": true,
 	"hey timetrack category rename": true,
 	"hey journal write":             true,
-}
-
-func isMutatingAuditCommand(cmdPath string, args []string) bool {
-	if cmdPath != "" {
-		return mutatingCommandPaths[cmdPath]
-	}
-	// Fallback when Cobra failed before PersistentPreRunE: inspect positional tokens.
-	var tokens []string
-	for i := 1; i < len(args) && len(tokens) < 4; i++ {
-		a := args[i]
-		if a == "--" {
-			break
-		}
-		if strings.HasPrefix(a, "-") {
-			if !strings.Contains(a, "=") && flagTakesValue(a) {
-				i++
-			}
-			continue
-		}
-		tokens = append(tokens, a)
-	}
-	for n := len(tokens); n >= 1; n-- {
-		candidate := "hey " + strings.Join(tokens[:n], " ")
-		if mutatingCommandPaths[candidate] {
-			return true
-		}
-	}
-	return false
-}
-
-func flagTakesValue(flag string) bool {
-	switch flag {
-	case "--account", "--profile", "-P", "--base-url", "--jq", "--token", "--box", "--to", "--from", "--subject", "-m", "--message":
-		return true
-	default:
-		return false
-	}
 }

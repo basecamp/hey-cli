@@ -529,11 +529,11 @@ hey search "quarterly" --live      # bypass the local store and query the HEY AP
 
 `hey sync` and `hey watch --sync` populate a local SQLite WAL + FTS5 database at
 `~/.local/share/hey/mail.db` (override with `HEY_DB_PATH`) and cache contact avatars under
-`~/.local/share/hey/avatars/` (override with `HEY_AVATARS_DIR`). When `~/.local/share/hey/mail.db`
-does not yet exist and a legacy `~/.local/share/hey-qt/mail.db` exists, opening the store
-migrates history and `cli-audit.jsonl` online without modifying or deleting the legacy files.
+`~/.local/share/hey/avatars/` (override with `HEY_AVATARS_DIR`). The database is bound to the
+verified server origin and HEY user ID; switching users requires a separate `HEY_DB_PATH` or
+removing the existing cache.
 
-When the local store is synced for the active server and profile, `hey box list`,
+When the local store is synced for the active user and server, `hey box list`,
 `hey box view`, `hey search`, `hey thread read`, `hey screener list`, and `hey bubble list`
 read from it automatically for sub-millisecond responses and fall back to the HEY API whenever
 requested data is missing, unsynced, or requires server-only filters (`--in trash`, `--label`,
@@ -544,7 +544,7 @@ API directly. Reading a thread never marks it seen, and organization mutations (
 
 Every CLI invocation (excluding shell completion probes) appends a JSON line to
 `~/.local/share/hey/cli-audit.jsonl` (override with `HEY_AUDIT_LOG`) recording the timestamp,
-redacted command arguments, whether the command mutates server state, exit code, and duration.
+command path and flag names, whether the command mutates server state, exit code, and duration.
 
 ## Calendars
 

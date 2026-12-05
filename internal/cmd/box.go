@@ -121,6 +121,9 @@ func (c *boxCommand) run(cmd *cobra.Command, args []string) error {
 	} else if handled {
 		return nil
 	}
+	if isLocalCursor(c.page) {
+		return apierr.ErrUsage(fmt.Sprintf("local page cursor %q cannot be sent to the HEY server; re-run without --page or ensure the local store is available", c.page))
+	}
 
 	resp, err := resolveBox(cmd.Context(), args[0], boxPageArgument(c.page))
 	if err != nil {
@@ -136,7 +139,8 @@ func (c *boxCommand) run(cmd *cobra.Command, args []string) error {
 }
 
 func (c *boxCommand) tryLocal(cmd *cobra.Command, nameOrID string) (bool, error) {
-	s, accID, ok := canUseLocalStore(cmd)
+	ctx := cmd.Context()
+	s, accID, ok := canUseLocalStore(ctx)
 	if !ok {
 		return false, nil
 	}
@@ -147,64 +151,51 @@ func (c *boxCommand) tryLocal(cmd *cobra.Command, nameOrID string) (bool, error)
 		return false, nil
 	}
 
-	ctx := cmd.Context()
 	box, found, err := resolveLocalBox(ctx, s, accID, nameOrID)
 	if err != nil || !found {
 		return false, nil
 	}
 
-	scopeAcc := accID
-	if scopeAcc == 0 && box.AccountID > 0 {
-		scopeAcc = box.AccountID
+	readPage := func(rCtx context.Context, off int) (pageResult[generated.Posting], bool, error) {
+		rows, hasMore, qErr := s.PostingsForBoxID(rCtx, box.ID, box.Kind, localBoxPageSize, off)
+		if qErr != nil {
+			return pageResult[generated.Posting]{}, false, qErr
+		}
+		items := make([]generated.Posting, len(rows))
+		for i, r := range rows {
+			items[i] = storeRecordToPosting(r)
+		}
+		nextURL := ""
+		if hasMore {
+			nextURL = localNextHistoryURL(off + len(rows))
+		}
+		return pageResult[generated.Posting]{Items: items, Cursor: nextURL}, hasMore, nil
 	}
 
-	rows, total, err := s.PostingsForBox(ctx, scopeAcc, box.Kind, localBoxPageSize, offset)
+	seed, hasMore, err := readPage(ctx, offset)
 	if err != nil {
 		return false, nil
 	}
-
-	if !box.FullySynced && (c.all || (c.limit > 0 && c.limit > total) || len(rows) == 0 || (offset > 0 && offset+len(rows) >= total)) {
+	if !box.FullySynced && (c.all || len(seed.Items) == 0 || (c.limit > 0 && !hasMore && len(seed.Items) < c.limit) || (offset > 0 && !hasMore)) {
 		return false, nil
-	}
-
-	postings := make([]generated.Posting, len(rows))
-	for i, r := range rows {
-		postings[i] = storeRecordToPosting(r)
-	}
-	nextURL := ""
-	if offset+len(rows) < total {
-		nextURL = localNextHistoryURL(offset + len(rows))
 	}
 
 	resp := &generated.BoxShowResponse{
 		Id:             box.ID,
 		Kind:           box.Kind,
 		Name:           box.Name,
-		NextHistoryUrl: nextURL,
-		Postings:       postings,
+		NextHistoryUrl: seed.Cursor,
+		Postings:       seed.Items,
 	}
 
-	seed := pageResult[generated.Posting]{Items: postings, Cursor: nextURL}
 	request := pageRequest{Limit: c.limit, All: c.all, MaxPages: maxPostingPages}
-
 	localReader := func(rCtx context.Context, cursor string) (pageResult[generated.Posting], error) {
-		nextOff, ok := parseLocalBoxOffset(cursor)
-		if !ok {
+		nextOff, valid := parseLocalBoxOffset(cursor)
+		if !valid {
 			return pageResult[generated.Posting]{}, fmt.Errorf("invalid local page cursor %q", cursor)
 		}
-		more, curTotal, qErr := s.PostingsForBox(rCtx, scopeAcc, box.Kind, localBoxPageSize, nextOff)
-		if qErr != nil {
-			return pageResult[generated.Posting]{}, qErr
-		}
-		items := make([]generated.Posting, len(more))
-		for i, r := range more {
-			items[i] = storeRecordToPosting(r)
-		}
-		nURL := ""
-		if nextOff+len(more) < curTotal {
-			nURL = localNextHistoryURL(nextOff + len(more))
-		}
-		return pageResult[generated.Posting]{Items: items, Cursor: nURL}, nil
+		page, _, qErr := readPage(rCtx, nextOff)
+		return page, qErr
 	}
 
 	listing := boxListing

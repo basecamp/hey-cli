@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -34,6 +35,7 @@ type syncMockState struct {
 	markSeenCalls atomic.Int32
 	box2Calls     atomic.Int32
 	messageCalls  atomic.Int32
+	clearanceLoop atomic.Bool
 }
 
 func newSyncMockServer(t *testing.T, state *syncMockState) *httptest.Server {
@@ -57,14 +59,22 @@ func newSyncMockServer(t *testing.T, state *syncMockState) *httptest.Server {
 		accHeader := r.URL.Query().Get("filtered_account_id")
 		switch r.URL.Path {
 		case "/identity.json":
+			userID := 10
+			userName := "Ada Lovelace"
+			userEmail := "ada@example.com"
+			if r.Header.Get("Authorization") == "Bearer user-b-token" {
+				userID = 20
+				userName = "Bob Other"
+				userEmail = "bob@example.com"
+			}
 			_, _ = fmt.Fprintf(w, `{
-				"id": 10,
-				"name": "Ada Lovelace",
+				"id": %d,
+				"name": "%s",
 				"avatar_url": "%s/avatars/ada.png",
 				"primary_contact": {
 					"id": 100,
-					"name": "Ada Lovelace",
-					"email_address": "ada@example.com",
+					"name": "%s",
+					"email_address": "%s",
 					"avatar_url": "%s/avatars/ada.png",
 					"avatar_background_color": "#2A6F97",
 					"initials": "AL"
@@ -73,7 +83,7 @@ func newSyncMockServer(t *testing.T, state *syncMockState) *httptest.Server {
 					{"id": 1001, "name": "Personal", "purpose": "personal", "status": "active"},
 					{"id": 1002, "name": "Work", "purpose": "work", "status": "active"}
 				]
-			}`, server.URL, server.URL)
+			}`, userID, userName, server.URL, userName, userEmail, server.URL)
 		case "/boxes.json":
 			if accHeader == "1002" {
 				_, _ = w.Write([]byte(`[{"id":21,"kind":"imbox","name":"Imbox"}]`))
@@ -136,6 +146,12 @@ func newSyncMockServer(t *testing.T, state *syncMockState) *httptest.Server {
 				_, _ = w.Write([]byte(`{"pending_clearances_count":0,"clearances":[]}`))
 				return
 			}
+			if state.clearanceLoop.Load() {
+				// Simulate a server repeating the same cursor: must leave prior snapshot intact.
+				w.Header().Set("Link", fmt.Sprintf(`<%s/clearances.json?page=loop-cursor>; rel="next"`, server.URL))
+				_, _ = w.Write([]byte(`{"pending_clearances_count":99,"clearances":[]}`))
+				return
+			}
 			_, _ = fmt.Fprintf(w, `{
 				"pending_clearances_count":1,
 				"clearances":[{
@@ -144,37 +160,35 @@ func newSyncMockServer(t *testing.T, state *syncMockState) *httptest.Server {
 					"most_recent_entry":{"id":601,"topic_id":5099,"subject":"Hello from orbit","summary":"Checking in"}
 				}]
 			}`, server.URL)
-		case "/topics/5001.json":
-			_, _ = w.Write([]byte(`{
-				"id":5001,"account_id":1001,"name":"Quarterly planning","screened_in":true,
-				"entries":[{
-					"id":7001,"topic_id":5001,"kind":"message","summary":"Draft numbers attached",
-					"alternative_sender_name":"Finance Team",
-					"app_url":"https://app.hey.com/topics/5001#entry_7001",
-					"created_at":"2026-12-05T12:00:00Z","updated_at":"2026-12-05T12:00:00Z",
-					"creator":{"id":201,"name":"Linus Torvalds","email_address":"linus@example.com"}
-				}]
-			}`))
-		case "/topics/5002.json":
-			_, _ = w.Write([]byte(`{
-				"id":5002,"account_id":1002,"name":"Work kickoff","screened_in":true,
-				"entries":[{
-					"id":7002,"topic_id":5002,"kind":"message","summary":"Welcome aboard",
-					"app_url":"https://app.hey.com/topics/5002#entry_7002",
-					"created_at":"2026-12-05T10:00:00Z","updated_at":"2026-12-05T10:00:00Z",
-					"creator":{"id":202,"name":"Grace Hopper","email_address":"grace@example.org"}
-				}]
-			}`))
-		case "/topics/5003.json":
-			_, _ = w.Write([]byte(`{
-				"id":5003,"account_id":1001,"name":"Older thread","screened_in":true,
-				"entries":[{
-					"id":7003,"topic_id":5003,"kind":"message","summary":"Archived update",
-					"app_url":"https://app.hey.com/topics/5003#entry_7003",
-					"created_at":"2026-12-01T09:00:00Z","updated_at":"2026-12-01T09:00:00Z",
-					"creator":{"id":203,"name":"Alan Turing","email_address":"alan@example.org"}
-				}]
-			}`))
+		case "/topics/5001/entries.json":
+			_, _ = w.Write([]byte(`[{
+				"id":7001,"topic_id":5001,"kind":"message","summary":"Draft numbers attached",
+				"alternative_sender_name":"Finance Team",
+				"app_url":"https://app.hey.com/topics/5001#entry_7001",
+				"created_at":"2026-12-05T12:00:00Z","updated_at":"2026-12-05T12:00:00Z",
+				"creator":{"id":201,"name":"Linus Torvalds","email_address":"linus@example.com"}
+			}]`))
+		case "/topics/5002/entries.json":
+			_, _ = w.Write([]byte(`[{
+				"id":7002,"topic_id":5002,"kind":"message","summary":"Welcome aboard",
+				"app_url":"https://app.hey.com/topics/5002#entry_7002",
+				"created_at":"2026-12-05T10:00:00Z","updated_at":"2026-12-05T10:00:00Z",
+				"creator":{"id":202,"name":"Grace Hopper","email_address":"grace@example.org"}
+			}]`))
+		case "/topics/5003/entries.json":
+			_, _ = w.Write([]byte(`[{
+				"id":7003,"topic_id":5003,"kind":"message","summary":"Archived update",
+				"app_url":"https://app.hey.com/topics/5003#entry_7003",
+				"created_at":"2026-12-01T09:00:00Z","updated_at":"2026-12-01T09:00:00Z",
+				"creator":{"id":203,"name":"Alan Turing","email_address":"alan@example.org"}
+			}]`))
+		case "/topics/5099/entries.json":
+			_, _ = w.Write([]byte(`[{
+				"id":7099,"topic_id":5099,"kind":"message","summary":"Checking in",
+				"app_url":"https://app.hey.com/topics/5099#entry_7099",
+				"created_at":"2026-12-05T11:00:00Z","updated_at":"2026-12-05T11:00:00Z",
+				"creator":{"id":301,"name":"Margaret Hamilton","email_address":"margaret@example.org"}
+			}]`))
 		case "/messages/7001.json":
 			state.messageCalls.Add(1)
 			_, _ = w.Write([]byte(`{
@@ -207,6 +221,16 @@ func newSyncMockServer(t *testing.T, state *syncMockState) *httptest.Server {
 				"creator":{"id":203,"name":"Alan Turing","email_address":"alan@example.org"},
 				"addressed":{}
 			}`))
+		case "/messages/7099.json":
+			state.messageCalls.Add(1)
+			_, _ = w.Write([]byte(`{
+				"id":7099,"topic_id":5099,"screened_in":false,"subject":"Hello from orbit",
+				"content":"<p>Full Screener email body exceeding the 100 character summary cap.</p>",
+				"url":"https://app.hey.com/topics/5099#entry_7099",
+				"created_at":"2026-12-05T11:00:00Z","updated_at":"2026-12-05T11:00:00Z",
+				"creator":{"id":301,"name":"Margaret Hamilton","email_address":"margaret@example.org"},
+				"addressed":{"directly":[{"id":100,"name":"Ada Lovelace","email_address":"ada@example.com"}]}
+			}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -215,9 +239,9 @@ func newSyncMockServer(t *testing.T, state *syncMockState) *httptest.Server {
 	return server
 }
 
-func runSyncCommand(t *testing.T, server *httptest.Server, dataHome string, args ...string) (output.Response, error) {
+func runSyncCommandWithToken(t *testing.T, server *httptest.Server, dataHome, token string, args ...string) (output.Response, error) {
 	t.Helper()
-	t.Setenv("HEY_TOKEN", "test-token")
+	t.Setenv("HEY_TOKEN", token)
 	t.Setenv("HEY_NO_KEYRING", "1")
 	t.Setenv("HEY_BASE_URL", "")
 	cfgHome := t.TempDir()
@@ -242,7 +266,11 @@ func runSyncCommand(t *testing.T, server *httptest.Server, dataHome string, args
 	return resp, err
 }
 
-func TestSyncFullAndIncrementalAndAvatars(t *testing.T) {
+func runSyncCommand(t *testing.T, server *httptest.Server, dataHome string, args ...string) (output.Response, error) {
+	return runSyncCommandWithToken(t, server, dataHome, "test-token", args...)
+}
+
+func TestSyncFullAndIncrementalAndAvatarsAndClearanceHydration(t *testing.T) {
 	state := &syncMockState{}
 	server := newSyncMockServer(t, state)
 	dataHome := t.TempDir()
@@ -282,8 +310,15 @@ func TestSyncFullAndIncrementalAndAvatars(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.TotalPostings != 3 || st.HydratedTopics != 3 || st.TotalEntries != 3 || st.BoxesFullySynced != 3 || st.ScreenerCount != 1 {
+	// 3 postings + 1 Screener clearance topic (5099) hydrated -> 4 total entries with bodies.
+	if st.TotalPostings != 3 || st.HydratedTopics != 3 || st.TotalEntries != 4 || st.BoxesFullySynced != 3 || st.ScreenerCount != 1 {
 		t.Fatalf("unexpected stats after sync: %+v", st)
+	}
+
+	// Verify Screener clearance topic 5099 was hydrated with full body_html/body_text!
+	clrEntries, err := s.EntriesForTopic(t.Context(), 5099)
+	if err != nil || len(clrEntries) != 1 || !clrEntries[0].HasBody || !strings.Contains(clrEntries[0].BodyText, "exceeding the 100 character summary cap") {
+		t.Fatalf("expected Screener clearance topic 5099 hydrated, got %+v err=%v", clrEntries, err)
 	}
 
 	// Verify body_state and full metadata persisted.
@@ -314,6 +349,22 @@ func TestSyncFullAndIncrementalAndAvatars(t *testing.T) {
 	}
 	if state.messageCalls.Load() != prevMsgs {
 		t.Fatalf("incremental sync re-hydrated already hydrated messages")
+	}
+
+	// P1 #5: Incomplete / repeating clearance cursor must leave prior clearance snapshot intact!
+	state.clearanceLoop.Store(true)
+	if _, err := runSyncCommand(t, server, dataHome); err != nil {
+		t.Fatalf("sync with repeating clearance cursor failed: %v", err)
+	}
+	state.clearanceLoop.Store(false)
+	clearances, totalClr, err := s.Clearances(t.Context(), 1001, 10, 0)
+	if err != nil || totalClr != 1 || len(clearances) != 1 || clearances[0].ID != 901 {
+		t.Fatalf("incomplete clearance sync clobbered prior snapshot: clearances=%+v total=%d err=%v", clearances, totalClr, err)
+	}
+
+	// P0: Cross-user sync against existing user 10 mail.db MUST be refused!
+	if _, err := runSyncCommandWithToken(t, server, dataHome, "user-b-token"); !errors.Is(err, store.ErrIdentityMismatch) {
+		t.Fatalf("expected ErrIdentityMismatch for cross-user sync, got %v", err)
 	}
 
 	// --full should re-walk history page 2.
@@ -368,6 +419,10 @@ func TestSyncFlagsNoBodiesNoAvatarsLimitBoxAndLockCoexistence(t *testing.T) {
 	// Two imbox top pages (account 1001 + 1002), 1 topic hydrated (--limit 1).
 	if st.TotalPostings != 2 || st.HydratedTopics != 1 {
 		t.Fatalf("unexpected stats with --box imbox --limit 1: %+v", st)
+	}
+	// P1 #5: Single-box --box imbox sync must NOT claim full mailbox coverage.
+	if hasFullMailboxCoverage(t.Context(), s, 1001) {
+		t.Fatal("single-box sync --box imbox falsely marked full mailbox coverage")
 	}
 	// --no-avatars should leave avatars dir empty / uncached.
 	meta, _ := s.AllMeta(t.Context())

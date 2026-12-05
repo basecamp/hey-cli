@@ -72,7 +72,7 @@ func resolveSearchIn(ctx context.Context, name string) (string, error) {
 		return "", errSearchIn(searchInHint)
 	}
 
-	if s, accID, ok := canUseLocalStore(nil); ok {
+	if s, accID, ok := canUseLocalStore(ctx); ok {
 		boxes, lErr := s.Boxes(ctx, accID)
 		_ = s.Close()
 		if lErr == nil && len(boxes) > 0 {

@@ -116,13 +116,17 @@ func (c *bubbleListCommand) writeOutput(cmd *cobra.Command, bubbled, scheduled [
 }
 
 func (c *bubbleListCommand) tryLocal(cmd *cobra.Command) ([]generated.Posting, []generated.Posting, bool, error) {
-	s, accID, ok := canUseLocalStore(cmd)
+	ctx := cmd.Context()
+	s, accID, ok := canUseLocalStore(ctx)
 	if !ok {
 		return nil, nil, false, nil
 	}
 	defer func() { _ = s.Close() }()
 
-	ctx := cmd.Context()
+	if !hasBoxListCoverage(ctx, s, accID) {
+		return nil, nil, false, nil
+	}
+
 	boxes, err := s.Boxes(ctx, accID)
 	if err != nil || len(boxes) == 0 {
 		return nil, nil, false, nil

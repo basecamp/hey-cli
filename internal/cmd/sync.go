@@ -1,19 +1,18 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
-	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/basecamp/hey-sdk/go/pkg/generated"
 
 	"github.com/basecamp/hey-cli/internal/apierr"
-	"github.com/basecamp/hey-cli/internal/config"
 	"github.com/basecamp/hey-cli/internal/output"
 	"github.com/basecamp/hey-cli/internal/store"
-	"github.com/basecamp/hey-cli/internal/terminal"
+	"github.com/basecamp/hey-cli/internal/threadload"
 )
 
 type syncCommand struct {
@@ -79,178 +78,52 @@ func (c *syncCommand) run(cmd *cobra.Command, _ []string) error {
 	}
 
 	ctx := cmd.Context()
-	s, err := store.OpenPath(ctx, config.DBPath())
+	s, err := store.Open(ctx, store.Options{})
 	if err != nil {
 		return fmt.Errorf("open local mail store: %w", err)
 	}
 	defer func() { _ = s.Close() }()
 
-	identity, err := rootSDK.Identity().GetIdentity(ctx)
+	engine := newSyncEngine(s, rootSDK, sdk, authMgr, cfg)
+	accounts, err := engine.verifyAndBind(ctx)
 	if err != nil {
-		return apierr.FromSDK(err)
-	}
-	if err := syncIdentityToStore(ctx, s, identity); err != nil {
-		return fmt.Errorf("save identity metadata: %w", err)
+		return err
 	}
 
-	accounts := syncTargetAccounts(identity)
 	res := syncResult{DBPath: s.Path()}
-	matchedBoxes := 0
-
-	for _, accID := range accounts {
-		client, err := syncClientForAccount(ctx, accID)
-		if err != nil {
-			return err
-		}
-
-		listed, err := client.Boxes().List(ctx)
-		if err != nil {
-			return apierr.FromSDK(err)
-		}
-		if listed == nil {
-			continue
-		}
-
-		sorted := sortedBoxesForSync(*listed)
-		var selected []generated.Box
-		for _, b := range sorted {
-			if c.box != "" && !syncBoxMatches(b, c.box) {
-				continue
-			}
-			selected = append(selected, b)
-		}
-		if len(selected) == 0 {
-			continue
-		}
-		matchedBoxes += len(selected)
-
-		boxRecords := make([]store.BoxRecord, 0, len(selected))
-		for _, b := range selected {
-			boxRecords = append(boxRecords, store.BoxRecord{
-				ID:        b.Id,
-				AccountID: accID,
-				Kind:      b.Kind,
-				Name:      b.Name,
-			})
-		}
-		if err := s.UpsertBoxes(ctx, boxRecords); err != nil {
-			return fmt.Errorf("save mailboxes: %w", err)
-		}
-		if c.full {
-			for _, b := range selected {
-				if err := s.ResetBoxSync(ctx, b.Id); err != nil {
-					return fmt.Errorf("reset mailbox sync state: %w", err)
-				}
-			}
-		}
-		if err := s.ReconcileLegacyAccounts(ctx); err != nil {
-			return fmt.Errorf("reconcile legacy accounts: %w", err)
-		}
-
-		for _, b := range selected {
-			nowStr := time.Now().UTC().Format(time.RFC3339)
-			topResp, err := readBoxPageForSync(ctx, client, b, "")
-			if err != nil {
-				return err
-			}
-			res.PagesFetched++
-			if err := upsertBoxPageToStore(ctx, s, accID, b, topResp); err != nil {
-				return fmt.Errorf("save %s page: %w", terminal.SanitizeLine(b.Name), err)
-			}
-			res.BoxesSynced++
-
-			dbBox, found, err := s.BoxByID(ctx, b.Id)
-			if err != nil {
-				return err
-			}
-			nextIncremental := ""
-			if topResp != nil {
-				nextIncremental = topResp.NextIncrementalSyncUrl
-			}
-
-			var startCursor string
-			var startHistoryURL string
-			if c.full || !found || !dbBox.FullySynced {
-				if !c.full && found && dbBox.NextHistoryURL != "" {
-					startHistoryURL = dbBox.NextHistoryURL
-				} else if topResp != nil {
-					startHistoryURL = topResp.NextHistoryUrl
-				}
-				topNextURL := ""
-				if topResp != nil {
-					topNextURL = topResp.NextHistoryUrl
-				}
-				startCursor = boxPageCursor(startHistoryURL)
-				if startCursor == "" && startHistoryURL != "" && startHistoryURL != topNextURL {
-					startCursor = startHistoryURL
-				}
-			}
-
-			if c.full || !found || !dbBox.FullySynced {
-				if startCursor == "" {
-					if err := s.UpdateBoxSyncState(ctx, b.Id, "", nextIncremental, true, nowStr); err != nil {
-						return err
-					}
-				} else {
-					if err := s.UpdateBoxSyncState(ctx, b.Id, startHistoryURL, nextIncremental, false, nowStr); err != nil {
-						return err
-					}
-					seenCursors := map[string]bool{"": true, startCursor: true}
-					cursor := startCursor
-					for cursor != "" {
-						fl, locked := trySyncLock(s.Path())
-						if !locked {
-							// Another backfill worker (e.g. hey watch --sync) holds sync.lock;
-							// yield cleanly without failing one-shot sync.
-							break
-						}
-						pageResp, pageErr := readBoxPageForSync(ctx, client, b, cursor)
-						if pageErr != nil {
-							_ = fl.Unlock()
-							return pageErr
-						}
-						res.PagesFetched++
-						if err := upsertBoxPageToStore(ctx, s, accID, b, pageResp); err != nil {
-							_ = fl.Unlock()
-							return fmt.Errorf("save %s history page: %w", terminal.SanitizeLine(b.Name), err)
-						}
-						nextURL := ""
-						var count int
-						if pageResp != nil {
-							nextURL = pageResp.NextHistoryUrl
-							count = len(pageResp.Postings)
-						}
-						nextCursor := boxPageCursor(nextURL)
-						if nextCursor == "" || count == 0 || seenCursors[nextCursor] {
-							err = s.UpdateBoxSyncState(ctx, b.Id, "", nextIncremental, true, time.Now().UTC().Format(time.RFC3339))
-							_ = fl.Unlock()
-							if err != nil {
-								return err
-							}
-							break
-						}
-						seenCursors[nextCursor] = true
-						err = s.UpdateBoxSyncState(ctx, b.Id, nextURL, nextIncremental, false, time.Now().UTC().Format(time.RFC3339))
-						_ = fl.Unlock()
-						if err != nil {
-							return err
-						}
-						cursor = nextCursor
-					}
-				}
-			}
-		}
-
-		cleared, err := syncClearancesForAccount(ctx, s, client, accID)
-		if err != nil {
-			return err
-		}
-		res.ClearancesSynced += cleared
+	targets, headPages, err := engine.discoverAndRefreshBoxes(ctx, accounts, c.box, c.full)
+	if err != nil {
+		return err
 	}
-
-	if c.box != "" && matchedBoxes == 0 {
+	if c.box != "" && len(targets) == 0 {
 		return errBoxNotFound(c.box)
 	}
+	res.BoxesSynced = len(targets)
+	res.PagesFetched += headPages
+
+	for _, t := range targets {
+		client, cErr := engine.clientForAccount(ctx, t.accountID)
+		if cErr != nil {
+			return cErr
+		}
+		seen := map[string]bool{"": true}
+		for {
+			done, locked, fetched, stepErr := engine.stepBoxHistory(ctx, client, t.box.Id, seen)
+			res.PagesFetched += fetched
+			if stepErr != nil {
+				return stepErr
+			}
+			if done || !locked {
+				break
+			}
+		}
+	}
+
+	cleared, clrErr := engine.refreshClearances(ctx, accounts)
+	if clrErr != nil && !errors.Is(clrErr, errIncompleteClearances) {
+		return clrErr
+	}
+	res.ClearancesSynced = cleared
 
 	if !c.noBodies {
 		var scopeAccountID int64
@@ -264,9 +137,9 @@ func (c *syncCommand) run(cmd *cobra.Command, _ []string) error {
 			if c.limit > 0 && remaining < fetchSize {
 				fetchSize = remaining
 			}
-			candidates, err := s.NextUnhydratedTopics(ctx, scopeAccountID, fetchSize+len(attempted))
-			if err != nil {
-				return err
+			candidates, qErr := s.NextUnhydratedTopics(ctx, scopeAccountID, fetchSize+len(attempted))
+			if qErr != nil {
+				return qErr
 			}
 			var batch []int64
 			for _, tid := range candidates {
@@ -274,10 +147,7 @@ func (c *syncCommand) run(cmd *cobra.Command, _ []string) error {
 					continue
 				}
 				batch = append(batch, tid)
-				if c.limit > 0 && len(batch) >= remaining {
-					break
-				}
-				if len(batch) >= 50 {
+				if (c.limit > 0 && len(batch) >= remaining) || len(batch) >= 50 {
 					break
 				}
 			}
@@ -286,17 +156,9 @@ func (c *syncCommand) run(cmd *cobra.Command, _ []string) error {
 			}
 			for _, tid := range batch {
 				attempted[tid] = true
-				var topicAcc int64 = scopeAccountID
-				if p, ok, pErr := s.PostingByTopicID(ctx, tid); pErr == nil && ok && p.AccountID > 0 {
-					topicAcc = p.AccountID
-				}
-				tClient, cErr := syncClientForAccount(ctx, topicAcc)
-				if cErr != nil {
-					return cErr
-				}
-				entriesCount, hErr := hydrateTopicToStore(ctx, s, tClient, tid, topicAcc)
+				entriesCount, hErr := engine.hydrateOneTopic(ctx, tid, scopeAccountID)
 				if hErr != nil {
-					if isSystemicSyncError(hErr) {
+					if errors.Is(hErr, threadload.ErrSystemic) {
 						return hErr
 					}
 					continue
@@ -314,12 +176,9 @@ func (c *syncCommand) run(cmd *cobra.Command, _ []string) error {
 	}
 
 	if !c.noAvatars {
-		avatarStats, err := s.SyncAvatars(ctx, store.AvatarSyncOptions{
-			BaseURL:      cfg.BaseURL,
-			Authenticate: authMgr.AuthenticateRequest,
-		})
-		if err != nil {
-			return fmt.Errorf("sync avatars: %w", err)
+		avatarStats, avErr := engine.syncAvatars(ctx)
+		if avErr != nil {
+			return fmt.Errorf("sync avatars: %w", avErr)
 		}
 		res.AvatarsCached = avatarStats.Cached
 	}
@@ -342,7 +201,6 @@ func (c *syncCommand) run(cmd *cobra.Command, _ []string) error {
 		fmt.Fprintf(cmd.OutOrStdout(), "%s\n", summary)
 		return nil
 	}
-
 	return writeOK(res, output.WithSummary(summary))
 }
 

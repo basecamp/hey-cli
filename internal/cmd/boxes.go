@@ -66,13 +66,18 @@ func (c *boxesCommand) run(cmd *cobra.Command, args []string) error {
 }
 
 func (c *boxesCommand) tryLocalBoxes(cmd *cobra.Command) ([]generated.Box, bool) {
-	s, accID, ok := canUseLocalStore(cmd)
+	ctx := cmd.Context()
+	s, accID, ok := canUseLocalStore(ctx)
 	if !ok {
 		return nil, false
 	}
 	defer func() { _ = s.Close() }()
 
-	records, err := s.Boxes(cmd.Context(), accID)
+	if !hasBoxListCoverage(ctx, s, accID) {
+		return nil, false
+	}
+
+	records, err := s.Boxes(ctx, accID)
 	if err != nil || len(records) == 0 {
 		return nil, false
 	}

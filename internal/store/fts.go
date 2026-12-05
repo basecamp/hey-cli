@@ -28,7 +28,7 @@ func SanitizeFTSTokens(raw string) []string {
 
 // BuildFTSMatchQuery builds a sanitized positive FTS5 MATCH expression and an
 // optional negative FTS5 MATCH expression (for --none) from q.
-func BuildFTSMatchQuery(q SearchQuery) (positive string, negative string) {
+func BuildFTSMatchQuery(q SearchQuery) (positive, negative string) {
 	var posParts []string
 
 	for _, tok := range SanitizeFTSTokens(q.Query) {
@@ -75,12 +75,13 @@ func quoteFTSTokenPrefix(tok string) string {
 }
 
 // Search executes an FTS5 + SQL search across postings and entries and returns
-// one SearchMatch per matching thread plus the total count of matching threads.
-func (s *Store) Search(ctx context.Context, q SearchQuery) ([]SearchMatch, int, error) {
+// one SearchMatch per matching thread (with summary-only entry columns) plus
+// whether another page of results exists.
+func (s *Store) Search(ctx context.Context, q SearchQuery) ([]SearchMatch, bool, error) {
 	return s.searchWithNow(ctx, q, time.Now().UTC())
 }
 
-func (s *Store) searchWithNow(ctx context.Context, q SearchQuery, now time.Time) ([]SearchMatch, int, error) {
+func (s *Store) searchWithNow(ctx context.Context, q SearchQuery, now time.Time) ([]SearchMatch, bool, error) {
 	page := q.Page
 	if page < 1 {
 		page = 1
@@ -93,51 +94,61 @@ func (s *Store) searchWithNow(ctx context.Context, q SearchQuery, now time.Time)
 
 	posFTS, negFTS := BuildFTSMatchQuery(q)
 
-	var cteClause string
-	var fromClause string
-	var orderClause string
+	var qb strings.Builder
 	var args []any
 
 	if posFTS != "" {
-		cteClause = `
+		qb.WriteString(`
 			WITH fts_hits AS MATERIALIZED (
 				SELECT topic_id, bm25(mail_fts) AS rank
 				FROM mail_fts
 				WHERE mail_fts MATCH ?
 			)
-		`
-		fromClause = `
+			SELECT
+				MIN(p.id),
+				p.topic_id,
+				MAX(p.subject),
+				MAX(CASE WHEN p.updated_at <> '' THEN p.updated_at ELSE p.active_at END),
+				MAX(p.box_kind),
+				MAX(p.account_id)
 			FROM fts_hits m
 			JOIN postings p ON p.topic_id = m.topic_id
-		`
+		`)
 		args = append(args, posFTS)
-		orderClause = `ORDER BY MIN(m.rank) ASC, MAX(p.active_at) DESC, p.topic_id DESC`
 	} else {
-		fromClause = `FROM postings p`
-		orderClause = `ORDER BY MAX(p.active_at) DESC, p.topic_id DESC`
+		qb.WriteString(`
+			SELECT
+				MIN(p.id),
+				p.topic_id,
+				MAX(p.subject),
+				MAX(CASE WHEN p.updated_at <> '' THEN p.updated_at ELSE p.active_at END),
+				MAX(p.box_kind),
+				MAX(p.account_id)
+			FROM postings p
+		`)
 	}
 
-	where := []string{`p.topic_id > 0`, `p.kind <> 'bundle'`}
+	qb.WriteString(` WHERE p.topic_id > 0 AND p.kind <> 'bundle'`)
 	if q.AccountID > 0 {
-		where = append(where, `p.account_id = ?`)
+		qb.WriteString(` AND p.account_id = ?`)
 		args = append(args, q.AccountID)
 	}
 	if negFTS != "" {
-		where = append(where, `p.topic_id NOT IN (SELECT topic_id FROM mail_fts WHERE mail_fts MATCH ?)`)
+		qb.WriteString(` AND p.topic_id NOT IN (SELECT topic_id FROM mail_fts WHERE mail_fts MATCH ?)`)
 		args = append(args, negFTS)
 	}
 	if boxKind := normalizeSearchBoxKind(q.In); boxKind != "" {
-		where = append(where, `p.box_kind = ?`)
+		qb.WriteString(` AND p.box_kind = ?`)
 		args = append(args, boxKind)
 	}
 	if q.Subject != "" {
 		like := "%" + EscapeSQLLike(q.Subject) + "%"
-		where = append(where, `LOWER(p.subject) LIKE LOWER(?) ESCAPE '\'`)
+		qb.WriteString(` AND LOWER(p.subject) LIKE LOWER(?) ESCAPE '\'`)
 		args = append(args, like)
 	}
 	if q.From != "" {
 		like := "%" + EscapeSQLLike(q.From) + "%"
-		where = append(where, `(
+		qb.WriteString(` AND (
 			LOWER(p.sender_name) LIKE LOWER(?) ESCAPE '\'
 			OR LOWER(p.sender_email) LIKE LOWER(?) ESCAPE '\'
 			OR LOWER(p.alternative_sender_name) LIKE LOWER(?) ESCAPE '\'
@@ -154,7 +165,7 @@ func (s *Store) searchWithNow(ctx context.Context, q SearchQuery, now time.Time)
 	}
 	if q.To != "" {
 		like := "%" + EscapeSQLLike(q.To) + "%"
-		where = append(where, `EXISTS (
+		qb.WriteString(` AND EXISTS (
 			SELECT 1 FROM entries et
 			WHERE et.topic_id = p.topic_id AND (
 				LOWER(et.to_list) LIKE LOWER(?) ESCAPE '\'
@@ -167,63 +178,54 @@ func (s *Store) searchWithNow(ctx context.Context, q SearchQuery, now time.Time)
 	if q.Date != "" {
 		dateCond, dateArg := searchDateCondition(q.Date, now)
 		if dateCond != "" {
-			where = append(where, dateCond)
+			qb.WriteString(` AND `)
+			qb.WriteString(dateCond)
 			args = append(args, dateArg)
 		}
 	}
 
-	whereSQL := "WHERE " + strings.Join(where, " AND ")
-
-	countSQL := cteClause + ` SELECT COUNT(DISTINCT p.topic_id) ` + fromClause + ` ` + whereSQL
-	var total int
-	if err := s.db.QueryRowContext(ctx, countSQL, args...).Scan(&total); err != nil {
-		return nil, 0, fmt.Errorf("count search matches: %w", err)
+	qb.WriteString(` GROUP BY p.topic_id `)
+	if posFTS != "" {
+		qb.WriteString(`ORDER BY MIN(m.rank) ASC, MAX(p.active_at) DESC, p.topic_id DESC`)
+	} else {
+		qb.WriteString(`ORDER BY MAX(p.active_at) DESC, p.topic_id DESC`)
 	}
-	if total == 0 || offset >= total {
-		return nil, total, nil
-	}
+	qb.WriteString(` LIMIT ? OFFSET ?`)
+	args = append(args, limit+1, offset)
 
-	selectSQL := cteClause + `
-		SELECT
-			MIN(p.id),
-			p.topic_id,
-			MAX(p.subject),
-			MAX(CASE WHEN p.updated_at <> '' THEN p.updated_at ELSE p.active_at END),
-			MAX(p.box_kind),
-			MAX(p.account_id)
-	` + fromClause + ` ` + whereSQL + `
-		GROUP BY p.topic_id
-	` + orderClause + `
-		LIMIT ? OFFSET ?`
-
-	queryArgs := append(append([]any(nil), args...), limit, offset)
-	rows, err := s.db.QueryContext(ctx, selectSQL, queryArgs...)
+	rows, err := s.db.QueryContext(ctx, qb.String(), args...)
 	if err != nil {
-		return nil, 0, fmt.Errorf("query search matches: %w", err)
+		return nil, false, fmt.Errorf("query search matches: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
 	var matches []SearchMatch
 	for rows.Next() {
 		var m SearchMatch
-		if err := rows.Scan(&m.PostingID, &m.TopicID, &m.Subject, &m.UpdatedAt, &m.BoxKind, &m.AccountID); err != nil {
-			return nil, 0, fmt.Errorf("scan search match: %w", err)
+		if scanErr := rows.Scan(&m.PostingID, &m.TopicID, &m.Subject, &m.UpdatedAt, &m.BoxKind, &m.AccountID); scanErr != nil {
+			return nil, false, fmt.Errorf("scan search match: %w", scanErr)
 		}
 		matches = append(matches, m)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, 0, fmt.Errorf("iterate search matches: %w", err)
+	if iterErr := rows.Err(); iterErr != nil {
+		return nil, false, fmt.Errorf("iterate search matches: %w", iterErr)
 	}
 	_ = rows.Close()
 
+	hasMore := false
+	if len(matches) > limit {
+		hasMore = true
+		matches = matches[:limit]
+	}
+
 	for i := range matches {
-		entries, err := s.EntriesForTopic(ctx, matches[i].TopicID)
-		if err != nil {
-			return nil, 0, err
+		entries, entryErr := s.EntrySummariesForTopic(ctx, matches[i].TopicID)
+		if entryErr != nil {
+			return nil, false, entryErr
 		}
 		matches[i].Entries = entries
 	}
-	return matches, total, nil
+	return matches, hasMore, nil
 }
 
 func normalizeSearchBoxKind(in string) string {

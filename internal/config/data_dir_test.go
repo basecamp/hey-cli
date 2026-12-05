@@ -16,26 +16,15 @@ func TestDataDirResolution(t *testing.T) {
 	if got := DataDir(); got != wantData {
 		t.Fatalf("DataDir() = %q, want %q", got, wantData)
 	}
-	if got := LegacyQtDataDir(); got != filepath.Join(xdg, "hey-qt") {
-		t.Fatalf("LegacyQtDataDir() = %q", got)
+	paths := ResolveDataPaths()
+	if paths.DBPath != filepath.Join(wantData, "mail.db") {
+		t.Fatalf("DBPath = %q", paths.DBPath)
 	}
-	if got := DBPath(); got != filepath.Join(wantData, "mail.db") {
-		t.Fatalf("DBPath() = %q", got)
+	if paths.AuditLogPath != filepath.Join(wantData, "cli-audit.jsonl") {
+		t.Fatalf("AuditLogPath = %q", paths.AuditLogPath)
 	}
-	if got := AuditLogPath(); got != filepath.Join(wantData, "cli-audit.jsonl") {
-		t.Fatalf("AuditLogPath() = %q", got)
-	}
-	if got := AvatarsDir(); got != filepath.Join(wantData, "avatars") {
-		t.Fatalf("AvatarsDir() = %q", got)
-	}
-	if got := LegacyQtDBPath(); got != filepath.Join(xdg, "hey-qt", "mail.db") {
-		t.Fatalf("LegacyQtDBPath() = %q", got)
-	}
-	if got := LegacyQtAuditLogPath(); got != filepath.Join(xdg, "hey-qt", "cli-audit.jsonl") {
-		t.Fatalf("LegacyQtAuditLogPath() = %q", got)
-	}
-	if !IsCanonicalDBPath(DBPath()) {
-		t.Fatalf("IsCanonicalDBPath(DBPath()) = false, want true")
+	if paths.AvatarsDir != filepath.Join(wantData, "avatars") {
+		t.Fatalf("AvatarsDir = %q", paths.AvatarsDir)
 	}
 }
 
@@ -50,9 +39,6 @@ func TestDataDirHomeFallback(t *testing.T) {
 	wantData := filepath.Join(home, ".local", "share", "hey")
 	if got := DataDir(); got != wantData {
 		t.Fatalf("DataDir() = %q, want %q", got, wantData)
-	}
-	if got := LegacyQtDataDir(); got != filepath.Join(home, ".local", "share", "hey-qt") {
-		t.Fatalf("LegacyQtDataDir() = %q", got)
 	}
 }
 
@@ -70,13 +56,10 @@ func TestDataDirEnvOverrides(t *testing.T) {
 		t.Fatalf("DBPath() = %q, want %q", got, customDB)
 	}
 	if got := AuditLogPath(); got != filepath.Join(customDir, "cli-audit.jsonl") {
-		t.Fatalf("AuditLogPath() = %q", got)
+		t.Fatalf("AuditLogPath() = %q, want %q", got, filepath.Join(customDir, "cli-audit.jsonl"))
 	}
 	if got := AvatarsDir(); got != filepath.Join(customDir, "avatars") {
-		t.Fatalf("AvatarsDir() = %q", got)
-	}
-	if IsCanonicalDBPath(customDB) {
-		t.Fatalf("IsCanonicalDBPath(customDB) = true, want false")
+		t.Fatalf("AvatarsDir() = %q, want %q", got, filepath.Join(customDir, "avatars"))
 	}
 
 	customAudit := filepath.Join(t.TempDir(), "audit.jsonl")
@@ -84,10 +67,11 @@ func TestDataDirEnvOverrides(t *testing.T) {
 	t.Setenv("HEY_AUDIT_LOG", customAudit)
 	t.Setenv("HEY_AVATARS_DIR", customAvatars)
 
-	if got := AuditLogPath(); got != customAudit {
-		t.Fatalf("AuditLogPath() = %q, want %q", got, customAudit)
+	paths := ResolveDataPaths()
+	if paths.AuditLogPath != customAudit {
+		t.Fatalf("AuditLogPath = %q, want %q", paths.AuditLogPath, customAudit)
 	}
-	if got := AvatarsDir(); got != customAvatars {
-		t.Fatalf("AvatarsDir() = %q, want %q", got, customAvatars)
+	if paths.AvatarsDir != customAvatars {
+		t.Fatalf("AvatarsDir = %q, want %q", paths.AvatarsDir, customAvatars)
 	}
 }

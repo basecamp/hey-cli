@@ -161,25 +161,21 @@ func (c *searchCommand) tryLocalSearch(cmd *cobra.Command, params hey.SearchPara
 	if params.In == searchTrash || params.Label != "" || params.Attachment != "" {
 		return nil, 0, false, false, nil
 	}
-	s, accID, ok := canUseLocalStore(cmd)
+	ctx := cmd.Context()
+	s, accID, ok := canUseLocalStore(ctx)
 	if !ok {
 		return nil, 0, false, false, nil
 	}
 	defer func() { _ = s.Close() }()
 
-	ctx := cmd.Context()
+	if !hasFullMailboxCoverage(ctx, s, accID) {
+		return nil, 0, false, false, nil
+	}
 	if params.To != "" {
 		missing, err := s.HasEntriesMissingRecipients(ctx, accID)
 		if err != nil || missing {
 			return nil, 0, false, false, nil
 		}
-	}
-	st, err := s.Stats(ctx)
-	if err != nil || st.FTSRows == 0 || st.TotalBoxes == 0 {
-		return nil, 0, false, false, nil
-	}
-	if unsynced, err := s.AnyBoxUnsynced(ctx, accID); err != nil || unsynced {
-		return nil, 0, false, false, nil
 	}
 	if unhydrated, err := s.HasUnhydratedTopics(ctx, accID); err != nil || unhydrated {
 		return nil, 0, false, false, nil
@@ -211,13 +207,13 @@ func (c *searchCommand) tryLocalSearch(cmd *cobra.Command, params hey.SearchPara
 	truncated := false
 	for page := params.Page; ; page++ {
 		q.Page = page
-		matches, total, sErr := s.Search(ctx, q)
+		matches, hasMore, sErr := s.Search(ctx, q)
 		if sErr != nil {
 			return nil, 0, false, false, sErr
 		}
 		pagesFetched++
 		allMatches = append(allMatches, matches...)
-		if !c.all || len(matches) < q.Limit || page*q.Limit >= total || len(matches) == 0 {
+		if !c.all || !hasMore || len(matches) == 0 {
 			break
 		}
 		if pagesFetched >= maxSearchPages {

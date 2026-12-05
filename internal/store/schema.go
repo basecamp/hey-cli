@@ -3,7 +3,9 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -19,6 +21,9 @@ var baseDDL = []string{
 		name TEXT NOT NULL,
 		next_history_url TEXT NOT NULL DEFAULT '',
 		next_incremental_url TEXT NOT NULL DEFAULT '',
+		feed_since TEXT NOT NULL DEFAULT '',
+		feed_version TEXT NOT NULL DEFAULT '',
+		sync_gen INTEGER NOT NULL DEFAULT 0,
 		fully_synced INTEGER NOT NULL DEFAULT 0,
 		synced_at TEXT NOT NULL DEFAULT ''
 	)`,
@@ -34,7 +39,6 @@ var baseDDL = []string{
 		avatar_fetched_at TEXT NOT NULL DEFAULT '',
 		updated_at TEXT NOT NULL DEFAULT ''
 	)`,
-	`CREATE INDEX IF NOT EXISTS idx_contacts_email ON contacts(lower(email_address))`,
 	`CREATE TABLE IF NOT EXISTS postings (
 		id INTEGER PRIMARY KEY,
 		account_id INTEGER NOT NULL DEFAULT 0,
@@ -64,7 +68,9 @@ var baseDDL = []string{
 		has_attachments INTEGER NOT NULL DEFAULT 0,
 		blocked_trackers INTEGER NOT NULL DEFAULT 0,
 		app_url TEXT NOT NULL DEFAULT '',
-		hydrated INTEGER NOT NULL DEFAULT 0
+		hydrated INTEGER NOT NULL DEFAULT 0,
+		resync_gen INTEGER NOT NULL DEFAULT 0,
+		mutated_at TEXT NOT NULL DEFAULT ''
 	)`,
 	`CREATE TABLE IF NOT EXISTS entries (
 		id INTEGER PRIMARY KEY,
@@ -97,6 +103,19 @@ var baseDDL = []string{
 		has_body INTEGER NOT NULL DEFAULT 0,
 		has_full_meta INTEGER NOT NULL DEFAULT 0
 	)`,
+	`CREATE TABLE IF NOT EXISTS topic_sync (
+		topic_id INTEGER PRIMARY KEY,
+		account_id INTEGER NOT NULL DEFAULT 0,
+		index_complete INTEGER NOT NULL DEFAULT 0,
+		bodies_complete INTEGER NOT NULL DEFAULT 0,
+		recipients_complete INTEGER NOT NULL DEFAULT 0,
+		full_meta_complete INTEGER NOT NULL DEFAULT 0,
+		updated_at TEXT NOT NULL DEFAULT ''
+	)`,
+	`CREATE TABLE IF NOT EXISTS posting_tombstones (
+		posting_id INTEGER PRIMARY KEY,
+		deleted_at TEXT NOT NULL
+	)`,
 	`CREATE TABLE IF NOT EXISTS clearances (
 		id INTEGER PRIMARY KEY,
 		account_id INTEGER NOT NULL DEFAULT 0,
@@ -123,6 +142,8 @@ var baseDDL = []string{
 
 var postMigrateIndexes = []string{
 	`CREATE INDEX IF NOT EXISTS idx_contacts_email ON contacts(lower(email_address))`,
+	`CREATE INDEX IF NOT EXISTS idx_postings_box_id_imbox ON postings(box_id, bubbled_up DESC, seen ASC, active_at DESC, id DESC)`,
+	`CREATE INDEX IF NOT EXISTS idx_postings_box_id_active ON postings(box_id, active_at DESC, id DESC)`,
 	`CREATE INDEX IF NOT EXISTS idx_postings_box_active ON postings(box_kind, seen, active_at DESC)`,
 	`CREATE INDEX IF NOT EXISTS idx_postings_imbox_sort ON postings(box_kind, bubbled_up DESC, seen ASC, active_at DESC)`,
 	`CREATE INDEX IF NOT EXISTS idx_postings_box_active_desc ON postings(box_kind, active_at DESC)`,
@@ -146,6 +167,9 @@ var additiveColumns = []struct {
 		table: "boxes",
 		columns: []columnSpec{
 			{name: "account_id", def: "INTEGER NOT NULL DEFAULT 0"},
+			{name: "feed_since", def: "TEXT NOT NULL DEFAULT ''"},
+			{name: "feed_version", def: "TEXT NOT NULL DEFAULT ''"},
+			{name: "sync_gen", def: "INTEGER NOT NULL DEFAULT 0"},
 		},
 	},
 	{
@@ -162,6 +186,8 @@ var additiveColumns = []struct {
 			{name: "muted", def: "INTEGER NOT NULL DEFAULT 0"},
 			{name: "box_group_id", def: "INTEGER NOT NULL DEFAULT 0"},
 			{name: "updated_at", def: "TEXT NOT NULL DEFAULT ''"},
+			{name: "resync_gen", def: "INTEGER NOT NULL DEFAULT 0"},
+			{name: "mutated_at", def: "TEXT NOT NULL DEFAULT ''"},
 		},
 	},
 	{
@@ -198,46 +224,100 @@ var additiveColumns = []struct {
 	},
 }
 
-func initSchema(ctx context.Context, db *sql.DB) error {
-	for _, stmt := range baseDDL {
-		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			return fmt.Errorf("init schema: %w", err)
-		}
-	}
-
-	for _, spec := range additiveColumns {
-		existing, err := tableColumns(ctx, db, spec.table)
+func (s *Store) initSchema(ctx context.Context) error {
+	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		ver, hasVersion, err := readSchemaVersionTx(ctx, tx)
 		if err != nil {
 			return err
 		}
-		for _, col := range spec.columns {
-			if existing[strings.ToLower(col.name)] {
-				continue
+		if hasVersion {
+			if ver > CurrentSchemaVersion {
+				return fmt.Errorf("%w: database is v%d, supported up to v%d", ErrSchemaVersionTooNew, ver, CurrentSchemaVersion)
 			}
-			alter := fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", spec.table, col.name, col.def)
-			if _, err := db.ExecContext(ctx, alter); err != nil {
-				return fmt.Errorf("add column %s.%s: %w", spec.table, col.name, err)
+			if ver == CurrentSchemaVersion {
+				return nil
 			}
 		}
-	}
 
-	for _, stmt := range postMigrateIndexes {
-		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			return fmt.Errorf("create index: %w", err)
+		for _, stmt := range baseDDL {
+			if _, execErr := tx.ExecContext(ctx, stmt); execErr != nil {
+				return fmt.Errorf("init schema: %w", execErr)
+			}
 		}
-	}
 
-	if _, err := db.ExecContext(ctx, `INSERT OR IGNORE INTO meta(key, value) VALUES('schema_version', ?)`, SchemaVersion); err != nil {
-		return fmt.Errorf("set schema_version: %w", err)
+		for _, spec := range additiveColumns {
+			existing, colErr := tableColumnsTx(ctx, tx, spec.table)
+			if colErr != nil {
+				return colErr
+			}
+			for _, col := range spec.columns {
+				if existing[strings.ToLower(col.name)] {
+					continue
+				}
+				alter := fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", spec.table, col.name, col.def)
+				if _, alterErr := tx.ExecContext(ctx, alter); alterErr != nil {
+					return fmt.Errorf("add column %s.%s: %w", spec.table, col.name, alterErr)
+				}
+			}
+		}
+
+		for _, stmt := range postMigrateIndexes {
+			if _, idxErr := tx.ExecContext(ctx, stmt); idxErr != nil {
+				return fmt.Errorf("create index: %w", idxErr)
+			}
+		}
+
+		if _, verErr := tx.ExecContext(ctx, `INSERT OR REPLACE INTO meta(key, value) VALUES('schema_version', ?)`, SchemaVersion); verErr != nil {
+			return fmt.Errorf("set schema_version: %w", verErr)
+		}
+		return nil
+	})
+}
+
+func checkReadOnlySchemaVersion(ctx context.Context, db *sql.DB) error {
+	var raw string
+	err := db.QueryRowContext(ctx, `SELECT value FROM meta WHERE key = 'schema_version'`).Scan(&raw)
+	if err != nil {
+		return fmt.Errorf("read schema_version: %w", err)
 	}
-	if _, err := db.ExecContext(ctx, `UPDATE meta SET value = ? WHERE key = 'schema_version' AND value <> ?`, SchemaVersion, SchemaVersion); err != nil {
-		return fmt.Errorf("update schema_version: %w", err)
+	ver, parseErr := strconv.Atoi(strings.TrimSpace(raw))
+	if parseErr != nil || ver <= 0 {
+		return fmt.Errorf("invalid schema_version %q", raw)
+	}
+	if ver > CurrentSchemaVersion {
+		return fmt.Errorf("%w: database is v%d, supported up to v%d", ErrSchemaVersionTooNew, ver, CurrentSchemaVersion)
+	}
+	if ver < CurrentSchemaVersion {
+		return fmt.Errorf("mail database schema v%d needs upgrade to v%d", ver, CurrentSchemaVersion)
 	}
 	return nil
 }
 
-func tableColumns(ctx context.Context, db *sql.DB, table string) (map[string]bool, error) {
-	rows, err := db.QueryContext(ctx, fmt.Sprintf("PRAGMA table_info(%s)", table))
+func readSchemaVersionTx(ctx context.Context, tx *sql.Tx) (int, bool, error) {
+	var tableExists int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='meta'`).Scan(&tableExists); err != nil {
+		return 0, false, fmt.Errorf("inspect meta table: %w", err)
+	}
+	if tableExists == 0 {
+		return 0, false, nil
+	}
+	var raw string
+	err := tx.QueryRowContext(ctx, `SELECT value FROM meta WHERE key = 'schema_version'`).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, fmt.Errorf("read schema_version: %w", err)
+	}
+	ver, parseErr := strconv.Atoi(strings.TrimSpace(raw))
+	if parseErr != nil || ver <= 0 {
+		return 0, false, fmt.Errorf("invalid schema_version %q", raw)
+	}
+	return ver, true, nil
+}
+
+func tableColumnsTx(ctx context.Context, tx *sql.Tx, table string) (map[string]bool, error) {
+	rows, err := tx.QueryContext(ctx, fmt.Sprintf("PRAGMA table_info(%s)", table))
 	if err != nil {
 		return nil, fmt.Errorf("inspect %s columns: %w", table, err)
 	}
@@ -253,8 +333,8 @@ func tableColumns(ctx context.Context, db *sql.DB, table string) (map[string]boo
 			dflt    sql.NullString
 			pk      int
 		)
-		if err := rows.Scan(&cid, &name, &colType, &notNull, &dflt, &pk); err != nil {
-			return nil, fmt.Errorf("scan %s columns: %w", table, err)
+		if scanErr := rows.Scan(&cid, &name, &colType, &notNull, &dflt, &pk); scanErr != nil {
+			return nil, fmt.Errorf("scan %s columns: %w", table, scanErr)
 		}
 		cols[strings.ToLower(name)] = true
 	}

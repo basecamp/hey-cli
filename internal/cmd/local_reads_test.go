@@ -14,9 +14,9 @@ import (
 	"github.com/basecamp/hey-cli/internal/store"
 )
 
-func runWithDataHome(t *testing.T, server *httptest.Server, dataHome string, args ...string) (string, output.Response, error) {
+func runWithDataHomeToken(t *testing.T, server *httptest.Server, dataHome, token string, args ...string) (string, output.Response, error) {
 	t.Helper()
-	t.Setenv("HEY_TOKEN", "test-token")
+	t.Setenv("HEY_TOKEN", token)
 	t.Setenv("HEY_NO_KEYRING", "1")
 	t.Setenv("HEY_BASE_URL", "")
 	cfgHome := t.TempDir()
@@ -39,22 +39,30 @@ func runWithDataHome(t *testing.T, server *httptest.Server, dataHome string, arg
 	return stdout.String(), resp, err
 }
 
-func TestLocalReadsBoxSearchThreadScreenerBubbleAndLiveFallback(t *testing.T) {
+func runWithDataHome(t *testing.T, server *httptest.Server, dataHome string, args ...string) (string, output.Response, error) {
+	return runWithDataHomeToken(t, server, dataHome, "test-token", args...)
+}
+
+func TestLocalReadsBoxSearchThreadScreenerBubbleCrossUserAndLiveFallback(t *testing.T) {
 	state := &syncMockState{}
 	server := newSyncMockServer(t, state)
 	dataHome := t.TempDir()
 
-	// Seed the local store via `hey sync`.
+	// Seed the local store via `hey sync` as user 10.
 	if _, err := runSyncCommand(t, server, dataHome); err != nil {
 		t.Fatalf("seed sync failed: %v", err)
 	}
 
 	// Replace server with a strict counter server that fails if local reads hit the network.
-	// Allow /identity.json for PersistentPreRunE account validation without counting as a mail API read.
+	// Allow /identity.json for PersistentPreRunE account validation & identity verification.
 	var apiHits atomic.Int32
 	liveServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/identity.json" {
 			w.Header().Set("Content-Type", "application/json")
+			if r.Header.Get("Authorization") == "Bearer user-b-token" {
+				_, _ = w.Write([]byte(`{"id":20,"accounts":[{"id":1001,"name":"Personal","purpose":"personal","status":"active"}]}`))
+				return
+			}
 			_, _ = w.Write([]byte(`{"id":10,"accounts":[{"id":1001,"name":"Personal","purpose":"personal","status":"active"},{"id":1002,"name":"Work","purpose":"work","status":"active"}]}`))
 			return
 		}
@@ -72,21 +80,40 @@ func TestLocalReadsBoxSearchThreadScreenerBubbleAndLiveFallback(t *testing.T) {
 			_, _ = w.Write([]byte(`{"id":16,"kind":"bubblebox","name":"Bubble Up","postings":[]}`))
 		case "/advanced_search.json":
 			_, _ = w.Write([]byte(`{"matches":[{"topic":{"id":8888,"name":"Live search"},"posting_id":8888,"entries":[{"id":1,"summary":"Live match","kind":"message"}]}]}`))
+		case "/topics/5001/entries.json":
+			_, _ = w.Write([]byte(`[{"id":7001,"topic_id":5001,"kind":"message","summary":"Live entry","created_at":"2026-12-05T12:00:00Z","creator":{"id":201,"name":"Linus","email_address":"linus@example.com"}}]`))
+		case "/messages/7001.json":
+			_, _ = w.Write([]byte(`{"id":7001,"topic_id":5001,"screened_in":true,"content":"<p>Live message</p>","addressed":{}}`))
 		default:
 			http.NotFound(w, r)
 		}
 	}))
 	defer liveServer.Close()
 
-	// Point DB meta base_url to liveServer.URL to verify local hits 0 API calls while --live hits liveServer.
+	// Point DB meta base_url + fingerprint to liveServer.URL for user 10 so local reads take the 0-API fast path.
 	s, err := store.OpenPath(t.Context(), filepath.Join(dataHome, "hey", "mail.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetMeta(t.Context(), "base_url", liveServer.URL); err != nil {
+	t.Setenv("HEY_TOKEN", "test-token")
+	if err := s.SetMetaMap(t.Context(), map[string]string{
+		"base_url":               liveServer.URL,
+		"credential_fingerprint": credentialFingerprintFor(liveServer.URL, nil),
+	}); err != nil {
 		t.Fatal(err)
 	}
 	_ = s.Close()
+
+	// P0: Cross-user read with user-b-token MUST NOT serve user 10's local cache!
+	beforeCross := apiHits.Load()
+	_, crossResp, err := runWithDataHomeToken(t, liveServer, dataHome, "user-b-token", "box", "view", "imbox", "--json")
+	if err != nil {
+		t.Fatalf("cross-user box view failed: %v", err)
+	}
+	if apiHits.Load() == beforeCross || !strings.Contains(crossResp.Summary, "1 thread") {
+		t.Fatalf("cross-user read leaked local store instead of hitting live server: hits=%d resp=%+v", apiHits.Load()-beforeCross, crossResp)
+	}
+	apiHits.Store(0)
 
 	// 1. hey box list (local)
 	_, boxListResp, err := runWithDataHome(t, liveServer, dataHome, "box", "list", "--json")
@@ -119,6 +146,14 @@ func TestLocalReadsBoxSearchThreadScreenerBubbleAndLiveFallback(t *testing.T) {
 		t.Fatalf("expected --live to hit API once, hits=%d resp=%+v", apiHits.Load(), liveBoxResp)
 	}
 	apiHits.Store(0)
+
+	// 2c. local: cursor with --live must NEVER be sent to the HEY API!
+	if _, _, err := runWithDataHome(t, liveServer, dataHome, "box", "view", "imbox", "--live", "--page", "local:50", "--json"); err == nil {
+		t.Fatal("expected usage error for --page local:50 with --live")
+	}
+	if apiHits.Load() != 0 {
+		t.Fatalf("local: cursor hit live API %d times", apiHits.Load())
+	}
 
 	// 3. hey search (local FTS5 + exact []searchResult JSON shape + metadata)
 	_, searchResp, err := runWithDataHome(t, liveServer, dataHome, "search", "budget", "--account", "1001", "--json")
@@ -184,6 +219,28 @@ func TestLocalReadsBoxSearchThreadScreenerBubbleAndLiveFallback(t *testing.T) {
 		t.Fatalf("local thread read --count = %q, err=%v hits=%d", countOut, err, apiHits.Load())
 	}
 
+	// P1 #4: Thread 5001 belongs to account 1001; reading under --account 1002 must NOT serve locally!
+	beforeAcc := apiHits.Load()
+	if _, _, err := runWithDataHome(t, liveServer, dataHome, "thread", "read", "5001", "--account", "1002", "--count"); err != nil {
+		t.Fatalf("thread read wrong account failed: %v", err)
+	}
+	if apiHits.Load() == beforeAcc {
+		t.Fatal("thread read --account 1002 served account 1001 topic locally")
+	}
+
+	// P1 #4: After InvalidateTopic, even --count and --styled MUST fall back to live!
+	sInv, _ := store.OpenPath(t.Context(), filepath.Join(dataHome, "hey", "mail.db"))
+	_ = sInv.InvalidateTopic(t.Context(), 5001, "")
+	_ = sInv.Close()
+	beforeInv := apiHits.Load()
+	if _, _, err := runWithDataHome(t, liveServer, dataHome, "thread", "read", "5001", "--count"); err != nil {
+		t.Fatalf("invalidated thread read --count failed: %v", err)
+	}
+	if apiHits.Load() == beforeInv {
+		t.Fatal("invalidated thread served stale --count from local store")
+	}
+	apiHits.Store(0)
+
 	// 5. hey screener list & --count (local)
 	scrCountOut, _, err := runWithDataHome(t, liveServer, dataHome, "screener", "list", "--count", "--account", "1001")
 	if err != nil || strings.TrimSpace(scrCountOut) != "1" || apiHits.Load() != 0 {
@@ -228,11 +285,12 @@ func TestLocalBoxPaginationAndThreadEnrichAndWriteThrough(t *testing.T) {
 	dataHome := t.TempDir()
 	dbPath := filepath.Join(dataHome, "hey", "mail.db")
 
-	var serverURL string
 	var threadServerCalls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/identity.json":
+			_, _ = w.Write([]byte(`{"id":10,"accounts":[{"id":1,"name":"Personal","purpose":"personal","status":"active"}]}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/topics/777/entries.json":
 			threadServerCalls.Add(1)
 			_, _ = w.Write([]byte(`[{"id":7771,"kind":"message","summary":"Enriched","created_at":"2026-12-05T12:00:00Z","creator":{"id":10,"name":"Sender","email_address":"sender@example.com"}}]`))
@@ -266,13 +324,15 @@ func TestLocalBoxPaginationAndThreadEnrichAndWriteThrough(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	serverURL = server.URL
 
 	s, err := store.OpenPath(t.Context(), dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = s.SetMetaMap(t.Context(), map[string]string{"base_url": serverURL, "profile": ""})
+	t.Setenv("HEY_TOKEN", "test-token")
+	if err := s.BindIdentity(t.Context(), server.URL, 10, credentialFingerprintFor(server.URL, nil), nil); err != nil {
+		t.Fatal(err)
+	}
 	_ = s.UpsertBoxes(t.Context(), []store.BoxRecord{
 		{ID: 1, AccountID: 1, Kind: "imbox", Name: "Imbox", FullySynced: true},
 		{ID: 2, AccountID: 1, Kind: "feedbox", Name: "The Feed", FullySynced: true},
@@ -314,7 +374,7 @@ func TestLocalBoxPaginationAndThreadEnrichAndWriteThrough(t *testing.T) {
 		t.Fatalf("unexpected page 2 pagination: count=%d next_page=%v", len(p2Data["postings"].([]any)), p2Data["next_page"])
 	}
 
-	// Missing topic 777 falls back to live AND persists full_meta=1 into mail.db, so 2nd read is local!
+	// Missing topic 777 falls back to live AND persists complete topic_sync + full_meta=1, so 2nd read is local!
 	if _, _, err := runWithDataHome(t, server, dataHome, "thread", "read", "777", "--json"); err != nil {
 		t.Fatalf("first thread read 777 failed: %v", err)
 	}
@@ -373,14 +433,15 @@ func TestLocalBoxPaginationAndThreadEnrichAndWriteThrough(t *testing.T) {
 		t.Fatalf("expected clearance 55 deleted, remaining=%d", totalClr)
 	}
 
-	// thread update -> updates subject & invalidates hydration
+	// thread update -> updates subject & invalidates completion
 	if _, _, err := runWithDataHome(t, server, dataHome, "thread", "update", "777", "--name", "Renamed topic", "--json"); err != nil {
 		t.Fatalf("hey thread update failed: %v", err)
 	}
 	sRO, _ = store.Open(t.Context(), store.Options{DBPath: dbPath, ReadOnly: true})
 	entries777, _ := sRO.EntriesForTopic(t.Context(), 777)
+	ts777, _, _ := sRO.TopicSyncState(t.Context(), 777)
 	_ = sRO.Close()
-	if len(entries777) == 0 || entries777[0].Subject != "Renamed topic" || entries777[0].HasFullMeta {
-		t.Fatalf("thread update write-through failed: %+v", entries777)
+	if len(entries777) == 0 || entries777[0].Subject != "Renamed topic" || entries777[0].HasFullMeta || ts777.IndexComplete {
+		t.Fatalf("thread update write-through failed: entries=%+v ts=%+v", entries777, ts777)
 	}
 }

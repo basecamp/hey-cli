@@ -17,8 +17,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"golang.org/x/sync/errgroup"
 )
 
 const (
@@ -46,9 +44,8 @@ type AvatarStats struct {
 	Failed     int
 }
 
-type avatarTarget struct {
-	contactID int64
-	avatarURL string
+type avatarCandidate struct {
+	url       string
 	knownPath string
 }
 
@@ -58,15 +55,13 @@ func AvatarHash(avatarURL string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// AvatarExtension maps an image Content-Type (and optional URL fallback) to a
-// safe deterministic file extension.
+// AvatarExtension maps an image Content-Type to a safe deterministic file extension.
 func AvatarExtension(contentType string) string {
 	mediaType, _, err := mime.ParseMediaType(contentType)
 	if err != nil {
 		mediaType = strings.TrimSpace(strings.Split(contentType, ";")[0])
 	}
-	mediaType = strings.ToLower(strings.TrimSpace(mediaType))
-	switch mediaType {
+	switch strings.ToLower(strings.TrimSpace(mediaType)) {
 	case "image/png":
 		return ".png"
 	case "image/jpeg", "image/jpg":
@@ -105,59 +100,13 @@ func (s *Store) SyncAvatars(ctx context.Context, opts AvatarSyncOptions) (Avatar
 	if err := os.MkdirAll(avatarsDir, 0o700); err != nil {
 		return AvatarStats{}, fmt.Errorf("create avatars dir %s: %w", avatarsDir, err)
 	}
-	if err := os.Chmod(avatarsDir, 0o700); err != nil {
-		return AvatarStats{}, fmt.Errorf("secure avatars dir %s: %w", avatarsDir, err)
-	}
 
-	targets, err := s.avatarTargets(ctx, avatarsDir, opts.Limit)
+	candidates, err := s.avatarCandidates(ctx, avatarsDir, opts.Limit)
 	if err != nil {
 		return AvatarStats{}, err
 	}
-
-	userAvatarURL, err := s.GetMeta(ctx, "user_avatar_url")
-	if err != nil {
-		return AvatarStats{}, err
-	}
-	userAvatarPath, err := s.GetMeta(ctx, "user_avatar_path")
-	if err != nil {
-		return AvatarStats{}, err
-	}
-
-	// Include user avatar URL if valid and not yet cached on disk.
-	needUserAvatar := isAllowedAvatarURL(userAvatarURL) &&
-		(userAvatarPath == "" || !Exists(filepath.Join(avatarsDir, userAvatarPath)))
-	if needUserAvatar {
-		alreadyQueued := false
-		for _, t := range targets {
-			if t.avatarURL == userAvatarURL {
-				alreadyQueued = true
-				break
-			}
-		}
-		if !alreadyQueued {
-			targets = append(targets, avatarTarget{avatarURL: userAvatarURL, knownPath: userAvatarPath})
-		}
-	}
-
-	var stats AvatarStats
-	if len(targets) == 0 {
-		return stats, nil
-	}
-
-	// Deduplicate downloads by avatar_url while remembering all contact IDs needing update.
-	byURL := make(map[string][]avatarTarget)
-	var uniqueURLs []string
-	for _, t := range targets {
-		if !isAllowedAvatarURL(t.avatarURL) {
-			continue
-		}
-		if _, exists := byURL[t.avatarURL]; !exists {
-			uniqueURLs = append(uniqueURLs, t.avatarURL)
-		}
-		byURL[t.avatarURL] = append(byURL[t.avatarURL], t)
-	}
-	stats.Candidates = len(uniqueURLs)
-	if len(uniqueURLs) == 0 {
+	stats := AvatarStats{Candidates: len(candidates)}
+	if len(candidates) == 0 {
 		return stats, nil
 	}
 
@@ -165,55 +114,48 @@ func (s *Store) SyncAvatars(ctx context.Context, opts AvatarSyncOptions) (Avatar
 	client := buildAvatarHTTPClient(opts.HTTPClient, baseOrigin)
 
 	type urlResult struct {
-		avatarURL  string
+		url        string
 		filename   string
 		downloaded bool
 		failed     bool
 	}
+	results := make([]urlResult, len(candidates))
 
-	results := make([]urlResult, len(uniqueURLs))
-	var mu sync.Mutex
-	g, gCtx := errgroup.WithContext(ctx)
-	g.SetLimit(avatarWorkers)
+	sem := make(chan struct{}, avatarWorkers)
+	var wg sync.WaitGroup
+	for i, cand := range candidates {
+		if ctx.Err() != nil {
+			break
+		}
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(idx int, c avatarCandidate) {
+			defer wg.Done()
+			defer func() { <-sem }()
 
-	for i, rawURL := range uniqueURLs {
-		idx := i
-		targetURL := rawURL
-		g.Go(func() error {
-			// Check if an existing file already exists on disk for any contact or matching hash.
-			for _, t := range byURL[targetURL] {
-				if t.knownPath != "" && isSafeAvatarFilename(t.knownPath) && Exists(filepath.Join(avatarsDir, t.knownPath)) {
-					mu.Lock()
-					results[idx] = urlResult{avatarURL: targetURL, filename: t.knownPath}
-					mu.Unlock()
-					return nil
-				}
+			if c.knownPath != "" && isSafeAvatarFilename(c.knownPath) && Exists(filepath.Join(avatarsDir, c.knownPath)) {
+				results[idx] = urlResult{url: c.url, filename: c.knownPath}
+				return
 			}
-			if existing := findCachedAvatarByHash(avatarsDir, targetURL); existing != "" {
-				mu.Lock()
-				results[idx] = urlResult{avatarURL: targetURL, filename: existing}
-				mu.Unlock()
-				return nil
+			if existing := findCachedAvatarByHash(avatarsDir, c.url); existing != "" {
+				results[idx] = urlResult{url: c.url, filename: existing}
+				return
 			}
-
-			filename, err := downloadAvatar(gCtx, client, targetURL, avatarsDir, baseOrigin, opts.Authenticate)
-			mu.Lock()
-			if err != nil {
-				results[idx] = urlResult{avatarURL: targetURL, failed: true}
-			} else {
-				results[idx] = urlResult{avatarURL: targetURL, filename: filename, downloaded: true}
+			filename, dlErr := downloadAvatar(ctx, client, c.url, avatarsDir, baseOrigin, opts.Authenticate)
+			if dlErr != nil {
+				results[idx] = urlResult{url: c.url, failed: true}
+				return
 			}
-			mu.Unlock()
-			return nil
-		})
+			results[idx] = urlResult{url: c.url, filename: filename, downloaded: true}
+		}(i, cand)
 	}
-	if err := g.Wait(); err != nil {
-		return stats, err
-	}
+	wg.Wait()
 
-	fetchedAt := time.Now().UTC().Format(time.RFC3339)
-	resolved := make(map[string]string)
+	resolved := make(map[string]string, len(results))
 	for _, r := range results {
+		if r.url == "" {
+			continue
+		}
 		if r.failed || r.filename == "" {
 			stats.Failed++
 			continue
@@ -222,91 +164,79 @@ func (s *Store) SyncAvatars(ctx context.Context, opts AvatarSyncOptions) (Avatar
 		if r.downloaded {
 			stats.Downloaded++
 		}
-		resolved[r.avatarURL] = r.filename
+		resolved[r.url] = r.filename
 	}
 
 	if len(resolved) > 0 {
-		if err := s.applyCachedAvatars(ctx, resolved, userAvatarURL, fetchedAt); err != nil {
+		fetchedAt := time.Now().UTC().Format(time.RFC3339)
+		if err := s.applyCachedAvatars(ctx, resolved, fetchedAt); err != nil {
 			return stats, err
 		}
 	}
-
 	return stats, nil
 }
 
-func (s *Store) avatarTargets(ctx context.Context, avatarsDir string, limit int) ([]avatarTarget, error) {
-	// Fetch contacts with avatar_url whose avatar_path is empty, plus any postings/entries/clearances
-	// that carry an avatar_url with empty sender_avatar_path.
+func (s *Store) avatarCandidates(ctx context.Context, avatarsDir string, limit int) ([]avatarCandidate, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, avatar_url, avatar_path
-		FROM contacts
-		WHERE avatar_url <> ''
-		ORDER BY updated_at DESC, id DESC
+		SELECT url, MAX(path) AS known_path, MIN(CASE WHEN path = '' THEN 0 ELSE 1 END) AS all_have_path
+		FROM (
+			SELECT avatar_url AS url, avatar_path AS path FROM contacts WHERE avatar_url <> ''
+			UNION ALL
+			SELECT sender_avatar_url, sender_avatar_path FROM postings WHERE sender_avatar_url <> ''
+			UNION ALL
+			SELECT sender_avatar_url, sender_avatar_path FROM clearances WHERE sender_avatar_url <> ''
+			UNION ALL
+			SELECT sender_avatar_url, sender_avatar_path FROM entries WHERE sender_avatar_url <> ''
+		)
+		GROUP BY url
+		ORDER BY all_have_path ASC, url ASC
 	`)
 	if err != nil {
 		return nil, fmt.Errorf("query avatar candidates: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
-	var out []avatarTarget
-	seenURL := make(map[string]bool)
+	var out []avatarCandidate
+	seen := make(map[string]bool)
 	for rows.Next() {
-		var t avatarTarget
-		if err := rows.Scan(&t.contactID, &t.avatarURL, &t.knownPath); err != nil {
-			return nil, fmt.Errorf("scan avatar candidate: %w", err)
+		var rawURL, knownPath string
+		var allHavePath int
+		if scanErr := rows.Scan(&rawURL, &knownPath, &allHavePath); scanErr != nil {
+			return nil, fmt.Errorf("scan avatar candidate: %w", scanErr)
 		}
-		if t.knownPath != "" && Exists(filepath.Join(avatarsDir, t.knownPath)) {
+		if !isAllowedAvatarURL(rawURL) {
 			continue
 		}
-		seenURL[t.avatarURL] = true
-		out = append(out, t)
+		if allHavePath == 1 && isSafeAvatarFilename(knownPath) && Exists(filepath.Join(avatarsDir, knownPath)) {
+			continue
+		}
+		seen[rawURL] = true
+		out = append(out, avatarCandidate{url: rawURL, knownPath: knownPath})
 		if limit > 0 && len(out) >= limit {
 			return out, nil
 		}
 	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate avatar candidates: %w", err)
-	}
-	_ = rows.Close()
-
-	// Also pick up avatar URLs appearing directly on postings/clearances/entries without a contact row.
-	extraQueries := []string{
-		`SELECT sender_contact_id, sender_avatar_url, sender_avatar_path FROM postings WHERE sender_avatar_url <> '' AND sender_avatar_path = ''`,
-		`SELECT sender_contact_id, sender_avatar_url, sender_avatar_path FROM clearances WHERE sender_avatar_url <> '' AND sender_avatar_path = ''`,
-		`SELECT sender_contact_id, sender_avatar_url, sender_avatar_path FROM entries WHERE sender_avatar_url <> '' AND sender_avatar_path = ''`,
-	}
-	for _, q := range extraQueries {
-		erows, err := s.db.QueryContext(ctx, q)
-		if err != nil {
-			return nil, fmt.Errorf("query extra avatar candidates: %w", err)
-		}
-		for erows.Next() {
-			var t avatarTarget
-			if scanErr := erows.Scan(&t.contactID, &t.avatarURL, &t.knownPath); scanErr != nil {
-				_ = erows.Close()
-				return nil, scanErr
-			}
-			if seenURL[t.avatarURL] {
-				continue
-			}
-			seenURL[t.avatarURL] = true
-			out = append(out, t)
-			if limit > 0 && len(out) >= limit {
-				_ = erows.Close()
-				return out, nil
-			}
-		}
-		if iterErr := erows.Err(); iterErr != nil {
-			_ = erows.Close()
-			return nil, iterErr
-		}
-		_ = erows.Close()
+	if iterErr := rows.Err(); iterErr != nil {
+		return nil, fmt.Errorf("iterate avatar candidates: %w", iterErr)
 	}
 
+	userURL, err := s.GetMeta(ctx, "user_avatar_url")
+	if err != nil {
+		return nil, err
+	}
+	userPath, err := s.GetMeta(ctx, "user_avatar_path")
+	if err != nil {
+		return nil, err
+	}
+	if isAllowedAvatarURL(userURL) && !seen[userURL] && (userPath == "" || !isSafeAvatarFilename(userPath) || !Exists(filepath.Join(avatarsDir, userPath))) {
+		if limit == 0 || len(out) < limit {
+			out = append(out, avatarCandidate{url: userURL, knownPath: userPath})
+		}
+	}
 	return out, nil
 }
 
-func (s *Store) applyCachedAvatars(ctx context.Context, resolved map[string]string, userAvatarURL, fetchedAt string) error {
+func (s *Store) applyCachedAvatars(ctx context.Context, resolved map[string]string, fetchedAt string) error {
 	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
 		cStmt, err := tx.PrepareContext(ctx, `UPDATE contacts SET avatar_path = ?, avatar_fetched_at = ? WHERE avatar_url = ?`)
 		if err != nil {
@@ -314,40 +244,29 @@ func (s *Store) applyCachedAvatars(ctx context.Context, resolved map[string]stri
 		}
 		defer func() { _ = cStmt.Close() }()
 
-		pStmt, err := tx.PrepareContext(ctx, `UPDATE postings SET sender_avatar_path = ? WHERE sender_avatar_url = ?`)
-		if err != nil {
-			return err
+		senderQueries := []string{
+			`UPDATE postings SET sender_avatar_path = ? WHERE sender_avatar_url = ?`,
+			`UPDATE entries SET sender_avatar_path = ? WHERE sender_avatar_url = ?`,
+			`UPDATE clearances SET sender_avatar_path = ? WHERE sender_avatar_url = ?`,
+			`INSERT OR REPLACE INTO meta(key, value) SELECT 'user_avatar_path', ? WHERE EXISTS (SELECT 1 FROM meta WHERE key = 'user_avatar_url' AND value = ?)`,
 		}
-		defer func() { _ = pStmt.Close() }()
-
-		eStmt, err := tx.PrepareContext(ctx, `UPDATE entries SET sender_avatar_path = ? WHERE sender_avatar_url = ?`)
-		if err != nil {
-			return err
+		stmts := make([]*sql.Stmt, len(senderQueries))
+		for i, q := range senderQueries {
+			st, prepErr := tx.PrepareContext(ctx, q)
+			if prepErr != nil {
+				return prepErr
+			}
+			stmts[i] = st
+			defer func() { _ = st.Close() }()
 		}
-		defer func() { _ = eStmt.Close() }()
-
-		clStmt, err := tx.PrepareContext(ctx, `UPDATE clearances SET sender_avatar_path = ? WHERE sender_avatar_url = ?`)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = clStmt.Close() }()
 
 		for avatarURL, filename := range resolved {
-			if _, err := cStmt.ExecContext(ctx, filename, fetchedAt, avatarURL); err != nil {
-				return err
+			if _, execErr := cStmt.ExecContext(ctx, filename, fetchedAt, avatarURL); execErr != nil {
+				return execErr
 			}
-			if _, err := pStmt.ExecContext(ctx, filename, avatarURL); err != nil {
-				return err
-			}
-			if _, err := eStmt.ExecContext(ctx, filename, avatarURL); err != nil {
-				return err
-			}
-			if _, err := clStmt.ExecContext(ctx, filename, avatarURL); err != nil {
-				return err
-			}
-			if userAvatarURL != "" && avatarURL == userAvatarURL {
-				if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO meta(key, value) VALUES('user_avatar_path', ?)`, filename); err != nil {
-					return err
+			for _, st := range stmts {
+				if _, execErr := st.ExecContext(ctx, filename, avatarURL); execErr != nil {
+					return execErr
 				}
 			}
 		}

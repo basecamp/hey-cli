@@ -2,9 +2,12 @@ package cmd
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -13,13 +16,12 @@ import (
 	"time"
 
 	"github.com/gofrs/flock"
-	"github.com/spf13/cobra"
-	"golang.org/x/sync/errgroup"
 
 	"github.com/basecamp/hey-sdk/go/pkg/generated"
 	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
 
 	"github.com/basecamp/hey-cli/internal/apierr"
+	"github.com/basecamp/hey-cli/internal/auth"
 	"github.com/basecamp/hey-cli/internal/config"
 	"github.com/basecamp/hey-cli/internal/htmlutil"
 	"github.com/basecamp/hey-cli/internal/mail"
@@ -33,36 +35,43 @@ const (
 	localPageCursorPrefx = "local:"
 )
 
+var syncThreadLimits = threadload.Limits{
+	MaxPages:           threadload.DefaultLimits.MaxPages,
+	MaxEntries:         threadload.DefaultLimits.MaxEntries,
+	MaxMessageRequests: threadload.DefaultLimits.MaxMessageRequests,
+	MaxRetries:         1,
+	Concurrency:        syncHydrateWorkers,
+	MaxRetainedBytes:   threadload.DefaultLimits.MaxRetainedBytes,
+	Deadline:           threadload.DefaultLimits.Deadline,
+}
+
+func openVerifiedLocalStore(ctx context.Context, readOnly bool) (*store.Store, bool) {
+	if appEndpoint() || cfg == nil || !store.Exists(config.DBPath()) {
+		return nil, false
+	}
+	s, err := store.Open(ctx, store.Options{ReadOnly: readOnly})
+	if err != nil {
+		return nil, false
+	}
+	meta, err := s.AllMeta(ctx)
+	if err != nil || !storeMatchesVerifiedIdentity(ctx, meta) {
+		_ = s.Close()
+		return nil, false
+	}
+	return s, true
+}
+
 // canUseLocalStore reports whether the current invocation may read from the local
 // SQLite store, returning an opened read-only Store and the effective account ID
 // (0 means all accounts). Callers are responsible for closing the returned Store.
-func canUseLocalStore(cmd *cobra.Command) (*store.Store, int64, bool) {
-	if liveFlag || appEndpoint() || cfg == nil {
+func canUseLocalStore(ctx context.Context) (*store.Store, int64, bool) {
+	if liveFlag {
 		return nil, 0, false
 	}
-	dbPath := config.DBPath()
-	if !store.Exists(dbPath) {
+	s, ok := openVerifiedLocalStore(ctx, true)
+	if !ok {
 		return nil, 0, false
 	}
-	ctx := context.Background()
-	if cmd != nil && cmd.Context() != nil {
-		ctx = cmd.Context()
-	}
-	s, err := store.Open(ctx, store.Options{
-		DBPath:      dbPath,
-		ReadOnly:    true,
-		SkipMigrate: true,
-	})
-	if err != nil {
-		return nil, 0, false
-	}
-
-	meta, err := s.AllMeta(ctx)
-	if err != nil || !storeMatchesConfig(meta) {
-		_ = s.Close()
-		return nil, 0, false
-	}
-
 	accID, ok := resolveLocalAccountScope(ctx, s)
 	if !ok {
 		_ = s.Close()
@@ -72,51 +81,88 @@ func canUseLocalStore(cmd *cobra.Command) (*store.Store, int64, bool) {
 }
 
 // openLocalStoreForWrite opens the local SQLite store read-write if it already
-// exists and matches the current server origin and profile. It never triggers
-// legacy migration or creates a brand-new mail.db during routine reads/writes.
+// exists and matches the verified active (origin, user_id). It never creates a
+// brand-new mail.db during routine reads or write-throughs.
 func openLocalStoreForWrite(ctx context.Context) (*store.Store, bool) {
-	if appEndpoint() || cfg == nil {
-		return nil, false
-	}
-	dbPath := config.DBPath()
-	if !store.Exists(dbPath) {
-		return nil, false
-	}
-	s, err := store.Open(ctx, store.Options{
-		DBPath:      dbPath,
-		SkipMigrate: true,
-	})
-	if err != nil {
-		return nil, false
-	}
-	meta, err := s.AllMeta(ctx)
-	if err != nil || !storeMatchesConfig(meta) {
-		_ = s.Close()
-		return nil, false
-	}
-	return s, true
+	return openVerifiedLocalStore(ctx, false)
 }
 
-func storeMatchesConfig(meta map[string]string) bool {
+// storeMatchesVerifiedIdentity verifies that mail.db is explicitly bound to
+// the active server origin and authenticated HEY user_id. When the active
+// credential's SHA-256 fingerprint matches the stored verified fingerprint, no
+// network round-trip is needed; otherwise it verifies user_id via an uncached
+// /identity.json request so a different user or token can never read or mutate
+// another user's local mail store.
+func storeMatchesVerifiedIdentity(ctx context.Context, meta map[string]string) bool {
 	if cfg == nil {
 		return false
 	}
 	cfgBase := normalizedBaseURL(cfg.BaseURL)
 	dbBase := normalizedBaseURL(meta["base_url"])
-	if dbBase == "" {
-		if meta["migrated_from_hey_qt"] != "" {
-			dbBase = normalizedBaseURL(config.Defaults().BaseURL)
-		} else if os.Getenv("HEY_DB_PATH") == "" && os.Getenv("XDG_DATA_HOME") == "" {
-			defaultBase := normalizedBaseURL(config.Defaults().BaseURL)
-			if cfgBase != defaultBase {
-				return false
-			}
-		}
-	}
-	if dbBase != "" && cfgBase != dbBase {
+	dbUserID := strings.TrimSpace(meta["user_id"])
+	if cfgBase == "" || dbBase == "" || dbBase != cfgBase || dbUserID == "" {
 		return false
 	}
-	return meta["profile"] == cfg.ActiveProfile
+
+	credFP := credentialFingerprintFor(cfgBase, authMgr)
+	if credFP != "" && meta["credential_fingerprint"] == credFP {
+		return true
+	}
+
+	identity, err := fetchVerifiedIdentity(ctx, rootSDK)
+	if err != nil || identity == nil || identity.Id <= 0 {
+		return false
+	}
+	return strconv.FormatInt(identity.Id, 10) == dbUserID
+}
+
+// fetchVerifiedIdentity fetches /identity.json bypassing the SDK ETag cache so
+// cached responses from a previous credential cannot spoof identity binding.
+func fetchVerifiedIdentity(ctx context.Context, fallback *hey.Client) (*generated.Identity, error) {
+	client := fallback
+	if sdkClientCfg != nil {
+		uncached := *sdkClientCfg
+		uncached.CacheEnabled = false
+		uncached.CacheDir = ""
+		client = hey.NewClient(&uncached, nil, sdkClientOpts...)
+	}
+	if client == nil {
+		return nil, errors.New("SDK client is not initialized")
+	}
+	identity, err := client.Identity().GetIdentity(ctx)
+	if err != nil {
+		return nil, apierr.FromSDK(err)
+	}
+	return identity, nil
+}
+
+// credentialFingerprintFor computes a non-reversible SHA-256 fingerprint of the
+// active credential for origin so subsequent commands using the exact same
+// verified credential can use mail.db offline without extra /identity.json calls.
+func credentialFingerprintFor(origin string, mgr *auth.Manager) string {
+	if origin == "" {
+		return ""
+	}
+	if envToken := os.Getenv("HEY_TOKEN"); envToken != "" {
+		sum := sha256.Sum256([]byte(origin + "\x00env\x00" + envToken))
+		return hex.EncodeToString(sum[:])
+	}
+	if mgr == nil {
+		return ""
+	}
+	creds, err := mgr.GetStore().Load(mgr.CredentialKey())
+	if err != nil || creds == nil {
+		return ""
+	}
+	secret := creds.RefreshToken
+	if secret == "" {
+		secret = creds.AccessToken
+	}
+	if secret == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(origin + "\x00" + mgr.CredentialKey() + "\x00" + secret))
+	return hex.EncodeToString(sum[:])
 }
 
 func resolveLocalAccountScope(ctx context.Context, s *store.Store) (int64, bool) {
@@ -134,6 +180,64 @@ func resolveLocalAccountScope(ctx context.Context, s *store.Store) (int64, bool)
 	return accID, true
 }
 
+func scopedCoverageAccounts(ctx context.Context, s *store.Store, accID int64) ([]int64, bool) {
+	if accID > 0 {
+		return []int64{accID}, true
+	}
+	raw, err := s.GetMeta(ctx, "synced_accounts")
+	if err != nil || strings.TrimSpace(raw) == "" {
+		return nil, false
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]int64, 0, len(parts))
+	for _, p := range parts {
+		id, parseErr := strconv.ParseInt(strings.TrimSpace(p), 10, 64)
+		if parseErr != nil || id <= 0 {
+			return nil, false
+		}
+		out = append(out, id)
+	}
+	return out, len(out) > 0
+}
+
+func hasAccountMetaCoverage(ctx context.Context, s *store.Store, accID int64, keyPrefix string) bool {
+	accounts, ok := scopedCoverageAccounts(ctx, s, accID)
+	if !ok {
+		return false
+	}
+	for _, id := range accounts {
+		if v, err := s.GetMeta(ctx, keyPrefix+strconv.FormatInt(id, 10)); err != nil || v != "1" {
+			return false
+		}
+	}
+	return true
+}
+
+func hasBoxListCoverage(ctx context.Context, s *store.Store, accID int64) bool {
+	return hasAccountMetaCoverage(ctx, s, accID, "boxes_discovered:")
+}
+
+func hasFullMailboxCoverage(ctx context.Context, s *store.Store, accID int64) bool {
+	if !hasBoxListCoverage(ctx, s, accID) {
+		return false
+	}
+	accounts, ok := scopedCoverageAccounts(ctx, s, accID)
+	if !ok {
+		return false
+	}
+	for _, id := range accounts {
+		if count, err := s.CountBoxesForAccount(ctx, id); err != nil || count == 0 {
+			return false
+		}
+	}
+	unsynced, err := s.AnyBoxUnsynced(ctx, accID)
+	return err == nil && !unsynced
+}
+
+func hasClearanceCoverage(ctx context.Context, s *store.Store, accID int64) bool {
+	return hasAccountMetaCoverage(ctx, s, accID, "clearances_synced:")
+}
+
 func normalizedBaseURL(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -145,22 +249,26 @@ func normalizedBaseURL(raw string) string {
 	return strings.TrimRight(raw, "/")
 }
 
-// trySyncLock acquires a non-blocking flock on <dbDir>/sync.lock so concurrent
-// hey sync and hey watch --sync backfill loops don't duplicate history pagination.
+func openSyncLock(dbPath string) (*flock.Flock, error) {
+	lockPath := filepath.Join(filepath.Dir(dbPath), "sync.lock")
+	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	_ = f.Close()
+	_ = os.Chmod(lockPath, 0o600)
+	return flock.New(lockPath), nil
+}
+
+// trySyncLock acquires a non-blocking flock on <dbDir>/sync.lock.
 func trySyncLock(dbPath string) (*flock.Flock, bool) {
 	if dbPath == "" {
 		return nil, true
 	}
-	dir := filepath.Dir(dbPath)
-	lockPath := filepath.Join(dir, "sync.lock")
-	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
+	fl, err := openSyncLock(dbPath)
 	if err != nil {
 		return nil, false
 	}
-	_ = f.Close()
-	_ = os.Chmod(lockPath, 0o600)
-
-	fl := flock.New(lockPath)
 	locked, err := fl.TryLock()
 	if err != nil || !locked {
 		return nil, false
@@ -168,38 +276,23 @@ func trySyncLock(dbPath string) (*flock.Flock, bool) {
 	return fl, true
 }
 
-func syncIdentityToStore(ctx context.Context, s *store.Store, identity *generated.Identity) error {
-	meta := map[string]string{
-		"base_url": normalizedBaseURL(cfg.BaseURL),
-		"profile":  cfg.ActiveProfile,
+// lockSyncContext acquires <dbDir>/sync.lock cooperatively, respecting ctx.
+func lockSyncContext(ctx context.Context, dbPath string) (*flock.Flock, error) {
+	if dbPath == "" {
+		return nil, nil
 	}
-	if identity != nil {
-		if identity.Id > 0 {
-			meta["user_id"] = strconv.FormatInt(identity.Id, 10)
-		}
-		name := identity.PrimaryContact.Name
-		if name == "" {
-			name = identity.Name
-		}
-		avatarURL := identity.PrimaryContact.AvatarUrl
-		if avatarURL == "" {
-			avatarURL = identity.AvatarUrl
-		}
-		meta["user_name"] = name
-		meta["user_email"] = identity.PrimaryContact.EmailAddress
-		meta["user_avatar_url"] = avatarURL
-		meta["user_avatar_color"] = identity.PrimaryContact.AvatarBackgroundColor
-		meta["user_initials"] = identity.PrimaryContact.Initials
-
-		if identity.PrimaryContact.Id > 0 {
-			if err := s.UpsertContacts(ctx, []store.ContactRecord{
-				contactToStoreRecord(identity.PrimaryContact, identity.PrimaryContact.AccountId),
-			}); err != nil {
-				return err
-			}
-		}
+	fl, err := openSyncLock(dbPath)
+	if err != nil {
+		return nil, err
 	}
-	return s.SetMetaMap(ctx, meta)
+	locked, err := fl.TryLockContext(ctx, 25*time.Millisecond)
+	if err != nil {
+		return nil, err
+	}
+	if !locked {
+		return nil, errors.New("could not acquire sync.lock")
+	}
+	return fl, nil
 }
 
 func syncTargetAccounts(identity *generated.Identity) []int64 {
@@ -220,17 +313,6 @@ func syncTargetAccounts(identity *generated.Identity) []int64 {
 		}
 	}
 	return []int64{0}
-}
-
-func syncClientForAccount(ctx context.Context, accountID int64) (*hey.Client, error) {
-	if accountID <= 0 {
-		return rootSDK, nil
-	}
-	client, err := rootSDK.ForAccount(ctx, accountID)
-	if err != nil {
-		return nil, apierr.FromSDK(err)
-	}
-	return client, nil
 }
 
 func boxSyncPriority(kind string) int {
@@ -283,70 +365,13 @@ func readBoxPageForSync(ctx context.Context, client *hey.Client, box generated.B
 	return resp, nil
 }
 
-func upsertBoxPageToStore(ctx context.Context, s *store.Store, accountID int64, box generated.Box, resp *generated.BoxShowResponse) error {
-	if resp == nil {
-		return nil
-	}
-	records := make([]store.PostingRecord, 0, len(resp.Postings))
-	contacts := make([]store.ContactRecord, 0, len(resp.Postings)*2)
-	for _, p := range resp.Postings {
-		records = append(records, postingToStoreRecord(p, box.Id, box.Kind, accountID))
-		contacts = append(contacts, contactsFromPosting(p, accountID)...)
-	}
-	if len(contacts) > 0 {
-		if err := s.UpsertContacts(ctx, contacts); err != nil {
-			return err
-		}
-	}
-	return s.UpsertPostings(ctx, records)
-}
-
-func syncClearancesForAccount(ctx context.Context, s *store.Store, client *hey.Client, accountID int64) (int, error) {
-	var clearances []store.ClearanceRecord
-	var contacts []store.ContactRecord
-	seenCursors := map[string]bool{"": true}
-	cursor := ""
-
-	for range maxScreenerPages {
-		page, err := client.Clearances().PendingPage(ctx, cursor)
-		if err != nil {
-			return 0, apierr.FromSDK(err)
-		}
-		if page == nil {
-			break
-		}
-		for _, c := range page.Clearances {
-			clearances = append(clearances, clearanceToStoreRecord(c, accountID))
-			if c.Petitioner.Id > 0 {
-				contacts = append(contacts, contactToStoreRecord(c.Petitioner, accountID))
-			}
-		}
-		if page.NextPage == "" || seenCursors[page.NextPage] {
-			break
-		}
-		seenCursors[page.NextPage] = true
-		cursor = page.NextPage
-	}
-	if len(contacts) > 0 {
-		if err := s.UpsertContacts(ctx, contacts); err != nil {
-			return 0, err
-		}
-	}
-	if err := s.ReplaceClearances(ctx, accountID, clearances); err != nil {
-		return 0, err
-	}
-	return len(clearances), nil
-}
-
-// hydrateTopicToStore fetches a topic's entries and each entry's message via read-only
-// endpoints (Topics().Get / GetEntriesPage + Messages().Get) and persists them to s.
-// It NEVER calls MarkSeen.
+// hydrateTopicToStore loads a topic through threadload.Load (read-only
+// endpoints; NEVER calls MarkSeen) and persists it with full metadata.
 func hydrateTopicToStore(ctx context.Context, s *store.Store, client *hey.Client, topicID, fallbackAccountID int64) (int, error) {
 	if topicID <= 0 {
 		return 0, nil
 	}
 	accID := fallbackAccountID
-	var postingEntryCount int
 	var posting store.PostingRecord
 	var hasPosting bool
 	if p, ok, err := s.PostingByTopicID(ctx, topicID); err == nil && ok {
@@ -355,84 +380,81 @@ func hydrateTopicToStore(ctx context.Context, s *store.Store, client *hey.Client
 		if p.AccountID > 0 {
 			accID = p.AccountID
 		}
-		postingEntryCount = p.EntryCount
 	}
-
-	var entries []generated.Entry
-	topic, err := client.Topics().Get(ctx, topicID)
-	if err != nil {
-		var hErr *hey.Error
-		if errors.As(err, &hErr) && hErr.Code == hey.CodeNotFound {
-			entries, err = fetchAllTopicEntriesViaIndex(ctx, client, topicID)
-			if err != nil {
-				return 0, err
-			}
-		} else {
-			return 0, apierr.FromSDK(err)
-		}
-	} else if topic != nil {
-		if topic.AccountId > 0 {
-			accID = topic.AccountId
-		}
-		entries = topic.Entries
-		if (postingEntryCount > len(entries) || len(entries) >= 20) && len(entries) > 0 {
-			if full, pageErr := fetchAllTopicEntriesViaIndex(ctx, client, topicID); pageErr == nil && len(full) > len(entries) {
-				entries = full
-			}
-		}
-	}
-
-	if len(entries) == 0 {
-		return 0, nil
-	}
-
-	// If accountID was unknown and topic gave us one, scope message fetches to it if needed.
 	msgClient := client
-	if _, scoped := client.AccountID(); !scoped && accID > 0 {
+	if _, scoped := client.AccountID(); !scoped && accID > 0 && rootSDK != nil {
 		if c, err := rootSDK.ForAccount(ctx, accID); err == nil {
 			msgClient = c
 		}
 	}
 
-	msgs := make([]*generated.Message, len(entries))
-	msgErrs := make([]error, len(entries))
-	g, gCtx := errgroup.WithContext(ctx)
-	g.SetLimit(syncHydrateWorkers)
-	for i := range entries {
-		idx := i
-		entryID := entries[idx].Id
-		g.Go(func() error {
-			msg, mErr := msgClient.Messages().Get(gCtx, entryID)
-			if mErr != nil {
-				if isSystemicSyncError(mErr) {
-					return apierr.FromSDK(mErr)
-				}
-				msgErrs[idx] = mErr
-				return nil
-			}
-			msgs[idx] = msg
-			return nil
-		})
-	}
-	if err := g.Wait(); err != nil {
+	thread, err := threadload.Load(ctx, threadload.NewSDKSource(msgClient), threadload.Request{
+		TopicID:           topicID,
+		Hydrate:           true,
+		RetainRecipients:  true,
+		RetainReceivedVia: true,
+		Limits:            syncThreadLimits,
+	})
+	if err != nil {
 		return 0, err
 	}
+	if len(thread.Entries) == 0 {
+		return 0, nil
+	}
+	if err := saveLoadedThread(ctx, s, topicID, accID, thread, true, true, true, hasPosting, posting); err != nil {
+		return 0, err
+	}
+	return len(thread.Entries), nil
+}
 
-	records := make([]store.EntryRecord, 0, len(entries))
-	contacts := make([]store.ContactRecord, 0, len(entries)*2)
-	for i, entry := range entries {
-		msg := msgs[i]
-		state := threadload.StateFailed
-		if msg != nil {
-			if msg.Content == "" {
-				state = threadload.StateBodyless
-			} else {
-				state = threadload.StateHydrated
-			}
-		} else if msgErrs[i] == nil {
-			state = threadload.StateBodyless
+// persistLoadedThread best-effort persists a thread loaded via threadload.Load
+// into the local store when it exists and matches the verified identity.
+// Must be called BEFORE threadEntries() clears loaded.Message.
+func persistLoadedThread(ctx context.Context, topicID int64, thread *threadload.Thread, hydrate, retainRecipients, retainReceivedVia bool) {
+	if thread == nil || len(thread.Entries) == 0 {
+		return
+	}
+	s, ok := openLocalStoreForWrite(ctx)
+	if !ok {
+		return
+	}
+	defer func() { _ = s.Close() }()
+
+	var accID int64
+	if sdk != nil {
+		if scopedID, scoped := sdk.AccountID(); scoped && scopedID > 0 {
+			accID = scopedID
 		}
-		rec := entryToStoreRecord(topicID, accID, entry, msg, state)
+	}
+	var posting store.PostingRecord
+	var hasPosting bool
+	if p, found, err := s.PostingByTopicID(ctx, topicID); err == nil && found {
+		posting = p
+		hasPosting = true
+		if accID == 0 {
+			accID = p.AccountID
+		}
+	}
+	_ = saveLoadedThread(ctx, s, topicID, accID, thread, hydrate, retainRecipients, retainReceivedVia, hasPosting, posting)
+}
+
+func saveLoadedThread(
+	ctx context.Context,
+	s *store.Store,
+	topicID, accID int64,
+	thread *threadload.Thread,
+	hydrate, retainRecipients, retainReceivedVia bool,
+	hasPosting bool,
+	posting store.PostingRecord,
+) error {
+	records := make([]store.EntryRecord, 0, len(thread.Entries))
+	contacts := make([]store.ContactRecord, 0, len(thread.Entries)*2)
+	for i := range thread.Entries {
+		le := &thread.Entries[i]
+		rec := entryToStoreRecord(topicID, accID, le.Entry, le.Message, le.State)
+		if !retainRecipients || !retainReceivedVia {
+			rec.HasFullMeta = false
+		}
 		if hasPosting && rec.SenderContactID > 0 && rec.SenderContactID == posting.SenderContactID {
 			if rec.SenderAvatarURL == "" {
 				rec.SenderAvatarURL = posting.SenderAvatarURL
@@ -445,56 +467,15 @@ func hydrateTopicToStore(ctx context.Context, s *store.Store, client *hey.Client
 			}
 		}
 		records = append(records, rec)
-		contacts = append(contacts, contactsFromEntryAndMessage(entry, msg, accID)...)
+		contacts = append(contacts, contactsFromEntryAndMessage(le.Entry, le.Message, accID)...)
 	}
 
-	if len(contacts) > 0 {
-		if err := s.UpsertContacts(ctx, contacts); err != nil {
-			return 0, err
-		}
-	}
-	if err := s.UpsertEntries(ctx, records); err != nil {
-		return 0, err
-	}
-	return len(records), nil
-}
+	indexComplete := !thread.IndexTruncated
+	bodiesComplete := indexComplete && hydrate && thread.Omitted == 0
+	recipientsComplete := bodiesComplete && retainRecipients
+	fullMetaComplete := bodiesComplete && retainRecipients && retainReceivedVia
 
-func fetchAllTopicEntriesViaIndex(ctx context.Context, client *hey.Client, topicID int64) ([]generated.Entry, error) {
-	var all []generated.Entry
-	seen := map[string]bool{"": true}
-	cursor := ""
-	for range threadLimits.MaxPages {
-		page, err := client.Topics().GetEntriesPage(ctx, topicID, cursor)
-		if err != nil {
-			return nil, apierr.FromSDK(err)
-		}
-		if page == nil {
-			break
-		}
-		all = append(all, page.Entries...)
-		if page.NextPage == "" || len(page.Entries) == 0 || seen[page.NextPage] {
-			break
-		}
-		seen[page.NextPage] = true
-		cursor = page.NextPage
-	}
-	return all, nil
-}
-
-func isSystemicSyncError(err error) bool {
-	if err == nil {
-		return false
-	}
-	var apiErr *apierr.Error
-	if errors.As(err, &apiErr) {
-		return apiErr.Code == apierr.CodeRateLimit || apiErr.Code == apierr.CodeAuth ||
-			apiErr.Code == apierr.CodeForbidden || apiErr.Code == apierr.CodeNetwork ||
-			apiErr.HTTPStatus >= 500
-	}
-	he := hey.AsError(err)
-	return he.Code == hey.CodeRateLimit || he.Code == hey.CodeAuth ||
-		he.Code == hey.CodeForbidden || he.Code == hey.CodeNetwork ||
-		he.HTTPStatus >= 500
+	return s.SaveTopicEntries(ctx, topicID, accID, contacts, records, indexComplete, bodiesComplete, recipientsComplete, fullMetaComplete)
 }
 
 func contactToStoreRecord(c generated.Contact, accountID int64) store.ContactRecord {
@@ -619,6 +600,16 @@ func postingToStoreRecord(p generated.Posting, boxID int64, boxKind string, acco
 	}
 }
 
+func clampInt32(v int) int32 {
+	if v < 0 {
+		return 0
+	}
+	if v > math.MaxInt32 {
+		return math.MaxInt32
+	}
+	return int32(v) //nolint:gosec // G115: bounds-checked against [0, math.MaxInt32] above
+}
+
 func storeRecordToPosting(r store.PostingRecord) generated.Posting {
 	if r.PostingJSON != "" {
 		var p generated.Posting
@@ -657,7 +648,7 @@ func storeRecordToPosting(r store.PostingRecord) generated.Posting {
 		BubbledUp:             r.BubbledUp,
 		Muted:                 r.Muted,
 		BoxGroupId:            r.BoxGroupID,
-		VisibleEntryCount:     int32(r.EntryCount),
+		VisibleEntryCount:     clampInt32(r.EntryCount),
 		IncludesAttachments:   r.HasAttachments,
 		BlockedTrackers:       r.BlockedTrackers,
 		ActiveAt:              parseRFC3339Time(r.ActiveAt),
@@ -894,41 +885,6 @@ func entryFromStoreRecord(r store.EntryRecord, includeHTML, includeMeta bool) th
 	}
 }
 
-// persistLoadedThread best-effort persists entries loaded via threadload.Load
-// into the local store when it exists and matches the current server/profile.
-// Must be called BEFORE threadEntries() clears loaded.Message.
-func persistLoadedThread(ctx context.Context, topicID int64, thread *threadload.Thread, retainRecipients, retainReceivedVia bool) {
-	if thread == nil || len(thread.Entries) == 0 {
-		return
-	}
-	s, ok := openLocalStoreForWrite(ctx)
-	if !ok {
-		return
-	}
-	defer func() { _ = s.Close() }()
-
-	var accID int64
-	if p, found, err := s.PostingByTopicID(ctx, topicID); err == nil && found {
-		accID = p.AccountID
-	}
-
-	records := make([]store.EntryRecord, 0, len(thread.Entries))
-	contacts := make([]store.ContactRecord, 0, len(thread.Entries)*2)
-	for i := range thread.Entries {
-		le := &thread.Entries[i]
-		rec := entryToStoreRecord(topicID, accID, le.Entry, le.Message, le.State)
-		if !retainRecipients || !retainReceivedVia {
-			rec.HasFullMeta = false
-		}
-		records = append(records, rec)
-		contacts = append(contacts, contactsFromEntryAndMessage(le.Entry, le.Message, accID)...)
-	}
-	if len(contacts) > 0 {
-		_ = s.UpsertContacts(ctx, contacts)
-	}
-	_ = s.UpsertEntries(ctx, records)
-}
-
 func formatAddressList(contacts []threadContact) string {
 	parts := make([]string, 0, len(contacts))
 	for _, c := range contacts {
@@ -972,6 +928,13 @@ func formatStoreTimestamp(raw string) string {
 		return formatTimestamp(t)
 	}
 	return raw
+}
+
+func isLocalCursor(page string) bool {
+	if page == "" {
+		return false
+	}
+	return strings.HasPrefix(boxPageArgument(page), localPageCursorPrefx)
 }
 
 func parseLocalBoxOffset(page string) (int, bool) {
@@ -1021,8 +984,8 @@ func resolveLocalBox(ctx context.Context, s *store.Store, accountID int64, nameO
 	return store.BoxRecord{}, false, nil
 }
 
-// writeThroughStore runs fn against the local store if it exists and matches the
-// current server/profile. Failures are best-effort so server mutations still succeed.
+// writeThroughStore runs fn against the local store if it exists and matches
+// the verified active identity. Failures are best-effort so server mutations succeed.
 func writeThroughStore(ctx context.Context, fn func(*store.Store)) {
 	s, ok := openLocalStoreForWrite(ctx)
 	if !ok {
