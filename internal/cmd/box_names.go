@@ -72,6 +72,22 @@ func resolveSearchIn(ctx context.Context, name string) (string, error) {
 		return "", errSearchIn(searchInHint)
 	}
 
+	if s, accID, ok := canUseLocalStore(nil); ok {
+		boxes, lErr := s.Boxes(ctx, accID)
+		_ = s.Close()
+		if lErr == nil && len(boxes) > 0 {
+			for _, box := range boxes {
+				if boxKindFor(box.Kind) != kind && boxKindFor(box.Name) != kind {
+					continue
+				}
+				if value, ok := searchInValues[boxKindFor(box.Kind)]; ok {
+					return value, nil
+				}
+				return "", errSearchIn(terminal.SanitizeLine(box.Name) + " is a box search cannot narrow to. " + searchInHint)
+			}
+		}
+	}
+
 	boxes, err := sdk.Boxes().List(ctx)
 	if err != nil {
 		return "", apierr.FromSDK(err)

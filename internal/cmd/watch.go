@@ -27,7 +27,9 @@ import (
 
 	"github.com/basecamp/hey-cli/internal/apierr"
 	"github.com/basecamp/hey-cli/internal/cable"
+	"github.com/basecamp/hey-cli/internal/config"
 	"github.com/basecamp/hey-cli/internal/output"
+	"github.com/basecamp/hey-cli/internal/store"
 	"github.com/basecamp/hey-cli/internal/terminal"
 )
 
@@ -65,6 +67,7 @@ type watchCommand struct {
 	syncScript  string
 	exitOnFirst bool
 	timeout     time.Duration
+	sync        bool
 }
 
 func newWatchCommand() *watchCommand {
@@ -139,6 +142,7 @@ Ready and disconnected are written to stdout only.`,
 	flags.StringVar(&watchCommand.syncScript, "run-sync", "", "Shell command to run per change, one at a time, waiting for each")
 	flags.BoolVar(&watchCommand.exitOnFirst, "exit-on-first", false, "Exit after the first change")
 	flags.DurationVar(&watchCommand.timeout, "timeout", 0, "Give up waiting after this long (for example 30m)")
+	flags.BoolVar(&watchCommand.sync, "sync", false, "Keep the local mail store updated continuously")
 
 	return watchCommand
 }
@@ -179,8 +183,21 @@ func (c *watchCommand) run(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
+	var syncer *watchSyncer
+	if c.sync {
+		syncStore, sErr := store.OpenPath(ctx, config.DBPath())
+		if sErr != nil {
+			return fmt.Errorf("open local mail store: %w", sErr)
+		}
+		defer func() { _ = syncStore.Close() }()
+		syncer = newWatchSyncer(syncStore, rootSDK, sdk, authMgr, cfg)
+		syncer.Start(ctx)
+		defer syncer.Stop()
+	}
+
 	watch := &postingsWatch{
 		boxes:       boxes,
+		syncer:      syncer,
 		changes:     changes,
 		asyncScript: c.asyncScript,
 		syncScript:  c.syncScript,
@@ -232,6 +249,7 @@ func (c *watchCommand) run(cmd *cobra.Command, args []string) error {
 	// A synchronous script's verdict is the command's verdict when we only waited
 	// for the one change, and there's no other way to answer with its exit code.
 	if c.exitOnFirst && watch.lastScriptExit != 0 {
+		finishCurrentAudit(watch.lastScriptExit, fmt.Errorf("script exited %d", watch.lastScriptExit))
 		os.Exit(watch.lastScriptExit)
 	}
 
@@ -433,6 +451,7 @@ type watchEventBox struct {
 // one has been read, and what to do with a change once it arrives.
 type postingsWatch struct {
 	boxes          map[int64]*watchedBox
+	syncer         *watchSyncer
 	calendar       *calendarsWatch
 	cable          *actioncable.Client
 	changes        map[string]bool
@@ -573,6 +592,9 @@ func (w *postingsWatch) catchUp(ctx context.Context) error {
 	}
 	w.catchingUp = true
 	w.readyOnceCaughtUp(ctx)
+	if w.syncer != nil {
+		w.syncer.OnCatchUp()
+	}
 
 	return nil
 }
@@ -695,6 +717,9 @@ func (w *postingsWatch) readBox(ctx context.Context, box *watchedBox) error {
 	}
 	w.wasRead(box)
 	if box.recovery.skipped {
+		if w.syncer != nil {
+			w.syncer.OnBoxResync(box)
+		}
 		w.report(ctx, watchEvent{Change: watchResync, At: watchTime(box.recovery.skippedTo)}, box, nil)
 	}
 	box.recovery = feedRecovery{}
@@ -709,12 +734,21 @@ func (w *postingsWatch) readBox(ctx context.Context, box *watchedBox) error {
 	// one went unreported. Recorded one at a time, so a posting a read carries
 	// twice is new once at most.
 	for _, posting := range changes.Added {
+		if w.syncer != nil {
+			w.syncer.OnPostingUpsert(box, posting)
+		}
 		w.report(ctx, watchEvent{Change: "added", At: watchTime(posting.CreatedAt), PostingID: posting.Id, New: w.classify(box, posting)}, box, &posting)
 	}
 	for _, posting := range changes.Updated {
+		if w.syncer != nil {
+			w.syncer.OnPostingUpsert(box, posting)
+		}
 		w.report(ctx, watchEvent{Change: "updated", At: watchTime(posting.UpdatedAt), PostingID: posting.Id, New: w.classify(box, posting)}, box, &posting)
 	}
 	for _, posting := range changes.Deleted {
+		if w.syncer != nil {
+			w.syncer.OnPostingDelete(posting.Id)
+		}
 		w.report(ctx, watchEvent{Change: "deleted", At: watchTime(posting.DeletedAt), PostingID: posting.Id}, box, nil)
 	}
 

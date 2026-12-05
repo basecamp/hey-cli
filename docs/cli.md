@@ -516,6 +516,36 @@ calendar line `HEY_CALENDAR_ID`, `HEY_CALENDAR_NAME`, `HEY_RECORDING_ID` and
 `HEY_RECORDING_TYPE` instead of the box and posting fields. Both also take over
 stdout, so the JSON isn't printed as well.
 
+## Local mail store, sync, and audit log
+
+```bash
+hey sync                           # incremental sync of boxes, clearances, bodies, and avatars
+hey sync --box imbox --limit 50    # sync one box and cap body hydration
+hey sync --no-bodies               # index-only pass (boxes, clearances, avatars)
+hey sync --full                    # re-walk full mailbox history
+hey watch --sync                   # keep the local mail store updated continuously
+hey search "quarterly" --live      # bypass the local store and query the HEY API directly
+```
+
+`hey sync` and `hey watch --sync` populate a local SQLite WAL + FTS5 database at
+`~/.local/share/hey/mail.db` (override with `HEY_DB_PATH`) and cache contact avatars under
+`~/.local/share/hey/avatars/` (override with `HEY_AVATARS_DIR`). When `~/.local/share/hey/mail.db`
+does not yet exist and a legacy `~/.local/share/hey-qt/mail.db` exists, opening the store
+migrates history and `cli-audit.jsonl` online without modifying or deleting the legacy files.
+
+When the local store is synced for the active server and profile, `hey box list`,
+`hey box view`, `hey search`, `hey thread read`, `hey screener list`, and `hey bubble list`
+read from it automatically for sub-millisecond responses and fall back to the HEY API whenever
+requested data is missing, unsynced, or requires server-only filters (`--in trash`, `--label`,
+`--attachment`). Pass `--live` on any invocation to bypass the local store and query the HEY
+API directly. Reading a thread never marks it seen, and organization mutations (`seen`, `unseen`,
+`move`, `trash`, `spam`, `bubble`, `ignore`, `screener`, `reply`, `compose`, `forward`,
+`thread comment`, `thread update`) write through to `mail.db` on success.
+
+Every CLI invocation (excluding shell completion probes) appends a JSON line to
+`~/.local/share/hey/cli-audit.jsonl` (override with `HEY_AUDIT_LOG`) recording the timestamp,
+redacted command arguments, whether the command mutates server state, exit code, and duration.
+
 ## Calendars
 
 ```bash

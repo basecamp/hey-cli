@@ -116,6 +116,12 @@ func (c *boxCommand) run(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
+	if handled, err := c.tryLocal(cmd, args[0]); err != nil {
+		return err
+	} else if handled {
+		return nil
+	}
+
 	resp, err := resolveBox(cmd.Context(), args[0], boxPageArgument(c.page))
 	if err != nil {
 		return err
@@ -127,6 +133,83 @@ func (c *boxCommand) run(cmd *cobra.Command, args []string) error {
 	listing := boxListing
 	listing.payload = boxPayload(resp)
 	return listing.write(cmd, mail.BoxSource(resp), seed, request, c.page != "")
+}
+
+func (c *boxCommand) tryLocal(cmd *cobra.Command, nameOrID string) (bool, error) {
+	s, accID, ok := canUseLocalStore(cmd)
+	if !ok {
+		return false, nil
+	}
+	defer func() { _ = s.Close() }()
+
+	offset, ok := parseLocalBoxOffset(c.page)
+	if !ok {
+		return false, nil
+	}
+
+	ctx := cmd.Context()
+	box, found, err := resolveLocalBox(ctx, s, accID, nameOrID)
+	if err != nil || !found {
+		return false, nil
+	}
+
+	scopeAcc := accID
+	if scopeAcc == 0 && box.AccountID > 0 {
+		scopeAcc = box.AccountID
+	}
+
+	rows, total, err := s.PostingsForBox(ctx, scopeAcc, box.Kind, localBoxPageSize, offset)
+	if err != nil {
+		return false, nil
+	}
+
+	if !box.FullySynced && (c.all || (c.limit > 0 && c.limit > total) || len(rows) == 0 || (offset > 0 && offset+len(rows) >= total)) {
+		return false, nil
+	}
+
+	postings := make([]generated.Posting, len(rows))
+	for i, r := range rows {
+		postings[i] = storeRecordToPosting(r)
+	}
+	nextURL := ""
+	if offset+len(rows) < total {
+		nextURL = localNextHistoryURL(offset + len(rows))
+	}
+
+	resp := &generated.BoxShowResponse{
+		Id:             box.ID,
+		Kind:           box.Kind,
+		Name:           box.Name,
+		NextHistoryUrl: nextURL,
+		Postings:       postings,
+	}
+
+	seed := pageResult[generated.Posting]{Items: postings, Cursor: nextURL}
+	request := pageRequest{Limit: c.limit, All: c.all, MaxPages: maxPostingPages}
+
+	localReader := func(rCtx context.Context, cursor string) (pageResult[generated.Posting], error) {
+		nextOff, ok := parseLocalBoxOffset(cursor)
+		if !ok {
+			return pageResult[generated.Posting]{}, fmt.Errorf("invalid local page cursor %q", cursor)
+		}
+		more, curTotal, qErr := s.PostingsForBox(rCtx, scopeAcc, box.Kind, localBoxPageSize, nextOff)
+		if qErr != nil {
+			return pageResult[generated.Posting]{}, qErr
+		}
+		items := make([]generated.Posting, len(more))
+		for i, r := range more {
+			items[i] = storeRecordToPosting(r)
+		}
+		nURL := ""
+		if nextOff+len(more) < curTotal {
+			nURL = localNextHistoryURL(nextOff + len(more))
+		}
+		return pageResult[generated.Posting]{Items: items, Cursor: nURL}, nil
+	}
+
+	listing := boxListing
+	listing.payload = boxPayload(resp)
+	return true, listing.writePages(cmd, mail.BoxSource(resp), seed, request, c.page != "", localReader)
 }
 
 func boxSummary(count int, name string) string {

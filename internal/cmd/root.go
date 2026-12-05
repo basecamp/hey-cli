@@ -31,6 +31,7 @@ var (
 	styledFlag  bool
 	agentFlag   bool
 	statsFlag   bool
+	liveFlag    bool
 	jqFlag      string
 	versionFlag bool
 	verboseFlag int
@@ -52,6 +53,7 @@ func newRootCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+			noteAuditCommand(cmd)
 			answeringEndpoint = ""
 			jqRequested := cmd.Flags().Changed("jq")
 			format := output.FormatFromFlags(jsonFlag || jqRequested, quietFlag, idsOnly, countFlag, markdownF, styledFlag, agentFlag)
@@ -169,6 +171,7 @@ func newRootCmd() *cobra.Command {
 				}
 			}
 
+			logAuditStartIfLongRunning(cmd)
 			return nil
 		},
 		PersistentPostRunE: func(cmd *cobra.Command, args []string) error {
@@ -222,6 +225,7 @@ func newRootCmd() *cobra.Command {
 	_ = root.RegisterFlagCompletionFunc("profile", completeProfileNames) // flag is registered immediately above
 	root.PersistentFlags().CountVarP(&verboseFlag, "verbose", "v", "Show request details")
 	root.PersistentFlags().BoolVar(&statsFlag, "stats", false, "Include request stats in response meta")
+	root.PersistentFlags().BoolVar(&liveFlag, "live", false, "Bypass local mail store and query the HEY API directly")
 	root.PersistentFlags().StringVar(&jqFlag, "jq", "", "Filter JSON with a built-in jq expression")
 	root.Flags().BoolVar(&versionFlag, "version", false, "Show version")
 
@@ -258,6 +262,7 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(newTimetrackCommand().cmd)
 	root.AddCommand(newJournalCommand().cmd)
 	root.AddCommand(newWatchCommand().cmd)
+	root.AddCommand(newSyncCommand().cmd)
 	root.AddCommand(newSeenCommand().cmd)
 	root.AddCommand(newUnseenCommand().cmd)
 	root.AddCommand(newMoveCommand().cmd)
@@ -325,11 +330,15 @@ func commandUsesAccountScope(cmd *cobra.Command) bool {
 }
 
 func Execute() {
+	auditSess := startAuditSession(os.Args)
+	defer clearAuditSession(auditSess)
+
 	root := newRootCmd()
 
 	err := root.Execute()
 	if errors.Is(err, output.ErrPending) {
 		// The command already wrote its answer: waiting for the person is no failure.
+		auditSess.finish(output.ExitPending, err)
 		os.Exit(output.ExitPending)
 	}
 	if err != nil {
@@ -344,13 +353,16 @@ func Execute() {
 			}
 			writer = output.New(output.Options{Format: format, JQFilter: jqFlag})
 		}
+		exitCode := output.ExitCodeFor(err)
+		auditSess.finish(exitCode, err)
 		if writer.IsStyled() && strings.HasPrefix(err.Error(), "Usage:") {
 			fmt.Fprintln(os.Stderr, err.Error())
-			os.Exit(output.ExitCodeFor(err))
+			os.Exit(exitCode)
 		}
 		writer.Err(withProfileMeta(err))
-		os.Exit(output.ExitCodeFor(err))
+		os.Exit(exitCode)
 	}
+	auditSess.finish(0, nil)
 }
 
 // withProfileMeta names the active profile, and in an experimental build the endpoint, on

@@ -61,9 +61,12 @@ func writeMessageSent(cmd *cobra.Command, confirmation messageSent, sent *genera
 	maps.Copy(data, sentMessageData(sent))
 
 	threadID := confirmation.thread
+	var sentTopicID int64
 	if sent != nil && sent.TopicId != 0 {
+		sentTopicID = sent.TopicId
 		threadID = sent.TopicId
 	}
+	invalidateTopicWriteThrough(cmd.Context(), confirmation.thread, sentTopicID)
 	var opts []output.ResponseOption
 	if threadID != 0 {
 		opts = append(opts, output.WithBreadcrumbs(output.Breadcrumb{

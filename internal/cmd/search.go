@@ -16,6 +16,7 @@ import (
 
 	"github.com/basecamp/hey-cli/internal/apierr"
 	"github.com/basecamp/hey-cli/internal/output"
+	"github.com/basecamp/hey-cli/internal/store"
 )
 
 const maxSearchPages = 100
@@ -110,6 +111,12 @@ func (c *searchCommand) run(cmd *cobra.Command, args []string) error {
 		params.In = in
 	}
 
+	if results, pagesFetched, truncated, handled, err := c.tryLocalSearch(cmd, params); err != nil {
+		return err
+	} else if handled {
+		return c.writeSearchResponse(cmd, params.Page, pagesFetched, truncated, results)
+	}
+
 	read := searchPageReader(params)
 	first, err := read(cmd.Context(), strconv.Itoa(params.Page))
 	if err != nil {
@@ -120,8 +127,11 @@ func (c *searchCommand) run(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	results := makeSearchResults(collected.Items)
+	return c.writeSearchResponse(cmd, params.Page, collected.Read, collected.Truncated, results)
+}
 
-	notice := searchTruncationNotice(params.Page, collected.Read, collected.Truncated)
+func (c *searchCommand) writeSearchResponse(cmd *cobra.Command, startPage, pagesFetched int, truncated bool, results []searchResult) error {
+	notice := searchTruncationNotice(startPage, pagesFetched, truncated)
 	if writer.IsStyled() {
 		printSearchResults(cmd, results)
 		if notice != "" {
@@ -135,8 +145,8 @@ func (c *searchCommand) run(cmd *cobra.Command, args []string) error {
 	return writeOK(results,
 		output.WithSummary(searchSummary(len(results))),
 		output.WithNotice(notice),
-		output.WithMeta("page", params.Page),
-		output.WithMeta("pages_fetched", collected.Read),
+		output.WithMeta("page", startPage),
+		output.WithMeta("pages_fetched", pagesFetched),
 		output.WithBreadcrumbs(
 			output.Breadcrumb{
 				Action:      "read",
@@ -145,6 +155,107 @@ func (c *searchCommand) run(cmd *cobra.Command, args []string) error {
 			},
 		),
 	)
+}
+
+func (c *searchCommand) tryLocalSearch(cmd *cobra.Command, params hey.SearchParams) ([]searchResult, int, bool, bool, error) {
+	if params.In == searchTrash || params.Label != "" || params.Attachment != "" {
+		return nil, 0, false, false, nil
+	}
+	s, accID, ok := canUseLocalStore(cmd)
+	if !ok {
+		return nil, 0, false, false, nil
+	}
+	defer func() { _ = s.Close() }()
+
+	ctx := cmd.Context()
+	if params.To != "" {
+		missing, err := s.HasEntriesMissingRecipients(ctx, accID)
+		if err != nil || missing {
+			return nil, 0, false, false, nil
+		}
+	}
+	st, err := s.Stats(ctx)
+	if err != nil || st.FTSRows == 0 || st.TotalBoxes == 0 {
+		return nil, 0, false, false, nil
+	}
+	if unsynced, err := s.AnyBoxUnsynced(ctx, accID); err != nil || unsynced {
+		return nil, 0, false, false, nil
+	}
+	if unhydrated, err := s.HasUnhydratedTopics(ctx, accID); err != nil || unhydrated {
+		return nil, 0, false, false, nil
+	}
+
+	q := store.SearchQuery{
+		Query:       params.Query,
+		Required:    params.Required,
+		Any:         params.Any,
+		None:        params.None,
+		ExactPhrase: params.ExactPhrase,
+		From:        params.From,
+		To:          params.To,
+		Subject:     params.Subject,
+		Date:        params.Date,
+		In:          params.In,
+		AccountID:   accID,
+		Page:        params.Page,
+		Limit:       25,
+	}
+
+	posFTS, _ := store.BuildFTSMatchQuery(q)
+	if posFTS == "" && (q.Query != "" || q.Required != "" || q.Any != "" || q.ExactPhrase != "" || q.Subject != "") {
+		return []searchResult{}, 1, false, true, nil
+	}
+
+	var allMatches []store.SearchMatch
+	pagesFetched := 0
+	truncated := false
+	for page := params.Page; ; page++ {
+		q.Page = page
+		matches, total, sErr := s.Search(ctx, q)
+		if sErr != nil {
+			return nil, 0, false, false, sErr
+		}
+		pagesFetched++
+		allMatches = append(allMatches, matches...)
+		if !c.all || len(matches) < q.Limit || page*q.Limit >= total || len(matches) == 0 {
+			break
+		}
+		if pagesFetched >= maxSearchPages {
+			truncated = true
+			break
+		}
+	}
+
+	results := make([]searchResult, 0, len(allMatches))
+	for _, m := range allMatches {
+		msgs := make([]generated.Entry, 0, len(m.Entries))
+		for _, e := range m.Entries {
+			msgs = append(msgs, generated.Entry{
+				Id:                    e.ID,
+				TopicId:               e.TopicID,
+				Kind:                  e.Kind,
+				Subject:               e.Subject,
+				Summary:               e.Summary,
+				AlternativeSenderName: e.AlternativeSenderName,
+				AppUrl:                e.AppURL,
+				CreatedAt:             parseRFC3339Time(e.CreatedAt),
+				UpdatedAt:             parseRFC3339Time(e.UpdatedAt),
+				Creator: generated.Contact{
+					Id:           e.SenderContactID,
+					Name:         e.SenderName,
+					EmailAddress: e.SenderEmail,
+				},
+			})
+		}
+		results = append(results, searchResult{
+			ID:        m.PostingID,
+			TopicID:   m.TopicID,
+			Subject:   m.Subject,
+			UpdatedAt: parseRFC3339Time(m.UpdatedAt),
+			Messages:  msgs,
+		})
+	}
+	return results, pagesFetched, truncated, true, nil
 }
 
 func (c *searchCommand) params(args []string) hey.SearchParams {

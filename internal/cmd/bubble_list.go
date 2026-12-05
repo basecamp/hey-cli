@@ -62,6 +62,12 @@ func (c *bubbleListCommand) run(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
+	if bubbled, scheduled, handled, err := c.tryLocal(cmd); err != nil {
+		return err
+	} else if handled {
+		return c.writeOutput(cmd, bubbled, scheduled, "")
+	}
+
 	imbox, bubblebox, err := bubbleSources(cmd.Context())
 	if err != nil {
 		return err
@@ -89,20 +95,75 @@ func (c *bubbleListCommand) run(cmd *cobra.Command, args []string) error {
 		}
 	}
 
+	return c.writeOutput(cmd, bubbled, scheduled.Items, scheduled.Cursor)
+}
+
+func (c *bubbleListCommand) writeOutput(cmd *cobra.Command, bubbled, scheduled []generated.Posting, scheduledNextPage string) error {
 	switch writer.EffectiveFormat() {
 	case output.FormatStyled:
-		return c.writeStyled(cmd, bubbled, scheduled.Items)
+		return c.writeStyled(cmd, bubbled, scheduled)
 	case output.FormatIDs, output.FormatCount:
-		return writeOK(append(bubbled, scheduled.Items...))
+		return writeOK(append(bubbled, scheduled...))
 	case output.FormatMarkdown:
-		return c.writeMarkdown(cmd, bubbled, scheduled.Items)
+		return c.writeMarkdown(cmd, bubbled, scheduled)
 	default:
 		return writeOK(bubbleListOutput{
 			BubbledUp:         makeSourcePostings(bubbled),
-			Scheduled:         makeSourcePostings(scheduled.Items),
-			ScheduledNextPage: scheduled.Cursor,
-		}, output.WithSummary(fmt.Sprintf("%d bubbled up, %d scheduled", len(bubbled), len(scheduled.Items))))
+			Scheduled:         makeSourcePostings(scheduled),
+			ScheduledNextPage: scheduledNextPage,
+		}, output.WithSummary(fmt.Sprintf("%d bubbled up, %d scheduled", len(bubbled), len(scheduled))))
 	}
+}
+
+func (c *bubbleListCommand) tryLocal(cmd *cobra.Command) ([]generated.Posting, []generated.Posting, bool, error) {
+	s, accID, ok := canUseLocalStore(cmd)
+	if !ok {
+		return nil, nil, false, nil
+	}
+	defer func() { _ = s.Close() }()
+
+	ctx := cmd.Context()
+	boxes, err := s.Boxes(ctx, accID)
+	if err != nil || len(boxes) == 0 {
+		return nil, nil, false, nil
+	}
+	var imboxCount, bubbleCount int
+	allImboxSynced, allBubbleSynced := true, true
+	for _, b := range boxes {
+		switch b.Kind {
+		case hey.BoxKindImbox:
+			imboxCount++
+			if !b.FullySynced {
+				allImboxSynced = false
+			}
+		case hey.BoxKindBubbleUp:
+			bubbleCount++
+			if !b.FullySynced {
+				allBubbleSynced = false
+			}
+		}
+	}
+	if imboxCount == 0 || bubbleCount == 0 || !allImboxSynced || !allBubbleSynced {
+		return nil, nil, false, nil
+	}
+
+	limit := 0
+	if c.limit > 0 && !c.all {
+		limit = c.limit
+	}
+	bubbledRecs, schedRecs, err := s.BubbledPostings(ctx, accID, limit)
+	if err != nil {
+		return nil, nil, false, nil
+	}
+	bubbled := make([]generated.Posting, len(bubbledRecs))
+	for i, r := range bubbledRecs {
+		bubbled[i] = storeRecordToPosting(r)
+	}
+	scheduled := make([]generated.Posting, len(schedRecs))
+	for i, r := range schedRecs {
+		scheduled[i] = storeRecordToPosting(r)
+	}
+	return bubbled, scheduled, true, nil
 }
 
 func (c *bubbleListCommand) writeStyled(cmd *cobra.Command, bubbled, scheduled []generated.Posting) error {

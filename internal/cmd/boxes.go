@@ -49,6 +49,10 @@ func (c *boxesCommand) run(cmd *cobra.Command, args []string) error {
 	}
 
 	ctx := cmd.Context()
+	if boxes, handled := c.tryLocalBoxes(cmd); handled {
+		return c.writeBoxes(cmd, boxes)
+	}
+
 	result, err := sdk.Boxes().List(ctx)
 	if err != nil {
 		return apierr.FromSDK(err)
@@ -58,6 +62,32 @@ func (c *boxesCommand) run(cmd *cobra.Command, args []string) error {
 	if result != nil {
 		boxes = *result
 	}
+	return c.writeBoxes(cmd, boxes)
+}
+
+func (c *boxesCommand) tryLocalBoxes(cmd *cobra.Command) ([]generated.Box, bool) {
+	s, accID, ok := canUseLocalStore(cmd)
+	if !ok {
+		return nil, false
+	}
+	defer func() { _ = s.Close() }()
+
+	records, err := s.Boxes(cmd.Context(), accID)
+	if err != nil || len(records) == 0 {
+		return nil, false
+	}
+	out := make([]generated.Box, len(records))
+	for i, r := range records {
+		out[i] = generated.Box{
+			Id:   r.ID,
+			Kind: r.Kind,
+			Name: r.Name,
+		}
+	}
+	return out, true
+}
+
+func (c *boxesCommand) writeBoxes(cmd *cobra.Command, boxes []generated.Box) error {
 	total := len(boxes)
 	if c.limit > 0 && !c.all && len(boxes) > c.limit {
 		boxes = boxes[:c.limit]

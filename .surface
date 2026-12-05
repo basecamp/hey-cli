@@ -7,6 +7,7 @@ hey --html
 hey --ids-only
 hey --jq
 hey --json
+hey --live
 hey --markdown
 hey --profile
 hey --quiet
@@ -391,6 +392,12 @@ hey snippet update --content-html
 hey snippet update --name
 hey spam
 hey stop-ignoring
+hey sync
+hey sync --box
+hey sync --full
+hey sync --limit
+hey sync --no-avatars
+hey sync --no-bodies
 hey thread
 hey thread comment
 hey thread comment --dry-run
@@ -459,6 +466,7 @@ hey watch --exit-on-first
 hey watch --run-async
 hey watch --run-sync
 hey watch --since
+hey watch --sync
 hey watch --timeout
 hey workflow
 hey workflow add

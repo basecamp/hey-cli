@@ -8,6 +8,7 @@ import (
 	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
 
 	"github.com/basecamp/hey-cli/internal/apierr"
+	"github.com/basecamp/hey-cli/internal/store"
 )
 
 type bubbleCommand struct {
@@ -81,6 +82,9 @@ func (c *bubbleUpCommand) run(cmd *cobra.Command, args []string) error {
 		if err = sdk.Postings().BubbleUpNow(cmd.Context(), ids...); err != nil {
 			return apierr.FromSDK(err)
 		}
+		writeThroughStore(cmd.Context(), func(s *store.Store) {
+			_ = s.SetBubble(cmd.Context(), ids, true)
+		})
 		return writeMutation(cmd, fmt.Sprintf("%d %s bubbled up", len(ids), threadNoun(len(ids))), nil)
 	}
 
@@ -169,6 +173,9 @@ func (c *bubblePopCommand) run(cmd *cobra.Command, args []string) error {
 	if err := sdk.Postings().CancelBubbleUp(cmd.Context(), ids...); err != nil {
 		return apierr.FromSDK(err)
 	}
+	writeThroughStore(cmd.Context(), func(s *store.Store) {
+		_ = s.SetBubble(cmd.Context(), ids, false)
+	})
 
 	return writeMutation(cmd, fmt.Sprintf("%d %s no longer bubbled up", len(ids), threadNoun(len(ids))), nil)
 }

@@ -34,7 +34,7 @@ func TestCuratedCommandHelpUsesUserFacingLanguage(t *testing.T) {
 
 func TestEmailCommandHelpKeepsPostingAsAnInternalTerm(t *testing.T) {
 	root := newRootCmd()
-	for _, name := range []string{"box", "label", "workflow", "clip", "snippet", "thread", "attachment", "bulk-reply", "search", "seen", "unseen", "move", "bubble", "trash", "restore", "spam", "ignore", "stop-ignoring", "watch"} {
+	for _, name := range []string{"box", "label", "workflow", "clip", "snippet", "thread", "attachment", "bulk-reply", "search", "seen", "unseen", "move", "bubble", "trash", "restore", "spam", "ignore", "stop-ignoring", "watch", "sync"} {
 		t.Run(name, func(t *testing.T) {
 			command, _, err := root.Find([]string{name})
 			if err != nil {
@@ -124,6 +124,7 @@ MAIL
   attachment  List and save files from a thread
   draft       Manage unsent drafts
   watch       Follow email threads and calendars as they change
+  sync        Sync mail to the local store for instant search and reading
 
 WRITE & SHARE
   bulk-reply  Reply to multiple email threads
@@ -186,6 +187,7 @@ FLAGS
       --styled     Force human-readable terminal output
       --html       Write original HTML
       --stats      Include request statistics
+      --live       Bypass local mail store
       --base-url   Override the server URL
   -v, --verbose    Show request details
   -h, --help       Show help
