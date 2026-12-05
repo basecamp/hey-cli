@@ -391,6 +391,8 @@ hey snippet update --content-html
 hey snippet update --name
 hey spam
 hey stop-ignoring
+hey sync
+hey sync --full
 hey thread
 hey thread comment
 hey thread comment --dry-run
@@ -459,6 +461,7 @@ hey watch --exit-on-first
 hey watch --run-async
 hey watch --run-sync
 hey watch --since
+hey watch --sync
 hey watch --timeout
 hey workflow
 hey workflow add

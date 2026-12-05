@@ -1,0 +1,120 @@
+package store
+
+import "errors"
+
+// CurrentSchemaVersion is stored in PRAGMA user_version (and meta.schema_version).
+const CurrentSchemaVersion = 4
+
+// ErrIdentityMismatch is returned when binding a store whose existing
+// (origin, user_id) differs from the active identity, or when a populated DB
+// has no identity binding.
+var ErrIdentityMismatch = errors.New("local mail store belongs to a different user or server")
+
+// ErrSchemaVersionTooNew is returned when mail.db was created by a newer CLI
+// schema version than this binary supports.
+var ErrSchemaVersionTooNew = errors.New("mail database schema version is newer than supported")
+
+// BoxRecord represents a row in the boxes table.
+type BoxRecord struct {
+	ID                 int64
+	AccountID          int64
+	Kind               string
+	Name               string
+	NextHistoryURL     string
+	NextIncrementalURL string
+	FeedSince          string
+	FeedVersion        string
+	SyncGen            int64
+	FullySynced        bool
+	SyncedAt           string
+}
+
+// PostingRecord represents a row in the postings table.
+type PostingRecord struct {
+	ID                int64
+	AccountID         int64
+	BoxID             int64
+	BoxKind           string
+	TopicID           int64
+	Kind              string
+	Subject           string
+	Summary           string
+	SenderName        string
+	SenderEmail       string
+	SenderContactID   int64
+	SenderAvatarURL   string
+	SenderAvatarColor string
+	SenderAvatarPath  string
+	Seen              bool
+	BubbledUp         bool
+	ActiveAt          string
+	CreatedAt         string
+	EntryCount        int
+	HasAttachments    bool
+	BlockedTrackers   bool
+	AppURL            string
+	Hydrated          bool
+}
+
+// EntryRecord represents a row in the entries table.
+type EntryRecord struct {
+	ID                int64
+	TopicID           int64
+	AccountID         int64
+	Kind              string
+	SenderName        string
+	SenderEmail       string
+	SenderAvatarURL   string
+	SenderAvatarColor string
+	SenderAvatarPath  string
+	ToList            string
+	CCList            string
+	Subject           string
+	BodyHTML          string
+	BodyText          string
+	CreatedAt         string
+	HasBody           bool
+}
+
+// ClearanceRecord represents a row in the clearances table.
+type ClearanceRecord struct {
+	ID                int64
+	AccountID         int64
+	TopicID           int64
+	SenderName        string
+	SenderEmail       string
+	SenderAvatarURL   string
+	SenderAvatarColor string
+	SenderAvatarPath  string
+	Subject           string
+	Summary           string
+	CreatedAt         string
+}
+
+// BoxPageCommit bundles a synced box page with its durable checkpoint and
+// optional membership reconciliation so they commit atomically.
+type BoxPageCommit struct {
+	BoxID              int64
+	Postings           []PostingRecord
+	NextHistoryURL     string
+	NextIncrementalURL string
+	FeedSince          string
+	FeedVersion        string
+	SetFeedCheckpoint  bool
+	FullySynced        bool
+	SyncGen            int64
+	Reconcile          bool
+	SyncedAt           string
+}
+
+// FeedBatchCommit bundles a box's incremental feed delta with its durable
+// cache checkpoint so they commit atomically.
+type FeedBatchCommit struct {
+	BoxID           int64
+	Upserts         []PostingRecord
+	Deletes         []int64
+	BatchStartSince string
+	NextFeedSince   string
+	NextFeedVersion string
+	SyncedAt        string
+}

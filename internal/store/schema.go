@@ -1,0 +1,144 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"strconv"
+)
+
+var dropOldDDL = []string{
+	`DROP TABLE IF EXISTS mail_fts`,
+	`DROP TABLE IF EXISTS postings`,
+	`DROP TABLE IF EXISTS entries`,
+	`DROP TABLE IF EXISTS clearances`,
+	`DROP TABLE IF EXISTS boxes`,
+	`DROP TABLE IF EXISTS contacts`,
+	`DROP TABLE IF EXISTS topic_sync`,
+	`DROP TABLE IF EXISTS posting_tombstones`,
+	`DROP TABLE IF EXISTS meta`,
+}
+
+var schemaDDL = []string{
+	`CREATE TABLE meta (
+		key TEXT PRIMARY KEY,
+		value TEXT NOT NULL
+	)`,
+	`CREATE TABLE boxes (
+		id INTEGER PRIMARY KEY,
+		account_id INTEGER NOT NULL DEFAULT 0,
+		kind TEXT NOT NULL,
+		name TEXT NOT NULL,
+		next_history_url TEXT NOT NULL DEFAULT '',
+		next_incremental_url TEXT NOT NULL DEFAULT '',
+		feed_since TEXT NOT NULL DEFAULT '',
+		feed_version TEXT NOT NULL DEFAULT '',
+		sync_gen INTEGER NOT NULL DEFAULT 0,
+		fully_synced INTEGER NOT NULL DEFAULT 0,
+		synced_at TEXT NOT NULL DEFAULT ''
+	)`,
+	`CREATE TABLE postings (
+		id INTEGER PRIMARY KEY,
+		account_id INTEGER NOT NULL DEFAULT 0,
+		box_id INTEGER NOT NULL DEFAULT 0,
+		box_kind TEXT NOT NULL,
+		topic_id INTEGER NOT NULL DEFAULT 0,
+		kind TEXT NOT NULL DEFAULT 'topic',
+		subject TEXT NOT NULL DEFAULT '',
+		summary TEXT NOT NULL DEFAULT '',
+		sender_name TEXT NOT NULL DEFAULT '',
+		sender_email TEXT NOT NULL DEFAULT '',
+		sender_contact_id INTEGER NOT NULL DEFAULT 0,
+		sender_avatar_url TEXT NOT NULL DEFAULT '',
+		sender_avatar_color TEXT NOT NULL DEFAULT '',
+		sender_avatar_path TEXT NOT NULL DEFAULT '',
+		seen INTEGER NOT NULL DEFAULT 0,
+		bubbled_up INTEGER NOT NULL DEFAULT 0,
+		active_at TEXT NOT NULL DEFAULT '',
+		created_at TEXT NOT NULL DEFAULT '',
+		entry_count INTEGER NOT NULL DEFAULT 1,
+		has_attachments INTEGER NOT NULL DEFAULT 0,
+		blocked_trackers INTEGER NOT NULL DEFAULT 0,
+		app_url TEXT NOT NULL DEFAULT '',
+		hydrated INTEGER NOT NULL DEFAULT 0,
+		resync_gen INTEGER NOT NULL DEFAULT 0
+	)`,
+	`CREATE TABLE entries (
+		id INTEGER PRIMARY KEY,
+		topic_id INTEGER NOT NULL,
+		account_id INTEGER NOT NULL DEFAULT 0,
+		kind TEXT NOT NULL DEFAULT 'message',
+		sender_name TEXT NOT NULL DEFAULT '',
+		sender_email TEXT NOT NULL DEFAULT '',
+		sender_avatar_url TEXT NOT NULL DEFAULT '',
+		sender_avatar_color TEXT NOT NULL DEFAULT '',
+		sender_avatar_path TEXT NOT NULL DEFAULT '',
+		to_list TEXT NOT NULL DEFAULT '',
+		cc_list TEXT NOT NULL DEFAULT '',
+		subject TEXT NOT NULL DEFAULT '',
+		body_html TEXT NOT NULL DEFAULT '',
+		body_text TEXT NOT NULL DEFAULT '',
+		created_at TEXT NOT NULL DEFAULT '',
+		has_body INTEGER NOT NULL DEFAULT 0
+	)`,
+	`CREATE TABLE clearances (
+		id INTEGER PRIMARY KEY,
+		account_id INTEGER NOT NULL DEFAULT 0,
+		topic_id INTEGER NOT NULL DEFAULT 0,
+		sender_name TEXT NOT NULL DEFAULT '',
+		sender_email TEXT NOT NULL DEFAULT '',
+		sender_avatar_url TEXT NOT NULL DEFAULT '',
+		sender_avatar_color TEXT NOT NULL DEFAULT '',
+		sender_avatar_path TEXT NOT NULL DEFAULT '',
+		subject TEXT NOT NULL DEFAULT '',
+		summary TEXT NOT NULL DEFAULT '',
+		created_at TEXT NOT NULL DEFAULT ''
+	)`,
+	`CREATE VIRTUAL TABLE mail_fts USING fts5(
+		topic_id UNINDEXED,
+		subject,
+		sender,
+		summary,
+		body,
+		tokenize='unicode61'
+	)`,
+	`CREATE INDEX idx_postings_box_active ON postings(box_kind, active_at DESC)`,
+	`CREATE INDEX idx_postings_box_id_active ON postings(box_id, active_at DESC)`,
+	`CREATE INDEX idx_postings_imbox_sort ON postings(box_kind, bubbled_up DESC, seen ASC, active_at DESC)`,
+	`CREATE INDEX idx_postings_topic ON postings(topic_id)`,
+	`CREATE INDEX idx_postings_hydrated ON postings(hydrated, active_at DESC)`,
+	`CREATE INDEX idx_entries_topic ON entries(topic_id, created_at ASC)`,
+}
+
+func (s *Store) initSchema(ctx context.Context) error {
+	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		var ver int
+		if err := tx.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&ver); err != nil {
+			return fmt.Errorf("read user_version: %w", err)
+		}
+		if ver > CurrentSchemaVersion {
+			return fmt.Errorf("%w: database is v%d, supported up to v%d", ErrSchemaVersionTooNew, ver, CurrentSchemaVersion)
+		}
+		if ver == CurrentSchemaVersion {
+			return nil
+		}
+
+		for _, stmt := range dropOldDDL {
+			if _, err := tx.ExecContext(ctx, stmt); err != nil {
+				return fmt.Errorf("reset old schema: %w", err)
+			}
+		}
+		for _, stmt := range schemaDDL {
+			if _, err := tx.ExecContext(ctx, stmt); err != nil {
+				return fmt.Errorf("init schema: %w", err)
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO meta(key, value) VALUES('schema_version', ?)`, strconv.Itoa(CurrentSchemaVersion)); err != nil {
+			return fmt.Errorf("set schema_version: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", CurrentSchemaVersion)); err != nil {
+			return fmt.Errorf("set user_version: %w", err)
+		}
+		return nil
+	})
+}

@@ -258,6 +258,7 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(newTimetrackCommand().cmd)
 	root.AddCommand(newJournalCommand().cmd)
 	root.AddCommand(newWatchCommand().cmd)
+	root.AddCommand(newSyncCommand().cmd)
 	root.AddCommand(newSeenCommand().cmd)
 	root.AddCommand(newUnseenCommand().cmd)
 	root.AddCommand(newMoveCommand().cmd)
@@ -325,11 +326,13 @@ func commandUsesAccountScope(cmd *cobra.Command) bool {
 }
 
 func Execute() {
+	start := time.Now()
 	root := newRootCmd()
 
 	err := root.Execute()
 	if errors.Is(err, output.ErrPending) {
 		// The command already wrote its answer: waiting for the person is no failure.
+		logAudit(os.Args, output.ExitPending, time.Since(start))
 		os.Exit(output.ExitPending)
 	}
 	if err != nil {
@@ -344,13 +347,16 @@ func Execute() {
 			}
 			writer = output.New(output.Options{Format: format, JQFilter: jqFlag})
 		}
+		exitCode := output.ExitCodeFor(err)
+		logAudit(os.Args, exitCode, time.Since(start))
 		if writer.IsStyled() && strings.HasPrefix(err.Error(), "Usage:") {
 			fmt.Fprintln(os.Stderr, err.Error())
-			os.Exit(output.ExitCodeFor(err))
+			os.Exit(exitCode)
 		}
 		writer.Err(withProfileMeta(err))
-		os.Exit(output.ExitCodeFor(err))
+		os.Exit(exitCode)
 	}
+	logAudit(os.Args, 0, time.Since(start))
 }
 
 // withProfileMeta names the active profile, and in an experimental build the endpoint, on
