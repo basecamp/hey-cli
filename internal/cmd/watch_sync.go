@@ -106,8 +106,12 @@ func (ws *watchSyncer) OnBoxResync(ctx context.Context, box *watchedBox) error {
 }
 
 func (ws *watchSyncer) runMaintenanceLoop() {
-	_, _ = ws.engine.discoverAndRefreshBoxes(ws.ctx, ws.accounts, false)
-	_, _ = ws.engine.refreshClearances(ws.ctx, ws.accounts)
+	fastRes, _ := ws.engine.runFastSync(ws.ctx, fastSyncOptions{SkipIdentityVerify: true})
+	fastMode := fastRes.UsedFastSync
+	if !fastMode {
+		_, _ = ws.engine.discoverAndRefreshBoxes(ws.ctx, ws.accounts, false)
+		_, _ = ws.engine.refreshClearances(ws.ctx, ws.accounts)
+	}
 	_, _ = ws.engine.syncAvatars(ws.ctx)
 	lastAvatarSync := time.Now()
 
@@ -121,15 +125,31 @@ func (ws *watchSyncer) runMaintenanceLoop() {
 		}
 
 		didWork := false
-		if ws.needClearance.Swap(false) {
-			_, _ = ws.engine.refreshClearances(ws.ctx, ws.accounts)
-			didWork = true
-		}
+		lockBusy := false
+		stepWorked := false
 
-		stepWorked, lockBusy, _, _ := ws.engine.step(ws.ctx, ws.accounts, skipTopics)
-		if stepWorked {
-			ws.needAvatars.Store(true)
-			didWork = true
+		if fastMode {
+			if ws.needClearance.Swap(false) {
+				_, _ = ws.engine.runFastIncremental(ws.ctx)
+				ws.needAvatars.Store(true)
+				didWork = true
+			}
+			if hydrated, _ := ws.engine.hydrateUnhydratedFast(ws.ctx); hydrated > 0 {
+				ws.needAvatars.Store(true)
+				stepWorked = true
+				didWork = true
+			}
+		} else {
+			if ws.needClearance.Swap(false) {
+				_, _ = ws.engine.refreshClearances(ws.ctx, ws.accounts)
+				didWork = true
+			}
+
+			stepWorked, lockBusy, _, _ = ws.engine.step(ws.ctx, ws.accounts, skipTopics)
+			if stepWorked {
+				ws.needAvatars.Store(true)
+				didWork = true
+			}
 		}
 		if ws.needAvatars.Load() && (!stepWorked || time.Since(lastAvatarSync) >= watchAvatarInterval) {
 			ws.needAvatars.Store(false)

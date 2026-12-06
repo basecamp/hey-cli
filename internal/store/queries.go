@@ -115,6 +115,76 @@ func (s *Store) NextUnhydratedTopics(ctx context.Context, accountID int64, limit
 	return out, rows.Err()
 }
 
+// Folders returns all locally stored labels ordered by ID.
+func (s *Store) Folders(ctx context.Context) ([]FolderRecord, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, created_at, updated_at FROM folders ORDER BY id ASC`)
+	if err != nil {
+		return nil, fmt.Errorf("query folders: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []FolderRecord
+	for rows.Next() {
+		var f FolderRecord
+		if scanErr := rows.Scan(&f.ID, &f.Name, &f.CreatedAt, &f.UpdatedAt); scanErr != nil {
+			return nil, scanErr
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+// PostingFolderIDs returns the folder IDs associated with a posting, ordered by folder_id.
+func (s *Store) PostingFolderIDs(ctx context.Context, postingID int64) ([]int64, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT folder_id FROM posting_folders WHERE posting_id = ? ORDER BY folder_id ASC`, postingID)
+	if err != nil {
+		return nil, fmt.Errorf("query posting folders: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []int64
+	for rows.Next() {
+		var fid int64
+		if scanErr := rows.Scan(&fid); scanErr != nil {
+			return nil, scanErr
+		}
+		out = append(out, fid)
+	}
+	return out, rows.Err()
+}
+
+// UnhydratedFromList filters candidate topic IDs to those needing body hydration.
+func (s *Store) UnhydratedFromList(ctx context.Context, topicIDs []int64) ([]int64, error) {
+	if len(topicIDs) == 0 {
+		return nil, nil
+	}
+	stmt, err := s.db.PrepareContext(ctx, `
+		SELECT EXISTS(SELECT 1 FROM postings WHERE topic_id = ? AND kind <> 'bundle' AND hydrated = 0)
+		    OR NOT EXISTS(SELECT 1 FROM entries WHERE topic_id = ? AND has_body = 1)
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = stmt.Close() }()
+
+	out := make([]int64, 0, len(topicIDs))
+	seen := make(map[int64]bool, len(topicIDs))
+	for _, tid := range topicIDs {
+		if tid <= 0 || seen[tid] {
+			continue
+		}
+		seen[tid] = true
+		var needs int
+		if qErr := stmt.QueryRowContext(ctx, tid, tid).Scan(&needs); qErr != nil {
+			return nil, qErr
+		}
+		if needs != 0 {
+			out = append(out, tid)
+		}
+	}
+	return out, nil
+}
+
 func scanBox(row interface{ Scan(...any) error }) (BoxRecord, error) {
 	var b BoxRecord
 	var fully int

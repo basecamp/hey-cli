@@ -9,6 +9,8 @@ import (
 
 var dropOldDDL = []string{
 	`DROP TABLE IF EXISTS mail_fts`,
+	`DROP TABLE IF EXISTS posting_folders`,
+	`DROP TABLE IF EXISTS folders`,
 	`DROP TABLE IF EXISTS postings`,
 	`DROP TABLE IF EXISTS entries`,
 	`DROP TABLE IF EXISTS clearances`,
@@ -94,6 +96,17 @@ var schemaDDL = []string{
 		summary TEXT NOT NULL DEFAULT '',
 		created_at TEXT NOT NULL DEFAULT ''
 	)`,
+	`CREATE TABLE folders (
+		id INTEGER PRIMARY KEY,
+		name TEXT NOT NULL,
+		created_at TEXT NOT NULL DEFAULT '',
+		updated_at TEXT NOT NULL DEFAULT ''
+	)`,
+	`CREATE TABLE posting_folders (
+		posting_id INTEGER NOT NULL,
+		folder_id INTEGER NOT NULL,
+		PRIMARY KEY (posting_id, folder_id)
+	)`,
 	`CREATE VIRTUAL TABLE mail_fts USING fts5(
 		topic_id UNINDEXED,
 		subject,
@@ -108,10 +121,28 @@ var schemaDDL = []string{
 	`CREATE INDEX idx_postings_topic ON postings(topic_id)`,
 	`CREATE INDEX idx_postings_hydrated ON postings(hydrated, active_at DESC)`,
 	`CREATE INDEX idx_entries_topic ON entries(topic_id, created_at ASC)`,
+	`CREATE INDEX idx_posting_folders_folder_posting ON posting_folders(folder_id, posting_id)`,
+}
+
+// v5AdditiveDDL creates the schema v5 label tables and index idempotently so
+// existing v4 databases upgrade in-place without wiping synced mail.
+var v5AdditiveDDL = []string{
+	`CREATE TABLE IF NOT EXISTS folders (
+		id INTEGER PRIMARY KEY,
+		name TEXT NOT NULL,
+		created_at TEXT NOT NULL DEFAULT '',
+		updated_at TEXT NOT NULL DEFAULT ''
+	)`,
+	`CREATE TABLE IF NOT EXISTS posting_folders (
+		posting_id INTEGER NOT NULL,
+		folder_id INTEGER NOT NULL,
+		PRIMARY KEY (posting_id, folder_id)
+	)`,
+	`CREATE INDEX IF NOT EXISTS idx_posting_folders_folder_posting ON posting_folders(folder_id, posting_id)`,
 }
 
 // incrementalIndexDDL holds additive indexes safe to create in-place on
-// existing v4 databases without bumping CurrentSchemaVersion or wiping mail.db.
+// existing v4/v5 databases without wiping mail.db.
 var incrementalIndexDDL = []struct {
 	name string
 	ddl  string
@@ -120,15 +151,17 @@ var incrementalIndexDDL = []struct {
 	{"idx_postings_avatar_url", `CREATE INDEX IF NOT EXISTS idx_postings_avatar_url ON postings(sender_avatar_url, sender_avatar_path) WHERE sender_avatar_url <> ''`},
 	{"idx_entries_avatar_url", `CREATE INDEX IF NOT EXISTS idx_entries_avatar_url ON entries(sender_avatar_url, sender_avatar_path) WHERE sender_avatar_url <> ''`},
 	{"idx_clearances_avatar_url", `CREATE INDEX IF NOT EXISTS idx_clearances_avatar_url ON clearances(sender_avatar_url, sender_avatar_path) WHERE sender_avatar_url <> ''`},
+	{"idx_posting_folders_folder_posting", `CREATE INDEX IF NOT EXISTS idx_posting_folders_folder_posting ON posting_folders(folder_id, posting_id)`},
 }
 
 func (s *Store) hasAllIncrementalIndexes(ctx context.Context) bool {
 	var count int
 	err := s.db.QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM sqlite_master
-		WHERE type = 'index' AND name IN ('idx_entries_has_body', 'idx_postings_avatar_url', 'idx_entries_avatar_url', 'idx_clearances_avatar_url')
+		WHERE (type = 'index' AND name IN ('idx_entries_has_body', 'idx_postings_avatar_url', 'idx_entries_avatar_url', 'idx_clearances_avatar_url', 'idx_posting_folders_folder_posting'))
+		   OR (type = 'table' AND name IN ('folders', 'posting_folders'))
 	`).Scan(&count)
-	return err == nil && count == len(incrementalIndexDDL)
+	return err == nil && count == len(incrementalIndexDDL)+2
 }
 
 func (s *Store) initSchema(ctx context.Context) error {
@@ -152,7 +185,20 @@ func (s *Store) initSchema(ctx context.Context) error {
 		if txVer > CurrentSchemaVersion {
 			return fmt.Errorf("%w: database is v%d, supported up to v%d", ErrSchemaVersionTooNew, txVer, CurrentSchemaVersion)
 		}
-		if txVer != CurrentSchemaVersion {
+		switch {
+		case txVer == 4:
+			for _, stmt := range v5AdditiveDDL {
+				if _, err := tx.ExecContext(ctx, stmt); err != nil {
+					return fmt.Errorf("migrate v4 to v5: %w", err)
+				}
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO meta(key, value) VALUES('schema_version', ?)`, strconv.Itoa(CurrentSchemaVersion)); err != nil {
+				return fmt.Errorf("set schema_version: %w", err)
+			}
+			if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", CurrentSchemaVersion)); err != nil {
+				return fmt.Errorf("set user_version: %w", err)
+			}
+		case txVer != CurrentSchemaVersion:
 			for _, stmt := range dropOldDDL {
 				if _, err := tx.ExecContext(ctx, stmt); err != nil {
 					return fmt.Errorf("reset old schema: %w", err)
@@ -168,6 +214,12 @@ func (s *Store) initSchema(ctx context.Context) error {
 			}
 			if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", CurrentSchemaVersion)); err != nil {
 				return fmt.Errorf("set user_version: %w", err)
+			}
+		default:
+			for _, stmt := range v5AdditiveDDL {
+				if _, err := tx.ExecContext(ctx, stmt); err != nil {
+					return fmt.Errorf("ensure v5 tables: %w", err)
+				}
 			}
 		}
 		for _, idx := range incrementalIndexDDL {

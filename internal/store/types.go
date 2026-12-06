@@ -3,7 +3,7 @@ package store
 import "errors"
 
 // CurrentSchemaVersion is stored in PRAGMA user_version (and meta.schema_version).
-const CurrentSchemaVersion = 4
+const CurrentSchemaVersion = 5
 
 // ErrIdentityMismatch is returned when binding a store whose existing
 // (origin, user_id) differs from the active identity, or when a populated DB
@@ -117,4 +117,50 @@ type FeedBatchCommit struct {
 	NextFeedSince   string
 	NextFeedVersion string
 	SyncedAt        string
+}
+
+// FolderRecord represents a row in the folders (labels) table.
+type FolderRecord struct {
+	ID        int64
+	Name      string
+	CreatedAt string
+	UpdatedAt string
+}
+
+// TopicEntriesBatch holds entries fetched for a single topic in a batch commit.
+type TopicEntriesBatch struct {
+	TopicID  int64
+	Entries  []EntryRecord
+	Complete bool
+}
+
+// SyncChangesCommit bundles an authoritative /sync/changes.json delta with its
+// durable checkpoint so all updates commit atomically.
+type SyncChangesCommit struct {
+	UpsertedPostings   []PostingRecord
+	PostingFolders     map[int64][]int64
+	DeletedPostingIDs  []int64
+	UpsertedFolders    []FolderRecord
+	AllFolderIDs       []int64
+	HasAllFolderIDs    bool
+	UpsertedClearances []ClearanceRecord
+	PendingClearanceID []int64
+	ClearancesTrunc    bool
+	HasClearanceSync   bool
+	MarkBoxesSynced    []int64
+	NextSince          string
+	ChangesVersion     string
+	ClearArchiveReplay bool
+	SyncedAt           string
+}
+
+// ArchiveImportResult summarizes a verified streaming .ndjson.gz archive import.
+type ArchiveImportResult struct {
+	ChangesSince   string
+	ChangesVersion int
+	Boxes          int
+	Folders        int
+	Clearances     int
+	Postings       int
+	Entries        int
 }

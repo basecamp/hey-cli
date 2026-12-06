@@ -26,8 +26,9 @@ const syncHydrateBatchSize = 3
 var errIncompleteClearances = errors.New("screener clearance snapshot incomplete")
 
 type syncCommand struct {
-	cmd  *cobra.Command
-	full bool
+	cmd        *cobra.Command
+	full       bool
+	phase1Only bool
 }
 
 type syncResult struct {
@@ -54,6 +55,7 @@ func newSyncCommand() *syncCommand {
 		Args:    cobra.NoArgs,
 	}
 	sc.cmd.Flags().BoolVar(&sc.full, "full", false, "Re-walk full mailbox history from the beginning")
+	sc.cmd.Flags().BoolVar(&sc.phase1Only, "phase1-only", false, "Sync recent hot working set only (skip waiting for full archive download)")
 	return sc
 }
 
@@ -69,29 +71,44 @@ func (c *syncCommand) run(cmd *cobra.Command, _ []string) error {
 	defer func() { _ = s.Close() }()
 
 	engine := newSyncEngine(s, rootSDK, sdk, authMgr, cfg)
-	accounts, err := engine.verifyAndBind(ctx)
+	fastRes, err := engine.runFastSync(ctx, fastSyncOptions{
+		Full:       c.full,
+		Phase1Only: c.phase1Only,
+	})
 	if err != nil {
 		return err
-	}
-	boxesSynced, err := engine.discoverAndRefreshBoxes(ctx, accounts, c.full)
-	if err != nil {
-		return err
-	}
-	cleared, clrErr := engine.refreshClearances(ctx, accounts)
-	if clrErr != nil && !errors.Is(clrErr, errIncompleteClearances) {
-		return clrErr
 	}
 
-	skip := make(map[int64]bool)
-	topicsHydrated := 0
-	for {
-		didWork, lockBusy, hydrated, stepErr := engine.step(ctx, accounts, skip)
-		topicsHydrated += hydrated
-		if stepErr != nil {
-			return stepErr
+	var boxesSynced, cleared, topicsHydrated int
+	if fastRes.UsedFastSync {
+		boxesSynced = fastRes.BoxesSynced
+		cleared = fastRes.ClearancesSynced
+		topicsHydrated = fastRes.TopicsHydrated
+	} else {
+		accounts, bindErr := engine.verifyAndBind(ctx)
+		if bindErr != nil {
+			return bindErr
 		}
-		if !didWork || lockBusy {
-			break
+		boxesSynced, err = engine.discoverAndRefreshBoxes(ctx, accounts, c.full)
+		if err != nil {
+			return err
+		}
+		var clrErr error
+		cleared, clrErr = engine.refreshClearances(ctx, accounts)
+		if clrErr != nil && !errors.Is(clrErr, errIncompleteClearances) {
+			return clrErr
+		}
+
+		skip := make(map[int64]bool)
+		for {
+			didWork, lockBusy, hydrated, stepErr := engine.step(ctx, accounts, skip)
+			topicsHydrated += hydrated
+			if stepErr != nil {
+				return stepErr
+			}
+			if !didWork || lockBusy {
+				break
+			}
 		}
 	}
 
@@ -112,11 +129,12 @@ func (c *syncCommand) run(cmd *cobra.Command, _ []string) error {
 }
 
 type syncEngine struct {
-	store     *store.Store
-	rootSDK   *hey.Client
-	scopedSDK *hey.Client
-	authMgr   *auth.Manager
-	cfg       *config.Config
+	store          *store.Store
+	rootSDK        *hey.Client
+	scopedSDK      *hey.Client
+	authMgr        *auth.Manager
+	cfg            *config.Config
+	exportPollBase time.Duration
 }
 
 func newSyncEngine(s *store.Store, rSDK, sSDK *hey.Client, aMgr *auth.Manager, c *config.Config) *syncEngine {

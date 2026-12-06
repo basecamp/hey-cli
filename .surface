@@ -393,6 +393,7 @@ hey spam
 hey stop-ignoring
 hey sync
 hey sync --full
+hey sync --phase1-only
 hey thread
 hey thread comment
 hey thread comment --dry-run

@@ -90,6 +90,9 @@ func (s *Store) CommitBoxPage(ctx context.Context, c BoxPageCommit) error {
 			if qErr != nil {
 				return qErr
 			}
+			if _, pfErr := tx.ExecContext(ctx, `DELETE FROM posting_folders WHERE posting_id IN (SELECT id FROM postings WHERE box_id = ? AND resync_gen < ?)`, c.BoxID, syncGen); pfErr != nil {
+				return pfErr
+			}
 			if _, delErr := tx.ExecContext(ctx, `DELETE FROM postings WHERE box_id = ? AND resync_gen < ?`, c.BoxID, syncGen); delErr != nil {
 				return delErr
 			}
@@ -230,137 +233,20 @@ func (s *Store) SaveTopicEntries(ctx context.Context, topicID int64, entries []E
 	if topicID <= 0 {
 		return nil
 	}
-	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
-		stmt, err := tx.PrepareContext(ctx, `
-			INSERT INTO entries(
-				id, topic_id, account_id, kind, sender_name, sender_email,
-				sender_avatar_url, sender_avatar_color, sender_avatar_path,
-				to_list, cc_list, subject, body_html, body_text, created_at, has_body
-			) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT(id) DO UPDATE SET
-				topic_id = excluded.topic_id, account_id = excluded.account_id, kind = excluded.kind,
-				sender_name = excluded.sender_name, sender_email = excluded.sender_email,
-				sender_avatar_url = excluded.sender_avatar_url, sender_avatar_color = excluded.sender_avatar_color,
-				sender_avatar_path = CASE
-					WHEN excluded.sender_avatar_path <> '' THEN excluded.sender_avatar_path
-					WHEN excluded.sender_avatar_url <> '' AND excluded.sender_avatar_url <> entries.sender_avatar_url THEN ''
-					ELSE entries.sender_avatar_path
-				END,
-				to_list = excluded.to_list, cc_list = excluded.cc_list, subject = excluded.subject,
-				body_html = CASE WHEN excluded.has_body = 1 THEN excluded.body_html ELSE entries.body_html END,
-				body_text = CASE WHEN excluded.has_body = 1 THEN excluded.body_text ELSE entries.body_text END,
-				created_at = excluded.created_at, has_body = MAX(entries.has_body, excluded.has_body)
-		`)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = stmt.Close() }()
-
-		keep := make(map[int64]bool, len(entries))
-		for _, e := range entries {
-			keep[e.ID] = true
-			if _, execErr := stmt.ExecContext(ctx,
-				e.ID, e.TopicID, e.AccountID, e.Kind, e.SenderName, e.SenderEmail,
-				e.SenderAvatarURL, e.SenderAvatarColor, e.SenderAvatarPath,
-				e.ToList, e.CCList, e.Subject, e.BodyHTML, e.BodyText, e.CreatedAt, boolToInt(e.HasBody),
-			); execErr != nil {
-				return fmt.Errorf("upsert entry %d: %w", e.ID, execErr)
-			}
-		}
-
-		if complete {
-			existingIDs, qErr := queryInt64sTx(ctx, tx, `SELECT id FROM entries WHERE topic_id = ?`, topicID)
-			if qErr != nil {
-				return qErr
-			}
-			for _, eid := range existingIDs {
-				if !keep[eid] {
-					if _, delErr := tx.ExecContext(ctx, `DELETE FROM entries WHERE id = ?`, eid); delErr != nil {
-						return delErr
-					}
-				}
-			}
-			if _, updErr := tx.ExecContext(ctx, `UPDATE postings SET hydrated = 1 WHERE topic_id = ?`, topicID); updErr != nil {
-				return updErr
-			}
-		}
-		return rebuildFTSForTopicTx(ctx, tx, topicID)
-	})
+	return s.SaveTopicsEntriesBatch(ctx, []TopicEntriesBatch{{
+		TopicID:  topicID,
+		Entries:  entries,
+		Complete: complete,
+	}})
 }
 
 func (s *Store) ReplaceClearances(ctx context.Context, accountID int64, clearances []ClearanceRecord) error {
 	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
-		existing, err := loadClearancesTx(ctx, tx, accountID)
-		if err != nil {
-			return err
-		}
-
-		// Preserve cached sender_avatar_path when sender_avatar_url is unchanged,
-		// and skip writing entirely when the snapshot is unchanged so WAL mtime
-		// does not churn on every periodic clearance refresh.
-		incoming := make(map[int64]ClearanceRecord, len(clearances))
-		var toUpsert []ClearanceRecord
+		keepIDs := make([]int64, 0, len(clearances))
 		for _, c := range clearances {
-			if c.AccountID == 0 {
-				c.AccountID = accountID
-			}
-			if prev, ok := existing[c.ID]; ok {
-				if c.SenderAvatarPath == "" && c.SenderAvatarURL == prev.SenderAvatarURL {
-					c.SenderAvatarPath = prev.SenderAvatarPath
-				}
-				if c != prev {
-					toUpsert = append(toUpsert, c)
-				}
-			} else {
-				toUpsert = append(toUpsert, c)
-			}
-			incoming[c.ID] = c
+			keepIDs = append(keepIDs, c.ID)
 		}
-
-		var toDelete []int64
-		for id := range existing {
-			if _, ok := incoming[id]; !ok {
-				toDelete = append(toDelete, id)
-			}
-		}
-		if len(toUpsert) == 0 && len(toDelete) == 0 {
-			return nil
-		}
-
-		if len(toDelete) > 0 {
-			delStmt, delErr := tx.PrepareContext(ctx, `DELETE FROM clearances WHERE id = ?`)
-			if delErr != nil {
-				return delErr
-			}
-			defer func() { _ = delStmt.Close() }()
-			for _, id := range toDelete {
-				if _, execErr := delStmt.ExecContext(ctx, id); execErr != nil {
-					return execErr
-				}
-			}
-		}
-		if len(toUpsert) == 0 {
-			return nil
-		}
-
-		stmt, err := tx.PrepareContext(ctx, `
-			INSERT OR REPLACE INTO clearances(id, account_id, topic_id, sender_name, sender_email, sender_avatar_url, sender_avatar_color, sender_avatar_path, subject, summary, created_at)
-			VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		`)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = stmt.Close() }()
-		for _, c := range toUpsert {
-			if _, execErr := stmt.ExecContext(ctx,
-				c.ID, c.AccountID, c.TopicID, c.SenderName, c.SenderEmail,
-				c.SenderAvatarURL, c.SenderAvatarColor, c.SenderAvatarPath,
-				c.Subject, c.Summary, c.CreatedAt,
-			); execErr != nil {
-				return execErr
-			}
-		}
-		return nil
+		return syncClearancesDeltaTx(ctx, tx, accountID, clearances, keepIDs, true)
 	})
 }
 
@@ -506,6 +392,11 @@ func deletePostingsTx(ctx context.Context, tx *sql.Tx, ids []int64) error {
 		return err
 	}
 	defer func() { _ = delStmt.Close() }()
+	delFolderStmt, err := tx.PrepareContext(ctx, `DELETE FROM posting_folders WHERE posting_id = ?`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = delFolderStmt.Close() }()
 
 	var topics []int64
 	seen := make(map[int64]bool)
@@ -516,6 +407,9 @@ func deletePostingsTx(ctx context.Context, tx *sql.Tx, ids []int64) error {
 			topics = append(topics, tid)
 		} else if scanErr != nil && !errors.Is(scanErr, sql.ErrNoRows) {
 			return scanErr
+		}
+		if _, delErr := delFolderStmt.ExecContext(ctx, id); delErr != nil {
+			return delErr
 		}
 		if _, delErr := delStmt.ExecContext(ctx, id); delErr != nil {
 			return delErr
@@ -570,6 +464,452 @@ func (s *Store) InvalidateTopic(ctx context.Context, topicID int64, newSubject s
 			return rebuildFTSForTopicTx(ctx, tx, topicID)
 		}
 		return nil
+	})
+}
+
+func (s *Store) ReplaceFolders(ctx context.Context, folders []FolderRecord) error {
+	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		allIDs := make([]int64, 0, len(folders))
+		for _, f := range folders {
+			allIDs = append(allIDs, f.ID)
+		}
+		return syncFoldersTx(ctx, tx, folders, allIDs, true)
+	})
+}
+
+func (s *Store) UpsertFolders(ctx context.Context, folders []FolderRecord) error {
+	if len(folders) == 0 {
+		return nil
+	}
+	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		return syncFoldersTx(ctx, tx, folders, nil, false)
+	})
+}
+
+func syncFoldersTx(ctx context.Context, tx *sql.Tx, upserts []FolderRecord, keepIDs []int64, prune bool) error {
+	existing, err := loadFoldersTx(ctx, tx)
+	if err != nil {
+		return err
+	}
+
+	var toUpsert []FolderRecord
+	for _, f := range upserts {
+		if f.ID <= 0 {
+			continue
+		}
+		if prev, ok := existing[f.ID]; !ok || prev != f {
+			toUpsert = append(toUpsert, f)
+		}
+	}
+
+	var toDelete []int64
+	if prune {
+		keep := make(map[int64]bool, len(keepIDs))
+		for _, id := range keepIDs {
+			keep[id] = true
+		}
+		for id := range existing {
+			if !keep[id] {
+				toDelete = append(toDelete, id)
+			}
+		}
+	}
+	if len(toUpsert) == 0 && len(toDelete) == 0 {
+		return nil
+	}
+
+	if len(toDelete) > 0 {
+		delFolderStmt, delErr := tx.PrepareContext(ctx, `DELETE FROM folders WHERE id = ?`)
+		if delErr != nil {
+			return delErr
+		}
+		defer func() { _ = delFolderStmt.Close() }()
+		delJoinStmt, joinErr := tx.PrepareContext(ctx, `DELETE FROM posting_folders WHERE folder_id = ?`)
+		if joinErr != nil {
+			return joinErr
+		}
+		defer func() { _ = delJoinStmt.Close() }()
+		for _, id := range toDelete {
+			if _, execErr := delJoinStmt.ExecContext(ctx, id); execErr != nil {
+				return execErr
+			}
+			if _, execErr := delFolderStmt.ExecContext(ctx, id); execErr != nil {
+				return execErr
+			}
+		}
+	}
+	if len(toUpsert) == 0 {
+		return nil
+	}
+
+	stmt, err := tx.PrepareContext(ctx, `
+		INSERT INTO folders(id, name, created_at, updated_at) VALUES(?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET
+			name = excluded.name,
+			created_at = COALESCE(NULLIF(excluded.created_at, ''), folders.created_at),
+			updated_at = COALESCE(NULLIF(excluded.updated_at, ''), folders.updated_at)
+	`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = stmt.Close() }()
+	for _, f := range toUpsert {
+		if _, execErr := stmt.ExecContext(ctx, f.ID, f.Name, f.CreatedAt, f.UpdatedAt); execErr != nil {
+			return fmt.Errorf("upsert folder %d: %w", f.ID, execErr)
+		}
+	}
+	return nil
+}
+
+func loadFoldersTx(ctx context.Context, tx *sql.Tx) (map[int64]FolderRecord, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT id, name, created_at, updated_at FROM folders`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := make(map[int64]FolderRecord)
+	for rows.Next() {
+		var f FolderRecord
+		if scanErr := rows.Scan(&f.ID, &f.Name, &f.CreatedAt, &f.UpdatedAt); scanErr != nil {
+			return nil, scanErr
+		}
+		out[f.ID] = f
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) SetPostingFolders(ctx context.Context, postingID int64, folderIDs []int64) error {
+	if postingID <= 0 {
+		return nil
+	}
+	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		return setPostingFoldersMapTx(ctx, tx, map[int64][]int64{postingID: folderIDs})
+	})
+}
+
+func (s *Store) AddPostingFolder(ctx context.Context, postingIDs []int64, folderID int64) error {
+	if len(postingIDs) == 0 || folderID <= 0 {
+		return nil
+	}
+	return s.execForEachID(ctx, `INSERT OR IGNORE INTO posting_folders(posting_id, folder_id) VALUES(?, ?)`, postingIDs, func(id int64) []any {
+		return []any{id, folderID}
+	})
+}
+
+func (s *Store) RemovePostingFolder(ctx context.Context, postingIDs []int64, folderID int64) error {
+	if len(postingIDs) == 0 {
+		return nil
+	}
+	if folderID <= 0 {
+		return s.execForEachID(ctx, `DELETE FROM posting_folders WHERE posting_id = ?`, postingIDs, func(id int64) []any {
+			return []any{id}
+		})
+	}
+	return s.execForEachID(ctx, `DELETE FROM posting_folders WHERE posting_id = ? AND folder_id = ?`, postingIDs, func(id int64) []any {
+		return []any{id, folderID}
+	})
+}
+
+func setPostingFoldersMapTx(ctx context.Context, tx *sql.Tx, postingFolders map[int64][]int64) error {
+	if len(postingFolders) == 0 {
+		return nil
+	}
+	delStmt, err := tx.PrepareContext(ctx, `DELETE FROM posting_folders WHERE posting_id = ?`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = delStmt.Close() }()
+	insStmt, err := tx.PrepareContext(ctx, `INSERT OR IGNORE INTO posting_folders(posting_id, folder_id) VALUES(?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = insStmt.Close() }()
+
+	for pid, fids := range postingFolders {
+		if pid <= 0 {
+			continue
+		}
+		if _, execErr := delStmt.ExecContext(ctx, pid); execErr != nil {
+			return execErr
+		}
+		for _, fid := range fids {
+			if fid <= 0 {
+				continue
+			}
+			if _, execErr := insStmt.ExecContext(ctx, pid, fid); execErr != nil {
+				return execErr
+			}
+		}
+	}
+	return nil
+}
+
+// CommitPostingsWithFolders upserts postings, replaces their folder mappings,
+// and refreshes mail_fts for touched topics in a single transaction.
+func (s *Store) CommitPostingsWithFolders(ctx context.Context, postings []PostingRecord, postingFolders map[int64][]int64) error {
+	if len(postings) == 0 && len(postingFolders) == 0 {
+		return nil
+	}
+	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		touched, err := upsertPostingsTx(ctx, tx, postings, 0)
+		if err != nil {
+			return err
+		}
+		if err := setPostingFoldersMapTx(ctx, tx, postingFolders); err != nil {
+			return err
+		}
+		return rebuildFTSSetTx(ctx, tx, touched)
+	})
+}
+
+// SaveTopicsEntriesBatch saves entries for multiple topics atomically in a single transaction.
+func (s *Store) SaveTopicsEntriesBatch(ctx context.Context, batches []TopicEntriesBatch) error {
+	if len(batches) == 0 {
+		return nil
+	}
+	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		stmt, err := tx.PrepareContext(ctx, `
+			INSERT INTO entries(
+				id, topic_id, account_id, kind, sender_name, sender_email,
+				sender_avatar_url, sender_avatar_color, sender_avatar_path,
+				to_list, cc_list, subject, body_html, body_text, created_at, has_body
+			) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET
+				topic_id = excluded.topic_id, account_id = excluded.account_id, kind = excluded.kind,
+				sender_name = excluded.sender_name, sender_email = excluded.sender_email,
+				sender_avatar_url = excluded.sender_avatar_url, sender_avatar_color = excluded.sender_avatar_color,
+				sender_avatar_path = CASE
+					WHEN excluded.sender_avatar_path <> '' THEN excluded.sender_avatar_path
+					WHEN excluded.sender_avatar_url <> '' AND excluded.sender_avatar_url <> entries.sender_avatar_url THEN ''
+					ELSE entries.sender_avatar_path
+				END,
+				to_list = excluded.to_list, cc_list = excluded.cc_list, subject = excluded.subject,
+				body_html = CASE WHEN excluded.has_body = 1 THEN excluded.body_html ELSE entries.body_html END,
+				body_text = CASE WHEN excluded.has_body = 1 THEN excluded.body_text ELSE entries.body_text END,
+				created_at = excluded.created_at, has_body = MAX(entries.has_body, excluded.has_body)
+		`)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = stmt.Close() }()
+
+		for _, b := range batches {
+			if b.TopicID <= 0 {
+				continue
+			}
+			keep := make(map[int64]bool, len(b.Entries))
+			for _, e := range b.Entries {
+				keep[e.ID] = true
+				if _, execErr := stmt.ExecContext(ctx,
+					e.ID, e.TopicID, e.AccountID, e.Kind, e.SenderName, e.SenderEmail,
+					e.SenderAvatarURL, e.SenderAvatarColor, e.SenderAvatarPath,
+					e.ToList, e.CCList, e.Subject, e.BodyHTML, e.BodyText, e.CreatedAt, boolToInt(e.HasBody),
+				); execErr != nil {
+					return fmt.Errorf("upsert entry %d: %w", e.ID, execErr)
+				}
+			}
+			if b.Complete {
+				existingIDs, qErr := queryInt64sTx(ctx, tx, `SELECT id FROM entries WHERE topic_id = ?`, b.TopicID)
+				if qErr != nil {
+					return qErr
+				}
+				for _, eid := range existingIDs {
+					if !keep[eid] {
+						if _, delErr := tx.ExecContext(ctx, `DELETE FROM entries WHERE id = ?`, eid); delErr != nil {
+							return delErr
+						}
+					}
+				}
+				if _, updErr := tx.ExecContext(ctx, `UPDATE postings SET hydrated = 1 WHERE topic_id = ?`, b.TopicID); updErr != nil {
+					return updErr
+				}
+			}
+			if ftsErr := rebuildFTSForTopicTx(ctx, tx, b.TopicID); ftsErr != nil {
+				return ftsErr
+			}
+		}
+		return nil
+	})
+}
+
+// ApplySyncChanges atomically applies a /sync/changes.json delta (postings, folders,
+// clearances, checkpoints) and returns topic IDs that need body hydration.
+func (s *Store) ApplySyncChanges(ctx context.Context, c SyncChangesCommit) ([]int64, error) {
+	var needsHydration []int64
+	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		touched, err := upsertPostingsTx(ctx, tx, c.UpsertedPostings, 0)
+		if err != nil {
+			return err
+		}
+		if pfErr := setPostingFoldersMapTx(ctx, tx, c.PostingFolders); pfErr != nil {
+			return pfErr
+		}
+		if len(c.DeletedPostingIDs) > 0 {
+			if delErr := deletePostingsTx(ctx, tx, c.DeletedPostingIDs); delErr != nil {
+				return delErr
+			}
+		}
+		if len(c.UpsertedFolders) > 0 || c.HasAllFolderIDs {
+			if fErr := syncFoldersTx(ctx, tx, c.UpsertedFolders, c.AllFolderIDs, c.HasAllFolderIDs); fErr != nil {
+				return fErr
+			}
+		}
+		if c.HasClearanceSync || len(c.UpsertedClearances) > 0 {
+			if cErr := syncClearancesDeltaTx(ctx, tx, 0, c.UpsertedClearances, c.PendingClearanceID, c.HasClearanceSync && !c.ClearancesTrunc); cErr != nil {
+				return cErr
+			}
+		}
+		if ftsErr := rebuildFTSSetTx(ctx, tx, touched); ftsErr != nil {
+			return ftsErr
+		}
+
+		if len(c.MarkBoxesSynced) > 0 {
+			boxStmt, bErr := tx.PrepareContext(ctx, `UPDATE boxes SET fully_synced = 1, next_history_url = '', synced_at = COALESCE(NULLIF(?, ''), synced_at) WHERE id = ?`)
+			if bErr != nil {
+				return bErr
+			}
+			defer func() { _ = boxStmt.Close() }()
+			for _, bid := range c.MarkBoxesSynced {
+				if _, execErr := boxStmt.ExecContext(ctx, c.SyncedAt, bid); execErr != nil {
+					return execErr
+				}
+			}
+		}
+
+		if c.NextSince != "" {
+			if _, execErr := tx.ExecContext(ctx, `INSERT OR REPLACE INTO meta(key, value) VALUES('sync_changes_since', ?)`, c.NextSince); execErr != nil {
+				return execErr
+			}
+		}
+		if c.ChangesVersion != "" {
+			if _, execErr := tx.ExecContext(ctx, `INSERT OR REPLACE INTO meta(key, value) VALUES('sync_changes_version', ?)`, c.ChangesVersion); execErr != nil {
+				return execErr
+			}
+		}
+		if c.ClearArchiveReplay {
+			if _, execErr := tx.ExecContext(ctx, `DELETE FROM meta WHERE key = 'archive_replay_since'`); execErr != nil {
+				return execErr
+			}
+		}
+
+		// Collect topics from upserted postings/clearances that need hydration.
+		seen := make(map[int64]bool)
+		checkPostingStmt, err := tx.PrepareContext(ctx, `SELECT hydrated FROM postings WHERE id = ?`)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = checkPostingStmt.Close() }()
+		for _, p := range c.UpsertedPostings {
+			if p.TopicID <= 0 || p.Kind == "bundle" || seen[p.TopicID] {
+				continue
+			}
+			var hydrated int
+			if scanErr := checkPostingStmt.QueryRowContext(ctx, p.ID).Scan(&hydrated); scanErr == nil && hydrated == 0 {
+				seen[p.TopicID] = true
+				needsHydration = append(needsHydration, p.TopicID)
+			}
+		}
+		checkEntryStmt, err := tx.PrepareContext(ctx, `SELECT EXISTS(SELECT 1 FROM entries WHERE topic_id = ? AND has_body = 1)`)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = checkEntryStmt.Close() }()
+		for _, clr := range c.UpsertedClearances {
+			if clr.TopicID <= 0 || seen[clr.TopicID] {
+				continue
+			}
+			var hasBody int
+			if scanErr := checkEntryStmt.QueryRowContext(ctx, clr.TopicID).Scan(&hasBody); scanErr == nil && hasBody == 0 {
+				seen[clr.TopicID] = true
+				needsHydration = append(needsHydration, clr.TopicID)
+			}
+		}
+		return nil
+	})
+	return needsHydration, err
+}
+
+func syncClearancesDeltaTx(ctx context.Context, tx *sql.Tx, accountID int64, upserts []ClearanceRecord, pendingIDs []int64, prune bool) error {
+	existing, err := loadClearancesTx(ctx, tx, accountID)
+	if err != nil {
+		return err
+	}
+
+	var toUpsert []ClearanceRecord
+	for _, c := range upserts {
+		if c.AccountID == 0 {
+			c.AccountID = accountID
+		}
+		if prev, ok := existing[c.ID]; ok {
+			if c.SenderAvatarPath == "" && c.SenderAvatarURL == prev.SenderAvatarURL {
+				c.SenderAvatarPath = prev.SenderAvatarPath
+			}
+			if c != prev {
+				toUpsert = append(toUpsert, c)
+			}
+		} else {
+			toUpsert = append(toUpsert, c)
+		}
+	}
+
+	var toDelete []int64
+	if prune {
+		keep := make(map[int64]bool, len(pendingIDs))
+		for _, id := range pendingIDs {
+			keep[id] = true
+		}
+		for id := range existing {
+			if !keep[id] {
+				toDelete = append(toDelete, id)
+			}
+		}
+	}
+	if len(toUpsert) == 0 && len(toDelete) == 0 {
+		return nil
+	}
+
+	if len(toDelete) > 0 {
+		delStmt, delErr := tx.PrepareContext(ctx, `DELETE FROM clearances WHERE id = ?`)
+		if delErr != nil {
+			return delErr
+		}
+		defer func() { _ = delStmt.Close() }()
+		for _, id := range toDelete {
+			if _, execErr := delStmt.ExecContext(ctx, id); execErr != nil {
+				return execErr
+			}
+		}
+	}
+	if len(toUpsert) == 0 {
+		return nil
+	}
+
+	stmt, err := tx.PrepareContext(ctx, `
+		INSERT OR REPLACE INTO clearances(id, account_id, topic_id, sender_name, sender_email, sender_avatar_url, sender_avatar_color, sender_avatar_path, subject, summary, created_at)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = stmt.Close() }()
+	for _, c := range toUpsert {
+		if _, execErr := stmt.ExecContext(ctx,
+			c.ID, c.AccountID, c.TopicID, c.SenderName, c.SenderEmail,
+			c.SenderAvatarURL, c.SenderAvatarColor, c.SenderAvatarPath,
+			c.Subject, c.Summary, c.CreatedAt,
+		); execErr != nil {
+			return execErr
+		}
+	}
+	return nil
+}
+
+func (s *Store) MarkBoxesFullySynced(ctx context.Context, boxIDs []int64, syncedAt string) error {
+	if len(boxIDs) == 0 {
+		return nil
+	}
+	return s.execForEachID(ctx, `UPDATE boxes SET fully_synced = 1, next_history_url = '', synced_at = COALESCE(NULLIF(?, ''), synced_at) WHERE id = ?`, boxIDs, func(id int64) []any {
+		return []any{syncedAt, id}
 	})
 }
 
