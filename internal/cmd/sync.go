@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -196,11 +197,6 @@ func (e *syncEngine) discoverAndRefreshBoxes(ctx context.Context, accounts []int
 			return synced, fmt.Errorf("save mailboxes: %w", err)
 		}
 		for _, b := range sorted {
-			if full {
-				if _, resetErr := e.store.ResetBoxSync(ctx, b.Id); resetErr != nil {
-					return synced, resetErr
-				}
-			}
 			if err := e.refreshBoxHeadOrFeed(ctx, client, accID, b, full); err != nil {
 				return synced, err
 			}
@@ -225,13 +221,6 @@ func (e *syncEngine) refreshBoxHeadOrFeed(ctx context.Context, client *hey.Clien
 				return e.commitFeedChangesLocked(ctx, box.Id, box.Kind, accID, dbBox.FeedSince, changes)
 			})
 		}
-		if _, resetErr := e.store.ResetBoxSync(ctx, box.Id); resetErr != nil {
-			return resetErr
-		}
-		dbBox, found, err = e.store.BoxByID(ctx, box.Id)
-		if err != nil {
-			return err
-		}
 		full = true
 	}
 	fl, locked := trySyncLock(e.store.Path())
@@ -240,6 +229,15 @@ func (e *syncEngine) refreshBoxHeadOrFeed(ctx context.Context, client *hey.Clien
 	}
 	if fl != nil {
 		defer func() { _ = fl.Unlock() }()
+	}
+	if full {
+		if _, resetErr := e.store.ResetBoxSync(ctx, box.Id); resetErr != nil {
+			return resetErr
+		}
+		dbBox, found, err = e.store.BoxByID(ctx, box.Id)
+		if err != nil {
+			return err
+		}
 	}
 	return e.commitBoxHeadPageLocked(ctx, client, accID, box, dbBox, found, full, hey.PostingChangesCursor{})
 }
@@ -310,37 +308,82 @@ func (e *syncEngine) step(ctx context.Context, accounts []int64, skipTopics map[
 	if qErr != nil {
 		return false, false, 0, qErr
 	}
-	attempted := 0
+	type hydrateJob struct {
+		topicID int64
+		accID   int64
+		client  *hey.Client
+	}
+	jobs := make([]hydrateJob, 0, syncHydrateBatchSize)
 	for _, tid := range candidates {
 		if ctx.Err() != nil {
-			return attempted > 0, false, hydrated, ctx.Err()
+			return false, false, 0, ctx.Err()
 		}
-		if attempted >= syncHydrateBatchSize {
+		if len(jobs) >= syncHydrateBatchSize {
 			break
 		}
 		if skipTopics[tid] {
 			continue
 		}
-		attempted++
 		accID := scopeAcc
 		if id, idErr := e.store.TopicAccountID(ctx, tid); idErr == nil && id > 0 {
 			accID = id
 		}
 		client, cErr := e.clientForAccount(ctx, accID)
 		if cErr != nil {
-			return attempted > 0, false, hydrated, cErr
+			return false, false, 0, cErr
 		}
-		n, hErr := hydrateTopicToStore(ctx, e.store, client, tid, accID)
-		if errors.Is(hErr, threadload.ErrSystemic) {
-			return attempted > 0, false, hydrated, hErr
+		jobs = append(jobs, hydrateJob{topicID: tid, accID: accID, client: client})
+	}
+	if len(jobs) == 0 {
+		return false, false, 0, nil
+	}
+
+	type hydrateOutcome struct {
+		n   int
+		err error
+	}
+	outcomes := make([]hydrateOutcome, len(jobs))
+	if len(jobs) == 1 {
+		outcomes[0].n, outcomes[0].err = hydrateTopicToStore(ctx, e.store, jobs[0].client, jobs[0].topicID, jobs[0].accID)
+	} else {
+		batchCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		var wg sync.WaitGroup
+		for i, job := range jobs {
+			wg.Add(1)
+			go func(idx int, j hydrateJob) {
+				defer wg.Done()
+				n, hErr := hydrateTopicToStore(batchCtx, e.store, j.client, j.topicID, j.accID)
+				outcomes[idx] = hydrateOutcome{n: n, err: hErr}
+				if errors.Is(hErr, threadload.ErrSystemic) {
+					cancel()
+				}
+			}(i, job)
 		}
-		if hErr != nil || n == 0 {
-			skipTopics[tid] = true
+		wg.Wait()
+	}
+
+	var systemicErr error
+	for i, res := range outcomes {
+		if errors.Is(res.err, threadload.ErrSystemic) && systemicErr == nil {
+			systemicErr = res.err
+			continue
+		}
+		if res.err != nil || res.n == 0 {
+			if ctx.Err() == nil && !errors.Is(res.err, context.Canceled) {
+				skipTopics[jobs[i].topicID] = true
+			}
 			continue
 		}
 		hydrated++
 	}
-	return attempted > 0, false, hydrated, nil
+	if systemicErr != nil {
+		return true, false, hydrated, systemicErr
+	}
+	if ctx.Err() != nil {
+		return true, false, hydrated, ctx.Err()
+	}
+	return true, false, hydrated, nil
 }
 
 func (e *syncEngine) stepBoxHistory(ctx context.Context, client *hey.Client, boxID int64) (bool, error) {

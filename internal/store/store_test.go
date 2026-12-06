@@ -258,3 +258,65 @@ func TestSaveTopicEntriesAndClearanceUnhydratedOrdering(t *testing.T) {
 		t.Fatalf("InvalidateTopic failed: %+v", p901)
 	}
 }
+
+func TestReplaceClearancesPreservesAvatarPathAndIncrementalIndexes(t *testing.T) {
+	ctx := t.Context()
+	s := openTestStore(t)
+
+	// Verify additive indexes exist on fresh DB and are restored on existing v4 DBs.
+	for _, idxName := range []string{"idx_entries_has_body", "idx_postings_avatar_url", "idx_entries_avatar_url", "idx_clearances_avatar_url"} {
+		var name string
+		if err := s.db.QueryRowContext(ctx, `SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?`, idxName).Scan(&name); err != nil {
+			t.Fatalf("expected index %s to exist: %v", idxName, err)
+		}
+	}
+	if _, err := s.db.ExecContext(ctx, `DROP INDEX idx_entries_has_body`); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(ctx, Options{DBPath: s.Path()})
+	if err != nil {
+		t.Fatalf("reopen v4 DB missing index: %v", err)
+	}
+	defer func() { _ = reopened.Close() }()
+	var restored string
+	if err := reopened.db.QueryRowContext(ctx, `SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_entries_has_body'`).Scan(&restored); err != nil {
+		t.Fatalf("expected idx_entries_has_body restored on reopen: %v", err)
+	}
+
+	// Seed a clearance with a cached avatar path.
+	if err := s.ReplaceClearances(ctx, 1, []ClearanceRecord{
+		{ID: 70, AccountID: 1, TopicID: 970, SenderName: "Alice", SenderAvatarURL: "https://example.com/a.png", SenderAvatarPath: "cached-a.png", Subject: "Hi"},
+		{ID: 71, AccountID: 1, TopicID: 971, SenderName: "Bob", SenderAvatarURL: "https://example.com/b.png", SenderAvatarPath: "cached-b.png", Subject: "Hey"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Refresh with empty SenderAvatarPath and same URL preserves cached-a.png, drops removed ID 71,
+	// and clears path when URL changes.
+	if err := s.ReplaceClearances(ctx, 1, []ClearanceRecord{
+		{ID: 70, AccountID: 1, TopicID: 970, SenderName: "Alice", SenderAvatarURL: "https://example.com/a.png", Subject: "Hi"},
+		{ID: 72, AccountID: 1, TopicID: 972, SenderName: "Cara", SenderAvatarURL: "https://example.com/c.png", Subject: "New"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var path70 string
+	if err := s.db.QueryRowContext(ctx, `SELECT sender_avatar_path FROM clearances WHERE id = 70`).Scan(&path70); err != nil || path70 != "cached-a.png" {
+		t.Fatalf("clearance 70 avatar path = %q err=%v, want cached-a.png", path70, err)
+	}
+	var count71 int
+	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM clearances WHERE id = 71`).Scan(&count71)
+	if count71 != 0 {
+		t.Fatalf("expected removed clearance 71 deleted, count=%d", count71)
+	}
+
+	// Changing URL clears cached path so SyncAvatars fetches the updated avatar.
+	if err := s.ReplaceClearances(ctx, 1, []ClearanceRecord{
+		{ID: 70, AccountID: 1, TopicID: 970, SenderName: "Alice", SenderAvatarURL: "https://example.com/a-v2.png", Subject: "Hi"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.QueryRowContext(ctx, `SELECT sender_avatar_path FROM clearances WHERE id = 70`).Scan(&path70); err != nil || path70 != "" {
+		t.Fatalf("clearance 70 avatar path after URL change = %q, want empty", path70)
+	}
+}

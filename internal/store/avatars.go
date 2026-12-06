@@ -69,7 +69,8 @@ func (s *Store) SyncAvatars(ctx context.Context, opts AvatarSyncOptions) (Avatar
 	if err := os.MkdirAll(s.avatarsDir, 0o700); err != nil {
 		return AvatarStats{}, err
 	}
-	candidates, err := s.avatarCandidates(ctx)
+	cache := scanAvatarCache(s.avatarsDir)
+	candidates, err := s.avatarCandidates(ctx, cache)
 	if err != nil || len(candidates) == 0 {
 		return AvatarStats{}, err
 	}
@@ -111,7 +112,7 @@ func (s *Store) SyncAvatars(ctx context.Context, opts AvatarSyncOptions) (Avatar
 		go func(idx int, c avatarCandidate) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			if existing := s.existingCachedAvatar(c.url, c.knownPath); existing != "" {
+			if existing := cache.lookup(c.url, c.knownPath); existing != "" {
 				results[idx] = urlResult{url: c.url, filename: existing}
 				return
 			}
@@ -147,7 +148,7 @@ func (s *Store) SyncAvatars(ctx context.Context, opts AvatarSyncOptions) (Avatar
 	return stats, nil
 }
 
-func (s *Store) avatarCandidates(ctx context.Context) ([]avatarCandidate, error) {
+func (s *Store) avatarCandidates(ctx context.Context, cache *avatarCache) ([]avatarCandidate, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT url, MAX(path), MIN(CASE WHEN path = '' THEN 0 ELSE 1 END) FROM (
 			SELECT sender_avatar_url AS url, sender_avatar_path AS path FROM postings WHERE sender_avatar_url <> ''
@@ -170,7 +171,7 @@ func (s *Store) avatarCandidates(ctx context.Context) ([]avatarCandidate, error)
 		if scanErr := rows.Scan(&rawURL, &knownPath, &allHave); scanErr != nil {
 			return nil, scanErr
 		}
-		if !isAllowedAvatarURL(rawURL) || (allHave == 1 && s.isCachedFile(knownPath)) {
+		if !isAllowedAvatarURL(rawURL) || (allHave == 1 && cache.hasFile(knownPath)) {
 			continue
 		}
 		seen[rawURL] = true
@@ -180,7 +181,7 @@ func (s *Store) avatarCandidates(ctx context.Context) ([]avatarCandidate, error)
 		return nil, iterErr
 	}
 	if userURL, _ := s.GetMeta(ctx, "user_avatar_url"); isAllowedAvatarURL(userURL) && !seen[userURL] {
-		if userPath, _ := s.GetMeta(ctx, "user_avatar_path"); !s.isCachedFile(userPath) {
+		if userPath, _ := s.GetMeta(ctx, "user_avatar_path"); !cache.hasFile(userPath) {
 			out = append(out, avatarCandidate{url: userURL, knownPath: userPath})
 		}
 	}
@@ -189,49 +190,96 @@ func (s *Store) avatarCandidates(ctx context.Context) ([]avatarCandidate, error)
 
 func (s *Store) applyCachedAvatars(ctx context.Context, resolved map[string]string) error {
 	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
-		queries := []string{
-			`UPDATE postings SET sender_avatar_path = ? WHERE sender_avatar_url = ?`,
-			`UPDATE entries SET sender_avatar_path = ? WHERE sender_avatar_url = ?`,
-			`UPDATE clearances SET sender_avatar_path = ? WHERE sender_avatar_url = ?`,
-			`INSERT OR REPLACE INTO meta(key, value) SELECT 'user_avatar_path', ? WHERE EXISTS (SELECT 1 FROM meta WHERE key = 'user_avatar_url' AND value = ?)`,
+		tableQueries := []string{
+			`UPDATE postings SET sender_avatar_path = ? WHERE sender_avatar_url = ? AND sender_avatar_path <> ?`,
+			`UPDATE entries SET sender_avatar_path = ? WHERE sender_avatar_url = ? AND sender_avatar_path <> ?`,
+			`UPDATE clearances SET sender_avatar_path = ? WHERE sender_avatar_url = ? AND sender_avatar_path <> ?`,
 		}
-		stmts := make([]*sql.Stmt, len(queries))
-		for i, q := range queries {
+		tableStmts := make([]*sql.Stmt, len(tableQueries))
+		for i, q := range tableQueries {
 			st, err := tx.PrepareContext(ctx, q)
 			if err != nil {
 				return err
 			}
-			stmts[i] = st
+			tableStmts[i] = st
 			defer func() { _ = st.Close() }()
 		}
+		metaStmt, err := tx.PrepareContext(ctx, `
+			INSERT OR REPLACE INTO meta(key, value)
+			SELECT 'user_avatar_path', ?
+			WHERE EXISTS (SELECT 1 FROM meta WHERE key = 'user_avatar_url' AND value = ?)
+			  AND NOT EXISTS (SELECT 1 FROM meta WHERE key = 'user_avatar_path' AND value = ?)
+		`)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = metaStmt.Close() }()
+
 		for avatarURL, filename := range resolved {
-			for _, st := range stmts {
-				if _, err := st.ExecContext(ctx, filename, avatarURL); err != nil {
+			for _, st := range tableStmts {
+				if _, err := st.ExecContext(ctx, filename, avatarURL, filename); err != nil {
 					return err
 				}
+			}
+			if _, err := metaStmt.ExecContext(ctx, filename, avatarURL, filename); err != nil {
+				return err
 			}
 		}
 		return nil
 	})
 }
 
-func (s *Store) isCachedFile(name string) bool {
-	return name != "" && !strings.ContainsAny(name, `/\`) && name != "." && name != ".." &&
-		filepath.Base(name) == name && Exists(filepath.Join(s.avatarsDir, name))
+type avatarCache struct {
+	files  map[string]struct{}
+	byHash map[string]string
 }
 
-func (s *Store) existingCachedAvatar(avatarURL, knownPath string) string {
-	if s.isCachedFile(knownPath) {
+func scanAvatarCache(avatarsDir string) *avatarCache {
+	c := &avatarCache{
+		files:  make(map[string]struct{}),
+		byHash: make(map[string]string),
+	}
+	entries, err := os.ReadDir(avatarsDir)
+	if err != nil {
+		return c
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if !isSafeAvatarName(name) {
+			continue
+		}
+		c.files[name] = struct{}{}
+		if stem, _, ok := strings.Cut(name, "."); ok && len(stem) == 64 {
+			if _, exists := c.byHash[stem]; !exists {
+				c.byHash[stem] = name
+			}
+		}
+	}
+	return c
+}
+
+func isSafeAvatarName(name string) bool {
+	return name != "" && !strings.ContainsAny(name, `/\`) && name != "." && name != ".." &&
+		!strings.HasPrefix(name, ".") && filepath.Base(name) == name
+}
+
+func (c *avatarCache) hasFile(name string) bool {
+	if !isSafeAvatarName(name) {
+		return false
+	}
+	_, ok := c.files[name]
+	return ok
+}
+
+func (c *avatarCache) lookup(avatarURL, knownPath string) string {
+	if c.hasFile(knownPath) {
 		return knownPath
 	}
 	sum := sha256.Sum256([]byte(avatarURL))
-	matches, _ := filepath.Glob(filepath.Join(s.avatarsDir, hex.EncodeToString(sum[:])+".*"))
-	for _, m := range matches {
-		if Exists(m) {
-			return filepath.Base(m)
-		}
-	}
-	return ""
+	return c.byHash[hex.EncodeToString(sum[:])]
 }
 
 func downloadAvatar(ctx context.Context, client *http.Client, avatarURL, avatarsDir, baseOrigin string, authenticate func(context.Context, *http.Request) error) (string, error) {

@@ -15,6 +15,7 @@ import (
 
 const (
 	watchClearanceInterval = 60 * time.Second
+	watchAvatarInterval    = 10 * time.Second
 	watchBackfillDelay     = 100 * time.Millisecond
 	watchSyncLockWait      = 2 * time.Second
 )
@@ -108,6 +109,7 @@ func (ws *watchSyncer) runMaintenanceLoop() {
 	_, _ = ws.engine.discoverAndRefreshBoxes(ws.ctx, ws.accounts, false)
 	_, _ = ws.engine.refreshClearances(ws.ctx, ws.accounts)
 	_, _ = ws.engine.syncAvatars(ws.ctx)
+	lastAvatarSync := time.Now()
 
 	skipTopics := make(map[int64]bool)
 	ticker := time.NewTicker(watchClearanceInterval)
@@ -129,8 +131,10 @@ func (ws *watchSyncer) runMaintenanceLoop() {
 			ws.needAvatars.Store(true)
 			didWork = true
 		}
-		if ws.needAvatars.Swap(false) {
+		if ws.needAvatars.Load() && (!stepWorked || time.Since(lastAvatarSync) >= watchAvatarInterval) {
+			ws.needAvatars.Store(false)
 			_, _ = ws.engine.syncAvatars(ws.ctx)
+			lastAvatarSync = time.Now()
 		}
 
 		if didWork {

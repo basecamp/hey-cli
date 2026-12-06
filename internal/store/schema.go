@@ -110,34 +110,70 @@ var schemaDDL = []string{
 	`CREATE INDEX idx_entries_topic ON entries(topic_id, created_at ASC)`,
 }
 
+// incrementalIndexDDL holds additive indexes safe to create in-place on
+// existing v4 databases without bumping CurrentSchemaVersion or wiping mail.db.
+var incrementalIndexDDL = []struct {
+	name string
+	ddl  string
+}{
+	{"idx_entries_has_body", `CREATE INDEX IF NOT EXISTS idx_entries_has_body ON entries(has_body, topic_id)`},
+	{"idx_postings_avatar_url", `CREATE INDEX IF NOT EXISTS idx_postings_avatar_url ON postings(sender_avatar_url, sender_avatar_path) WHERE sender_avatar_url <> ''`},
+	{"idx_entries_avatar_url", `CREATE INDEX IF NOT EXISTS idx_entries_avatar_url ON entries(sender_avatar_url, sender_avatar_path) WHERE sender_avatar_url <> ''`},
+	{"idx_clearances_avatar_url", `CREATE INDEX IF NOT EXISTS idx_clearances_avatar_url ON clearances(sender_avatar_url, sender_avatar_path) WHERE sender_avatar_url <> ''`},
+}
+
+func (s *Store) hasAllIncrementalIndexes(ctx context.Context) bool {
+	var count int
+	err := s.db.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM sqlite_master
+		WHERE type = 'index' AND name IN ('idx_entries_has_body', 'idx_postings_avatar_url', 'idx_entries_avatar_url', 'idx_clearances_avatar_url')
+	`).Scan(&count)
+	return err == nil && count == len(incrementalIndexDDL)
+}
+
 func (s *Store) initSchema(ctx context.Context) error {
+	// Fast lock-free check when the DB is already initialized at CurrentSchemaVersion.
+	var ver int
+	if err := s.db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&ver); err != nil {
+		return fmt.Errorf("read user_version: %w", err)
+	}
+	if ver > CurrentSchemaVersion {
+		return fmt.Errorf("%w: database is v%d, supported up to v%d", ErrSchemaVersionTooNew, ver, CurrentSchemaVersion)
+	}
+	if ver == CurrentSchemaVersion && s.hasAllIncrementalIndexes(ctx) {
+		return nil
+	}
+
 	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
-		var ver int
-		if err := tx.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&ver); err != nil {
+		var txVer int
+		if err := tx.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&txVer); err != nil {
 			return fmt.Errorf("read user_version: %w", err)
 		}
-		if ver > CurrentSchemaVersion {
-			return fmt.Errorf("%w: database is v%d, supported up to v%d", ErrSchemaVersionTooNew, ver, CurrentSchemaVersion)
+		if txVer > CurrentSchemaVersion {
+			return fmt.Errorf("%w: database is v%d, supported up to v%d", ErrSchemaVersionTooNew, txVer, CurrentSchemaVersion)
 		}
-		if ver == CurrentSchemaVersion {
-			return nil
-		}
-
-		for _, stmt := range dropOldDDL {
-			if _, err := tx.ExecContext(ctx, stmt); err != nil {
-				return fmt.Errorf("reset old schema: %w", err)
+		if txVer != CurrentSchemaVersion {
+			for _, stmt := range dropOldDDL {
+				if _, err := tx.ExecContext(ctx, stmt); err != nil {
+					return fmt.Errorf("reset old schema: %w", err)
+				}
+			}
+			for _, stmt := range schemaDDL {
+				if _, err := tx.ExecContext(ctx, stmt); err != nil {
+					return fmt.Errorf("init schema: %w", err)
+				}
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO meta(key, value) VALUES('schema_version', ?)`, strconv.Itoa(CurrentSchemaVersion)); err != nil {
+				return fmt.Errorf("set schema_version: %w", err)
+			}
+			if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", CurrentSchemaVersion)); err != nil {
+				return fmt.Errorf("set user_version: %w", err)
 			}
 		}
-		for _, stmt := range schemaDDL {
-			if _, err := tx.ExecContext(ctx, stmt); err != nil {
-				return fmt.Errorf("init schema: %w", err)
+		for _, idx := range incrementalIndexDDL {
+			if _, err := tx.ExecContext(ctx, idx.ddl); err != nil {
+				return fmt.Errorf("create index %s: %w", idx.name, err)
 			}
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO meta(key, value) VALUES('schema_version', ?)`, strconv.Itoa(CurrentSchemaVersion)); err != nil {
-			return fmt.Errorf("set schema_version: %w", err)
-		}
-		if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", CurrentSchemaVersion)); err != nil {
-			return fmt.Errorf("set user_version: %w", err)
 		}
 		return nil
 	})

@@ -134,6 +134,12 @@ func upsertPostingsTx(ctx context.Context, tx *sql.Tx, postings []PostingRecord,
 	if len(postings) == 0 {
 		return nil, nil
 	}
+	prevStmt, err := tx.PrepareContext(ctx, `SELECT topic_id, subject, sender_name, sender_email, summary FROM postings WHERE id = ?`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = prevStmt.Close() }()
+
 	stmt, err := tx.PrepareContext(ctx, `
 		INSERT INTO postings(
 			id, account_id, box_id, box_kind, topic_id, kind, subject, summary,
@@ -157,6 +163,29 @@ func upsertPostingsTx(ctx context.Context, tx *sql.Tx, postings []PostingRecord,
 			has_attachments = excluded.has_attachments, blocked_trackers = excluded.blocked_trackers, app_url = excluded.app_url,
 			hydrated = CASE WHEN excluded.entry_count > postings.entry_count OR excluded.active_at > postings.active_at THEN 0 ELSE MAX(postings.hydrated, excluded.hydrated) END,
 			resync_gen = MAX(postings.resync_gen, excluded.resync_gen)
+		WHERE postings.account_id <> excluded.account_id
+			OR postings.box_id <> excluded.box_id
+			OR postings.box_kind <> excluded.box_kind
+			OR postings.topic_id <> excluded.topic_id
+			OR postings.kind <> excluded.kind
+			OR postings.subject <> excluded.subject
+			OR postings.summary <> excluded.summary
+			OR postings.sender_name <> excluded.sender_name
+			OR postings.sender_email <> excluded.sender_email
+			OR postings.sender_contact_id <> excluded.sender_contact_id
+			OR postings.sender_avatar_url <> excluded.sender_avatar_url
+			OR postings.sender_avatar_color <> excluded.sender_avatar_color
+			OR (excluded.sender_avatar_path <> '' AND postings.sender_avatar_path <> excluded.sender_avatar_path)
+			OR postings.seen <> excluded.seen
+			OR postings.bubbled_up <> excluded.bubbled_up
+			OR postings.active_at <> excluded.active_at
+			OR postings.created_at <> excluded.created_at
+			OR postings.entry_count <> excluded.entry_count
+			OR postings.has_attachments <> excluded.has_attachments
+			OR postings.blocked_trackers <> excluded.blocked_trackers
+			OR postings.app_url <> excluded.app_url
+			OR (excluded.hydrated = 1 AND postings.hydrated = 0)
+			OR excluded.resync_gen > postings.resync_gen
 	`)
 	if err != nil {
 		return nil, err
@@ -165,6 +194,23 @@ func upsertPostingsTx(ctx context.Context, tx *sql.Tx, postings []PostingRecord,
 
 	touched := make(map[int64]bool, len(postings))
 	for _, p := range postings {
+		var oldTopicID int64
+		var oldSubject, oldSenderName, oldSenderEmail, oldSummary string
+		scanErr := prevStmt.QueryRowContext(ctx, p.ID).Scan(&oldTopicID, &oldSubject, &oldSenderName, &oldSenderEmail, &oldSummary)
+		var ftsDirty bool
+		switch {
+		case errors.Is(scanErr, sql.ErrNoRows):
+			ftsDirty = true
+		case scanErr != nil:
+			return nil, fmt.Errorf("read existing posting %d: %w", p.ID, scanErr)
+		default:
+			ftsDirty = oldTopicID != p.TopicID || oldSubject != p.Subject ||
+				oldSenderName != p.SenderName || oldSenderEmail != p.SenderEmail || oldSummary != p.Summary
+			if oldTopicID > 0 && oldTopicID != p.TopicID {
+				touched[oldTopicID] = true
+			}
+		}
+
 		if _, execErr := stmt.ExecContext(ctx,
 			p.ID, p.AccountID, p.BoxID, p.BoxKind, p.TopicID, p.Kind, p.Subject, p.Summary,
 			p.SenderName, p.SenderEmail, p.SenderContactID, p.SenderAvatarURL, p.SenderAvatarColor, p.SenderAvatarPath,
@@ -173,7 +219,7 @@ func upsertPostingsTx(ctx context.Context, tx *sql.Tx, postings []PostingRecord,
 		); execErr != nil {
 			return nil, fmt.Errorf("upsert posting %d: %w", p.ID, execErr)
 		}
-		if p.TopicID > 0 {
+		if ftsDirty && p.TopicID > 0 {
 			touched[p.TopicID] = true
 		}
 	}
@@ -244,15 +290,59 @@ func (s *Store) SaveTopicEntries(ctx context.Context, topicID int64, entries []E
 
 func (s *Store) ReplaceClearances(ctx context.Context, accountID int64, clearances []ClearanceRecord) error {
 	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
-		var err error
-		if accountID > 0 {
-			_, err = tx.ExecContext(ctx, `DELETE FROM clearances WHERE account_id = ?`, accountID)
-		} else {
-			_, err = tx.ExecContext(ctx, `DELETE FROM clearances`)
-		}
-		if err != nil || len(clearances) == 0 {
+		existing, err := loadClearancesTx(ctx, tx, accountID)
+		if err != nil {
 			return err
 		}
+
+		// Preserve cached sender_avatar_path when sender_avatar_url is unchanged,
+		// and skip writing entirely when the snapshot is unchanged so WAL mtime
+		// does not churn on every periodic clearance refresh.
+		incoming := make(map[int64]ClearanceRecord, len(clearances))
+		var toUpsert []ClearanceRecord
+		for _, c := range clearances {
+			if c.AccountID == 0 {
+				c.AccountID = accountID
+			}
+			if prev, ok := existing[c.ID]; ok {
+				if c.SenderAvatarPath == "" && c.SenderAvatarURL == prev.SenderAvatarURL {
+					c.SenderAvatarPath = prev.SenderAvatarPath
+				}
+				if c != prev {
+					toUpsert = append(toUpsert, c)
+				}
+			} else {
+				toUpsert = append(toUpsert, c)
+			}
+			incoming[c.ID] = c
+		}
+
+		var toDelete []int64
+		for id := range existing {
+			if _, ok := incoming[id]; !ok {
+				toDelete = append(toDelete, id)
+			}
+		}
+		if len(toUpsert) == 0 && len(toDelete) == 0 {
+			return nil
+		}
+
+		if len(toDelete) > 0 {
+			delStmt, delErr := tx.PrepareContext(ctx, `DELETE FROM clearances WHERE id = ?`)
+			if delErr != nil {
+				return delErr
+			}
+			defer func() { _ = delStmt.Close() }()
+			for _, id := range toDelete {
+				if _, execErr := delStmt.ExecContext(ctx, id); execErr != nil {
+					return execErr
+				}
+			}
+		}
+		if len(toUpsert) == 0 {
+			return nil
+		}
+
 		stmt, err := tx.PrepareContext(ctx, `
 			INSERT OR REPLACE INTO clearances(id, account_id, topic_id, sender_name, sender_email, sender_avatar_url, sender_avatar_color, sender_avatar_path, subject, summary, created_at)
 			VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -261,13 +351,9 @@ func (s *Store) ReplaceClearances(ctx context.Context, accountID int64, clearanc
 			return err
 		}
 		defer func() { _ = stmt.Close() }()
-		for _, c := range clearances {
-			accID := c.AccountID
-			if accID == 0 {
-				accID = accountID
-			}
+		for _, c := range toUpsert {
 			if _, execErr := stmt.ExecContext(ctx,
-				c.ID, accID, c.TopicID, c.SenderName, c.SenderEmail,
+				c.ID, c.AccountID, c.TopicID, c.SenderName, c.SenderEmail,
 				c.SenderAvatarURL, c.SenderAvatarColor, c.SenderAvatarPath,
 				c.Subject, c.Summary, c.CreatedAt,
 			); execErr != nil {
@@ -276,6 +362,32 @@ func (s *Store) ReplaceClearances(ctx context.Context, accountID int64, clearanc
 		}
 		return nil
 	})
+}
+
+func loadClearancesTx(ctx context.Context, tx *sql.Tx, accountID int64) (map[int64]ClearanceRecord, error) {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT id, account_id, topic_id, sender_name, sender_email, sender_avatar_url, sender_avatar_color, sender_avatar_path, subject, summary, created_at
+		FROM clearances
+		WHERE (? = 0 OR account_id = ?)
+	`, accountID, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make(map[int64]ClearanceRecord)
+	for rows.Next() {
+		var c ClearanceRecord
+		if scanErr := rows.Scan(
+			&c.ID, &c.AccountID, &c.TopicID, &c.SenderName, &c.SenderEmail,
+			&c.SenderAvatarURL, &c.SenderAvatarColor, &c.SenderAvatarPath,
+			&c.Subject, &c.Summary, &c.CreatedAt,
+		); scanErr != nil {
+			return nil, scanErr
+		}
+		out[c.ID] = c
+	}
+	return out, rows.Err()
 }
 
 func rebuildFTSSetTx(ctx context.Context, tx *sql.Tx, topics map[int64]bool) error {

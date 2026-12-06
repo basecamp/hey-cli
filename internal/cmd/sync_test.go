@@ -279,13 +279,30 @@ func TestSyncLockCoexistenceWithWriteThrough(t *testing.T) {
 		t.Fatal("writeThroughStore ran while sync.lock was held")
 	}
 
-	// Concurrent `hey sync --full` also yields cleanly without running page 2 while lock is held.
+	// Concurrent `hey sync --full` also yields cleanly without running page 2 or
+	// clobbering box sync_gen/fully_synced while sync.lock is held.
 	prevPage2 := state.box2Calls.Load()
+	sBefore, err := store.Open(t.Context(), store.Options{DBPath: config.DBPath()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	boxBefore, _, _ := sBefore.BoxByID(t.Context(), 11)
+	_ = sBefore.Close()
+
 	if _, err := runSyncCommandWithToken(t, server, dataHome, "test-token", "--full"); err != nil {
 		t.Fatalf("sync while locked failed: %v", err)
 	}
 	if state.box2Calls.Load() != prevPage2 {
 		t.Fatal("sync ran history page 2 while sync.lock was held")
+	}
+	sAfter, err := store.Open(t.Context(), store.Options{DBPath: config.DBPath()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	boxAfter, _, _ := sAfter.BoxByID(t.Context(), 11)
+	_ = sAfter.Close()
+	if boxAfter.SyncGen != boxBefore.SyncGen || boxAfter.FullySynced != boxBefore.FullySynced {
+		t.Fatalf("sync --full mutated box state while sync.lock was held: before=%+v after=%+v", boxBefore, boxAfter)
 	}
 	_ = fl.Unlock()
 
