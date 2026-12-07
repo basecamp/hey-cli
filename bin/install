@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Builds ./bin/hey and installs it as ~/.local/bin/hey.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+bin/build
+
+mkdir -p "$HOME/.local/bin"
+install -m 755 bin/hey "$HOME/.local/bin/hey"
+echo "Installed $HOME/.local/bin/hey"
+
+case ":$PATH:" in
+  *":$HOME/.local/bin:"*) ;;
+  *) echo "Note: ~/.local/bin is not on your PATH" >&2 ;;
+esac

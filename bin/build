@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Installs the Go toolchain pinned in .mise.toml, then builds ./bin/hey.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+if ! command -v mise >/dev/null; then
+  echo "mise is required to install the Go toolchain: https://mise.jdx.dev" >&2
+  exit 1
+fi
+
+mise trust --quiet .mise.toml
+mise install --yes go
+mise exec go -- make build

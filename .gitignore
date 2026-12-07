@@ -1,5 +1,7 @@
 /bin/*
 !/bin/.keep
+!/bin/build
+!/bin/install
 dist/
 completions/
 profiles/

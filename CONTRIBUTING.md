@@ -19,7 +19,9 @@ make tools
 make build
 ```
 
-The binary is written to `bin/hey`.
+The binary is written to `bin/hey`. Without Go set up, `bin/build` installs the pinned
+toolchain through mise and then builds, and `bin/install` copies the result to
+`~/.local/bin/hey`.
 
 ## Test
 
