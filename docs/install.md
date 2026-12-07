@@ -60,11 +60,12 @@ nix profile install github:basecamp/hey-cli
 go install github.com/basecamp/hey-cli/cmd/hey@latest
 ```
 
-**From source** (requires Go 1.27+; [mise](https://mise.jdx.dev) installs the right version):
+**From source** (requires [mise](https://mise.jdx.dev), which installs the pinned Go):
 ```bash
-mise install       # install Go 1.27
-make install       # build and install into /usr/local/bin/hey
+bin/build          # install Go through mise and build ./bin/hey
+bin/install        # build and install into ~/.local/bin/hey
 ```
+`make install` still installs into /usr/local/bin/hey with sudo, if you have Go on your PATH.
 
 **GitHub Release:** download from [Releases](https://github.com/basecamp/hey-cli/releases). Every release ships `checksums.txt` and a keyless Sigstore signature `checksums.txt.bundle`, verifiable with:
 ```bash
