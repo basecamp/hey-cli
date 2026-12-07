@@ -18,6 +18,14 @@ hey account
 hey account list
 hey account senders
 hey account use
+hey agent
+hey agent --box
+hey agent --db
+hey agent --limit
+hey agent --local-llm-url
+hey agent --no-execute
+hey agent --posting
+hey agent --topic
 hey attachment
 hey attachment list
 hey attachment list --allow-partial
@@ -313,6 +321,7 @@ hey reply --message-html
 hey reply --replace-recipients
 hey reply --to
 hey restore
+hey rpc
 hey screener
 hey screener approve
 hey screener approve --box
@@ -394,6 +403,19 @@ hey stop-ignoring
 hey sync
 hey sync --full
 hey sync --phase1-only
+hey synthetic
+hey synthetic generate
+hey synthetic generate --avatars-dir
+hey synthetic generate --count
+hey synthetic generate --db
+hey synthetic generate --seed
+hey synthetic serve
+hey synthetic serve --addr
+hey synthetic serve --count
+hey synthetic serve --seed
+hey synthetic verify
+hey synthetic verify --check-real-db
+hey synthetic verify --db
 hey thread
 hey thread comment
 hey thread comment --dry-run

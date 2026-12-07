@@ -5,9 +5,15 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 const boxSelectCols = `id, account_id, kind, name, next_history_url, next_incremental_url, feed_since, feed_version, sync_gen, fully_synced, synced_at`
+
+const postingSelectCols = `id, account_id, box_id, box_kind, topic_id, kind, subject, summary,
+	sender_name, sender_email, sender_contact_id, sender_avatar_url,
+	sender_avatar_color, sender_avatar_path, seen, bubbled_up, active_at,
+	created_at, entry_count, has_attachments, blocked_trackers, app_url, hydrated`
 
 func (s *Store) Boxes(ctx context.Context, accountID int64) ([]BoxRecord, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+boxSelectCols+` FROM boxes WHERE (? = 0 OR account_id = ?) ORDER BY id ASC`, accountID, accountID)
@@ -35,31 +41,31 @@ func (s *Store) BoxByID(ctx context.Context, boxID int64) (BoxRecord, bool, erro
 	return b, err == nil, err
 }
 
-func (s *Store) PostingByTopicID(ctx context.Context, topicID int64) (PostingRecord, bool, error) {
-	if topicID <= 0 {
+func (s *Store) PostingByID(ctx context.Context, postingID int64) (PostingRecord, bool, error) {
+	if postingID == 0 {
 		return PostingRecord{}, false, nil
 	}
-	var p PostingRecord
-	var seen, bubbled, hasAtt, blocked, hydrated int
-	err := s.db.QueryRowContext(ctx, `
-		SELECT id, account_id, box_id, box_kind, topic_id, kind, subject, summary,
-			sender_name, sender_email, sender_contact_id, sender_avatar_url,
-			sender_avatar_color, sender_avatar_path, seen, bubbled_up, active_at,
-			created_at, entry_count, has_attachments, blocked_trackers, app_url, hydrated
-		FROM postings WHERE topic_id = ? LIMIT 1
-	`, topicID).Scan(
-		&p.ID, &p.AccountID, &p.BoxID, &p.BoxKind, &p.TopicID, &p.Kind, &p.Subject, &p.Summary,
-		&p.SenderName, &p.SenderEmail, &p.SenderContactID, &p.SenderAvatarURL,
-		&p.SenderAvatarColor, &p.SenderAvatarPath, &seen, &bubbled, &p.ActiveAt,
-		&p.CreatedAt, &p.EntryCount, &hasAtt, &blocked, &p.AppURL, &hydrated,
-	)
+	p, err := scanPosting(s.db.QueryRowContext(ctx, `SELECT `+postingSelectCols+` FROM postings WHERE id = ? LIMIT 1`, postingID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return PostingRecord{}, false, nil
 	}
 	if err != nil {
 		return PostingRecord{}, false, err
 	}
-	p.Seen, p.BubbledUp, p.HasAttachments, p.BlockedTrackers, p.Hydrated = seen != 0, bubbled != 0, hasAtt != 0, blocked != 0, hydrated != 0
+	return p, true, nil
+}
+
+func (s *Store) PostingByTopicID(ctx context.Context, topicID int64) (PostingRecord, bool, error) {
+	if topicID == 0 {
+		return PostingRecord{}, false, nil
+	}
+	p, err := scanPosting(s.db.QueryRowContext(ctx, `SELECT `+postingSelectCols+` FROM postings WHERE topic_id = ? LIMIT 1`, topicID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return PostingRecord{}, false, nil
+	}
+	if err != nil {
+		return PostingRecord{}, false, err
+	}
 	return p, true, nil
 }
 
@@ -82,7 +88,7 @@ func (s *Store) TopicAccountID(ctx context.Context, topicID int64) (int64, error
 }
 
 // NextUnhydratedTopics returns up to limit topic IDs needing hydration:
-// imbox newest-first, then pending Screener clearances, then other boxes.
+// imbox newest-first, then pending Screener clearances, then feedbox, then other boxes.
 func (s *Store) NextUnhydratedTopics(ctx context.Context, accountID int64, limit int) ([]int64, error) {
 	sqlLimit := -1
 	if limit > 0 {
@@ -90,7 +96,13 @@ func (s *Store) NextUnhydratedTopics(ctx context.Context, accountID int64, limit
 	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT topic_id FROM (
-			SELECT topic_id, CASE WHEN box_kind = 'imbox' THEN 0 ELSE 2 END AS prio, active_at AS sort_at
+			SELECT topic_id,
+				CASE
+					WHEN box_kind = 'imbox' THEN 0
+					WHEN box_kind = 'feedbox' THEN 2
+					ELSE 3
+				END AS prio,
+				active_at AS sort_at
 			FROM postings WHERE topic_id > 0 AND kind <> 'bundle' AND hydrated = 0 AND (? = 0 OR account_id = ?)
 			UNION ALL
 			SELECT c.topic_id, 1 AS prio, c.created_at AS sort_at
@@ -101,6 +113,36 @@ func (s *Store) NextUnhydratedTopics(ctx context.Context, accountID int64, limit
 	`, accountID, accountID, accountID, accountID, sqlLimit)
 	if err != nil {
 		return nil, fmt.Errorf("query unhydrated topics: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []int64
+	for rows.Next() {
+		var tid int64
+		if scanErr := rows.Scan(&tid); scanErr != nil {
+			return nil, scanErr
+		}
+		out = append(out, tid)
+	}
+	return out, rows.Err()
+}
+
+// UnhydratedFeedTopics queries unhydrated feedbox topics directly (most recent first)
+// so large imbox/clearances backlogs never starve Feed hydration.
+func (s *Store) UnhydratedFeedTopics(ctx context.Context, limit int) ([]int64, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT topic_id
+		FROM postings
+		WHERE box_kind = 'feedbox' AND topic_id > 0 AND kind <> 'bundle' AND hydrated = 0
+		GROUP BY topic_id
+		ORDER BY MAX(active_at) DESC, MAX(id) DESC
+		LIMIT ?
+	`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("query unhydrated feed topics: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
@@ -185,6 +227,153 @@ func (s *Store) UnhydratedFromList(ctx context.Context, topicIDs []int64) ([]int
 	return out, nil
 }
 
+// Contacts queries locally cached contacts matching optional filter.
+func (s *Store) Contacts(ctx context.Context, filter string, limit int) ([]ContactRecord, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	trimmed := strings.ToLower(strings.TrimSpace(filter))
+	var rows *sql.Rows
+	var err error
+	if trimmed == "" {
+		rows, err = s.db.QueryContext(ctx, `
+			SELECT id, account_id, name, email_address, avatar_url, avatar_background_color, initials, avatar_path, avatar_fetched_at, updated_at
+			FROM contacts
+			ORDER BY name ASC, id ASC
+			LIMIT ?
+		`, limit)
+	} else {
+		like := "%" + escapeSQLiteLike(trimmed) + "%"
+		rows, err = s.db.QueryContext(ctx, `
+			SELECT id, account_id, name, email_address, avatar_url, avatar_background_color, initials, avatar_path, avatar_fetched_at, updated_at
+			FROM contacts
+			WHERE lower(name) LIKE ? ESCAPE '\' OR lower(email_address) LIKE ? ESCAPE '\'
+			ORDER BY name ASC, id ASC
+			LIMIT ?
+		`, like, like, limit)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("query contacts: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []ContactRecord
+	for rows.Next() {
+		var c ContactRecord
+		if scanErr := rows.Scan(
+			&c.ID, &c.AccountID, &c.Name, &c.EmailAddress,
+			&c.AvatarURL, &c.AvatarBackgroundColor, &c.Initials,
+			&c.AvatarPath, &c.AvatarFetchedAt, &c.UpdatedAt,
+		); scanErr != nil {
+			return nil, scanErr
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// ContactByID returns a single contact from the contacts table if present.
+func (s *Store) ContactByID(ctx context.Context, id int64) (ContactRecord, bool, error) {
+	if id <= 0 {
+		return ContactRecord{}, false, nil
+	}
+	var c ContactRecord
+	err := s.db.QueryRowContext(ctx, `
+		SELECT id, account_id, name, email_address, avatar_url, avatar_background_color, initials, avatar_path, avatar_fetched_at, updated_at
+		FROM contacts WHERE id = ? LIMIT 1
+	`, id).Scan(
+		&c.ID, &c.AccountID, &c.Name, &c.EmailAddress,
+		&c.AvatarURL, &c.AvatarBackgroundColor, &c.Initials,
+		&c.AvatarPath, &c.AvatarFetchedAt, &c.UpdatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ContactRecord{}, false, nil
+	}
+	if err != nil {
+		return ContactRecord{}, false, err
+	}
+	return c, true, nil
+}
+
+// PendingMutations lists outbox rows ordered FIFO (id ASC). If statuses is empty, all rows are returned.
+func (s *Store) PendingMutations(ctx context.Context, statuses ...string) ([]PendingMutationRecord, error) {
+	var rows *sql.Rows
+	var err error
+	if len(statuses) == 0 {
+		rows, err = s.db.QueryContext(ctx, `
+			SELECT id, client_op_id, kind, posting_id, topic_id, clearance_id, folder_id, contact_id,
+				payload_json, created_at, attempts, next_retry_at, last_error, status
+			FROM pending_mutations
+			ORDER BY id ASC
+		`)
+	} else {
+		placeholders := make([]string, len(statuses))
+		args := make([]any, len(statuses))
+		for i, st := range statuses {
+			placeholders[i] = "?"
+			args[i] = st
+		}
+		//nolint:gosec // placeholders contains only literal "?" markers
+		rows, err = s.db.QueryContext(ctx, `
+			SELECT id, client_op_id, kind, posting_id, topic_id, clearance_id, folder_id, contact_id,
+				payload_json, created_at, attempts, next_retry_at, last_error, status
+			FROM pending_mutations
+			WHERE status IN (`+strings.Join(placeholders, ",")+`)
+			ORDER BY id ASC
+		`, args...)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("query pending_mutations: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []PendingMutationRecord
+	for rows.Next() {
+		var m PendingMutationRecord
+		if scanErr := rows.Scan(
+			&m.ID, &m.ClientOpID, &m.Kind, &m.PostingID, &m.TopicID, &m.ClearanceID,
+			&m.FolderID, &m.ContactID, &m.PayloadJSON, &m.CreatedAt,
+			&m.Attempts, &m.NextRetryAt, &m.LastError, &m.Status,
+		); scanErr != nil {
+			return nil, scanErr
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// OutboxStatus returns counts and items in pending_mutations.
+func (s *Store) OutboxStatus(ctx context.Context) (OutboxStatusSummary, error) {
+	items, err := s.PendingMutations(ctx)
+	if err != nil {
+		return OutboxStatusSummary{}, err
+	}
+	if items == nil {
+		items = []PendingMutationRecord{}
+	}
+	summary := OutboxStatusSummary{Items: items}
+	for _, m := range items {
+		switch m.Status {
+		case "pending":
+			summary.Pending++
+			summary.TotalActive++
+		case "in_flight":
+			summary.InFlight++
+			summary.TotalActive++
+		case "failed_permanent":
+			summary.FailedPermanent++
+		}
+	}
+	return summary, nil
+}
+
+// ActiveOutboxCount returns the number of pending + in_flight mutations.
+func (s *Store) ActiveOutboxCount(ctx context.Context) (int, error) {
+	var cnt int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pending_mutations WHERE status IN ('pending', 'in_flight')`).Scan(&cnt)
+	return cnt, err
+}
+
 func scanBox(row interface{ Scan(...any) error }) (BoxRecord, error) {
 	var b BoxRecord
 	var fully int
@@ -195,4 +384,29 @@ func scanBox(row interface{ Scan(...any) error }) (BoxRecord, error) {
 	)
 	b.FullySynced = fully != 0
 	return b, err
+}
+
+func scanPosting(row interface{ Scan(...any) error }) (PostingRecord, error) {
+	var p PostingRecord
+	var seen, bubbled, hasAtt, blocked, hydrated int
+	err := row.Scan(
+		&p.ID, &p.AccountID, &p.BoxID, &p.BoxKind, &p.TopicID, &p.Kind, &p.Subject, &p.Summary,
+		&p.SenderName, &p.SenderEmail, &p.SenderContactID, &p.SenderAvatarURL,
+		&p.SenderAvatarColor, &p.SenderAvatarPath, &seen, &bubbled, &p.ActiveAt,
+		&p.CreatedAt, &p.EntryCount, &hasAtt, &blocked, &p.AppURL, &hydrated,
+	)
+	if err != nil {
+		return PostingRecord{}, err
+	}
+	p.Seen = seen != 0
+	p.BubbledUp = bubbled != 0
+	p.HasAttachments = hasAtt != 0
+	p.BlockedTrackers = blocked != 0
+	p.Hydrated = hydrated != 0
+	return p, nil
+}
+
+func escapeSQLiteLike(s string) string {
+	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return r.Replace(s)
 }

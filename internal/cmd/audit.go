@@ -5,8 +5,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
+
+var auditMu sync.Mutex
 
 type auditRecord struct {
 	TS         string   `json:"ts"`
@@ -35,6 +38,8 @@ func logAudit(args []string, exitCode int, dur time.Duration) {
 		return
 	}
 	line = append(line, '\n')
+	auditMu.Lock()
+	defer auditMu.Unlock()
 	if mkErr := os.MkdirAll(filepath.Dir(auditPath), 0o700); mkErr != nil {
 		return
 	}

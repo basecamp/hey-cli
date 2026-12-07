@@ -1,4 +1,4 @@
-package cmd
+package heybrain
 
 import (
 	"context"
@@ -28,7 +28,7 @@ const (
 	syncFastAPITimeout       = 60 * time.Second
 	syncFastDownloadTimeout  = 30 * time.Minute
 	syncFastEntriesBatchSize = 100
-	syncFastEntriesWorkers   = 4
+	syncFastEntriesWorkers   = 8
 	syncFastMaxEntryPages    = 50
 	syncFastMaxChangesPages  = 100
 	syncFastMaxBoxPages      = 2000
@@ -40,6 +40,7 @@ const (
 	syncFastDefaultPollBase  = time.Second
 	syncFastDefaultPollMax   = 3 * time.Second
 	syncFastDefaultPollLimit = 5 * time.Minute
+	syncFastPhase1AvatarMax  = 50
 )
 
 var (
@@ -49,18 +50,21 @@ var (
 	syncFastHTTPClient         = &http.Client{Timeout: syncFastAPITimeout}
 )
 
-type fastSyncOptions struct {
+// FastSyncOptions configures two-phase fast sync execution.
+type FastSyncOptions struct {
 	Full               bool
 	Phase1Only         bool
 	SkipIdentityVerify bool
 }
 
-type fastSyncResult struct {
-	UsedFastSync     bool
-	BoxesSynced      int
-	ClearancesSynced int
-	TopicsHydrated   int
-	ArchiveImported  bool
+// FastSyncResult summarizes a fast sync pass.
+type FastSyncResult struct {
+	UsedFastSync      bool
+	BoxesSynced       int
+	ClearancesSynced  int
+	TopicsHydrated    int
+	AvatarsDownloaded int
+	ArchiveImported   bool
 }
 
 type syncContactJSON struct {
@@ -250,22 +254,22 @@ type boxCursorState struct {
 	nextURL    string
 }
 
-// runFastSync attempts the two-phase /sync/* protocol (or steady-state
+// RunFastSync attempts the two-phase /sync/* protocol (or steady-state
 // /sync/changes.json when already synced). If the server does not implement
 // /sync/* (404/405/501), it returns UsedFastSync=false, nil so callers fall
 // back seamlessly to the legacy sync engine.
-func (e *syncEngine) runFastSync(ctx context.Context, opts fastSyncOptions) (fastSyncResult, error) {
-	if e.cfg == nil || strings.TrimSpace(e.cfg.BaseURL) == "" || e.authMgr == nil {
-		return fastSyncResult{}, nil
+func (s *Syncer) RunFastSync(ctx context.Context, opts FastSyncOptions) (FastSyncResult, error) {
+	if strings.TrimSpace(s.BaseURL) == "" || s.AuthMgr == nil {
+		return FastSyncResult{}, nil
 	}
 
 	// Resume an interrupted archive replay before deciding between incremental and full.
-	replaySince, _ := e.store.GetMeta(ctx, "archive_replay_since")
-	syncSince, _ := e.store.GetMeta(ctx, "sync_changes_since")
-	archiveImported, _ := e.store.GetMeta(ctx, "archive_imported")
-	changesVer, _ := e.store.GetMeta(ctx, "sync_changes_version")
+	replaySince, _ := s.Store.GetMeta(ctx, "archive_replay_since")
+	syncSince, _ := s.Store.GetMeta(ctx, "sync_changes_since")
+	archiveImported, _ := s.Store.GetMeta(ctx, "archive_imported")
+	changesVer, _ := s.Store.GetMeta(ctx, "sync_changes_version")
 	if changesVer == "" {
-		changesVer, _ = e.store.GetMeta(ctx, "archive_changes_version")
+		changesVer, _ = s.Store.GetMeta(ctx, "archive_changes_version")
 	}
 	if changesVer == "" {
 		changesVer = "1"
@@ -274,17 +278,17 @@ func (e *syncEngine) runFastSync(ctx context.Context, opts fastSyncOptions) (fas
 	// Steady-state incremental path: already synced + archive imported + no pending replay.
 	if !opts.Full && syncSince != "" && archiveImported == "1" && replaySince == "" {
 		if !opts.SkipIdentityVerify {
-			if _, err := e.verifyAndBind(ctx); err != nil {
-				return fastSyncResult{}, err
+			if _, err := s.VerifyAndBind(ctx); err != nil {
+				return FastSyncResult{}, err
 			}
 		}
-		res, err := e.runFastChangesOnly(ctx, syncSince, changesVer, nil, false)
+		res, err := s.runFastChangesOnly(ctx, syncSince, changesVer, nil, false)
 		if errors.Is(err, errSyncEndpointUnsupported) {
-			return fastSyncResult{}, nil
+			return FastSyncResult{}, nil
 		}
 		if errors.Is(err, errSyncFullRequired) {
-			_ = e.store.SetMeta(ctx, "sync_changes_since", "")
-			return e.runTwoPhaseSync(ctx, fastSyncOptions{
+			_ = s.Store.SetMeta(ctx, "sync_changes_since", "")
+			return s.runTwoPhaseSync(ctx, FastSyncOptions{
 				Full:               true,
 				Phase1Only:         opts.Phase1Only,
 				SkipIdentityVerify: true,
@@ -296,21 +300,21 @@ func (e *syncEngine) runFastSync(ctx context.Context, opts fastSyncOptions) (fas
 	// Interrupted archive replay path: archive was imported but catch-up failed/interrupted.
 	if !opts.Full && archiveImported == "1" && replaySince != "" {
 		if !opts.SkipIdentityVerify {
-			if _, err := e.verifyAndBind(ctx); err != nil {
-				return fastSyncResult{}, err
+			if _, err := s.VerifyAndBind(ctx); err != nil {
+				return FastSyncResult{}, err
 			}
 		}
-		boxes, _ := e.store.Boxes(ctx, 0)
+		boxes, _ := s.Store.Boxes(ctx, 0)
 		boxIDs := make([]int64, 0, len(boxes))
 		for _, b := range boxes {
 			boxIDs = append(boxIDs, b.ID)
 		}
-		res, err := e.runFastChangesOnly(ctx, replaySince, changesVer, boxIDs, true)
+		res, err := s.runFastChangesOnly(ctx, replaySince, changesVer, boxIDs, true)
 		if errors.Is(err, errSyncEndpointUnsupported) {
-			return fastSyncResult{}, nil
+			return FastSyncResult{}, nil
 		}
 		if errors.Is(err, errSyncFullRequired) {
-			return e.runTwoPhaseSync(ctx, fastSyncOptions{
+			return s.runTwoPhaseSync(ctx, FastSyncOptions{
 				Full:               true,
 				Phase1Only:         opts.Phase1Only,
 				SkipIdentityVerify: true,
@@ -319,37 +323,37 @@ func (e *syncEngine) runFastSync(ctx context.Context, opts fastSyncOptions) (fas
 		return res, err
 	}
 
-	return e.runTwoPhaseSync(ctx, opts)
+	return s.runTwoPhaseSync(ctx, opts)
 }
 
-// runFastIncremental runs a single steady-state /sync/changes.json catch-up
+// RunFastIncremental runs a single steady-state /sync/changes.json catch-up
 // (used by watch --sync). Returns UsedFastSync=false if unsupported.
-func (e *syncEngine) runFastIncremental(ctx context.Context) (fastSyncResult, error) {
-	return e.runFastSync(ctx, fastSyncOptions{SkipIdentityVerify: true})
+func (s *Syncer) RunFastIncremental(ctx context.Context) (FastSyncResult, error) {
+	return s.RunFastSync(ctx, FastSyncOptions{SkipIdentityVerify: true})
 }
 
-func (e *syncEngine) runTwoPhaseSync(ctx context.Context, opts fastSyncOptions) (fastSyncResult, error) {
+func (s *Syncer) runTwoPhaseSync(ctx context.Context, opts FastSyncOptions) (FastSyncResult, error) {
 	// 1. GET /sync/snapshot.json
 	var snap syncSnapshotResponse
-	if err := e.syncGetJSON(ctx, e.syncURL("/sync/snapshot.json", nil), &snap); err != nil {
+	if err := s.syncGetJSON(ctx, s.syncURL("/sync/snapshot.json", nil), &snap); err != nil {
 		if errors.Is(err, errSyncEndpointUnsupported) {
-			return fastSyncResult{}, nil
+			return FastSyncResult{}, nil
 		}
-		return fastSyncResult{}, err
+		return FastSyncResult{}, err
 	}
 
 	// Bind identity BEFORE mutating any local store tables.
 	if snap.Identity.ID <= 0 {
-		return fastSyncResult{}, apierr.ErrAPI(0, "could not verify authenticated HEY user identity from sync snapshot")
+		return FastSyncResult{}, apierr.ErrAPI(0, "could not verify authenticated HEY user identity from sync snapshot")
 	}
-	if err := e.bindSnapshotIdentity(ctx, &snap); err != nil {
-		return fastSyncResult{}, err
+	if err := s.bindSnapshotIdentity(ctx, &snap); err != nil {
+		return FastSyncResult{}, err
 	}
 
 	// Yield cleanly if another sync process currently holds sync.lock.
-	fl, gotLock := trySyncLock(e.store.Path())
+	fl, gotLock := TrySyncLock(s.Store.Path())
 	if !gotLock {
-		return fastSyncResult{UsedFastSync: true}, nil
+		return FastSyncResult{UsedFastSync: true}, nil
 	}
 
 	defaultAccountID := int64(0)
@@ -380,37 +384,37 @@ func (e *syncEngine) runTwoPhaseSync(ctx context.Context, opts fastSyncOptions) 
 		clearanceRecords = append(clearanceRecords, syncClearanceToRecord(c, defaultAccountID))
 	}
 
-	if err := e.store.UpsertBoxes(ctx, boxRecords); err != nil {
+	if err := s.Store.UpsertBoxes(ctx, boxRecords); err != nil {
 		unlockSyncFile(fl)
-		return fastSyncResult{}, fmt.Errorf("save snapshot boxes: %w", err)
+		return FastSyncResult{}, fmt.Errorf("save snapshot boxes: %w", err)
 	}
-	if err := e.store.ReplaceFolders(ctx, folderRecords); err != nil {
+	if err := s.Store.ReplaceFolders(ctx, folderRecords); err != nil {
 		unlockSyncFile(fl)
-		return fastSyncResult{}, fmt.Errorf("save snapshot folders: %w", err)
+		return FastSyncResult{}, fmt.Errorf("save snapshot folders: %w", err)
 	}
-	if err := e.store.ReplaceClearances(ctx, 0, clearanceRecords); err != nil {
+	if err := s.Store.ReplaceClearances(ctx, 0, clearanceRecords); err != nil {
 		unlockSyncFile(fl)
-		return fastSyncResult{}, fmt.Errorf("save snapshot clearances: %w", err)
+		return FastSyncResult{}, fmt.Errorf("save snapshot clearances: %w", err)
 	}
 	if opts.Full {
-		_ = e.store.SetMeta(ctx, "archive_imported", "")
-		_ = e.store.SetMeta(ctx, "archive_replay_since", "")
-		_ = e.store.SetMeta(ctx, "pending_export_id", "")
+		_ = s.Store.SetMeta(ctx, "archive_imported", "")
+		_ = s.Store.SetMeta(ctx, "archive_replay_since", "")
+		_ = s.Store.SetMeta(ctx, "pending_export_id", "")
 	}
 	unlockSyncFile(fl)
 
-	result := fastSyncResult{
+	result := FastSyncResult{
 		UsedFastSync:     true,
 		BoxesSynced:      len(sortedBoxes),
 		ClearancesSynced: len(clearanceRecords),
 	}
 
 	// Determine whether we should kick off Phase 2 archive export in parallel with Phase 1.
-	archiveImported, _ := e.store.GetMeta(ctx, "archive_imported")
-	needArchive := opts.Full || archiveImported != "1"
+	archiveImported, _ := s.Store.GetMeta(ctx, "archive_imported")
+	needArchive := !opts.Phase1Only && (opts.Full || archiveImported != "1")
 	var pendingExportID int64
 	if !opts.Full {
-		if rawID, _ := e.store.GetMeta(ctx, "pending_export_id"); rawID != "" {
+		if rawID, _ := s.Store.GetMeta(ctx, "pending_export_id"); rawID != "" {
 			if id, parseErr := strconv.ParseInt(rawID, 10, 64); parseErr == nil && id > 0 {
 				pendingExportID = id
 			}
@@ -419,7 +423,7 @@ func (e *syncEngine) runTwoPhaseSync(ctx context.Context, opts fastSyncOptions) 
 
 	// 2. Phase 1 parallel fetch:
 	//    - POST /sync/exports.json (if needArchive && pendingExportID == 0)
-	//    - GET /sync/boxes/:id/postings.json (hot working set ~1,000 postings)
+	//    - GET /sync/boxes/:id/postings.json (hot working set ~1,000 postings, including >= 100 Feed items)
 	//    - GET /sync/folders/postings.json?limit=100 (if folders exist)
 	type boxFetchOutcome struct {
 		state    boxCursorState
@@ -436,7 +440,7 @@ func (e *syncEngine) runTwoPhaseSync(ctx context.Context, opts fastSyncOptions) 
 		exportWG.Add(1)
 		go func() {
 			defer exportWG.Done()
-			startedExport, exportErr = e.createSyncExport(ctx)
+			startedExport, exportErr = s.createSyncExport(ctx)
 		}()
 	}
 
@@ -452,7 +456,7 @@ func (e *syncEngine) runTwoPhaseSync(ctx context.Context, opts fastSyncOptions) 
 			defer p1WG.Done()
 			defer func() { <-sem }()
 			limit := phase1BoxLimit(box.Kind)
-			resp, err := e.fetchSyncBoxPostings(ctx, box.ID, limit, "", "")
+			resp, err := s.fetchSyncBoxPostings(ctx, box.ID, limit, "", "")
 			if err != nil {
 				boxOutcomes[idx].err = err
 				return
@@ -477,7 +481,7 @@ func (e *syncEngine) runTwoPhaseSync(ctx context.Context, opts fastSyncOptions) 
 			defer func() { <-sem }()
 			var resp syncFoldersPostingsResponse
 			q := url.Values{"limit": {strconv.Itoa(syncFastFolderLimit)}}
-			if err := e.syncGetJSON(ctx, e.syncURL("/sync/folders/postings.json", q), &resp); err == nil {
+			if err := s.syncGetJSON(ctx, s.syncURL("/sync/folders/postings.json", q), &resp); err == nil {
 				folderPostings = resp.Postings
 			}
 		}()
@@ -491,15 +495,39 @@ func (e *syncEngine) runTwoPhaseSync(ctx context.Context, opts fastSyncOptions) 
 		seenPostingID  = make(map[int64]bool)
 		boxStates      = make([]boxCursorState, 0, len(sortedBoxes))
 		totalBoxCount  int
+		contactsMap    = make(map[int64]store.ContactRecord)
 	)
+	recordContact := func(c *syncContactJSON, accID int64) {
+		if c == nil || c.ID <= 0 || c.EmailAddress == "" {
+			return
+		}
+		if _, exists := contactsMap[c.ID]; exists {
+			return
+		}
+		aID := c.AccountID
+		if aID == 0 {
+			aID = accID
+		}
+		contactsMap[c.ID] = store.ContactRecord{
+			ID:                    c.ID,
+			AccountID:             aID,
+			Name:                  c.Name,
+			EmailAddress:          c.EmailAddress,
+			AvatarURL:             c.AvatarURL,
+			AvatarBackgroundColor: c.AvatarBackgroundColor,
+			Initials:              c.Initials,
+		}
+	}
+
 	for i := range boxOutcomes {
 		if boxOutcomes[i].err != nil {
 			exportWG.Wait()
-			return fastSyncResult{}, boxOutcomes[i].err
+			return FastSyncResult{}, boxOutcomes[i].err
 		}
 		boxStates = append(boxStates, boxOutcomes[i].state)
 		totalBoxCount += len(boxOutcomes[i].postings)
 		for _, p := range boxOutcomes[i].postings {
+			recordContact(p.Creator, defaultAccountID)
 			if seenPostingID[p.ID] {
 				continue
 			}
@@ -514,15 +542,16 @@ func (e *syncEngine) runTwoPhaseSync(ctx context.Context, opts fastSyncOptions) 
 		for i := range boxStates {
 			if boxStates[i].box.Kind == hey.BoxKindImbox && boxStates[i].hasMore && (boxStates[i].nextCursor != "" || boxStates[i].nextURL != "") {
 				rem := min(syncFastPhase1ImboxLimit, syncFastPhase1Target-totalBoxCount)
-				resp, err := e.fetchSyncBoxPostings(ctx, boxStates[i].box.ID, rem, boxStates[i].nextCursor, boxStates[i].nextURL)
+				resp, err := s.fetchSyncBoxPostings(ctx, boxStates[i].box.ID, rem, boxStates[i].nextCursor, boxStates[i].nextURL)
 				if err != nil {
 					exportWG.Wait()
-					return fastSyncResult{}, err
+					return FastSyncResult{}, err
 				}
 				boxStates[i].hasMore = resp.HasMore
 				boxStates[i].nextCursor = resp.NextCursor
 				boxStates[i].nextURL = resp.NextURL
 				for _, p := range resp.Postings {
+					recordContact(p.Creator, defaultAccountID)
 					if seenPostingID[p.ID] {
 						continue
 					}
@@ -536,6 +565,7 @@ func (e *syncEngine) runTwoPhaseSync(ctx context.Context, opts fastSyncOptions) 
 	}
 
 	for _, p := range folderPostings {
+		recordContact(p.Creator, defaultAccountID)
 		if seenPostingID[p.ID] {
 			continue
 		}
@@ -544,32 +574,47 @@ func (e *syncEngine) runTwoPhaseSync(ctx context.Context, opts fastSyncOptions) 
 		phase1Folders[p.ID] = p.FolderIDs
 	}
 
-	if err := withSyncLock(ctx, e.store.Path(), func() error {
-		return e.store.CommitPostingsWithFolders(ctx, phase1Postings, phase1Folders)
-	}); err != nil {
-		exportWG.Wait()
-		return fastSyncResult{}, fmt.Errorf("commit phase 1 postings: %w", err)
+	if len(contactsMap) > 0 {
+		contactsSlice := make([]store.ContactRecord, 0, len(contactsMap))
+		for _, c := range contactsMap {
+			contactsSlice = append(contactsSlice, c)
+		}
+		_ = s.Store.UpsertContacts(ctx, contactsSlice)
 	}
 
-	// 3. Batch-hydrate all Phase 1 unique topics (postings + Screener clearances).
+	s.notifyTopicsMutated(phase1Postings)
+	if err := WithSyncLock(ctx, s.Store.Path(), func() error {
+		return s.Store.CommitPostingsWithFolders(ctx, phase1Postings, phase1Folders)
+	}); err != nil {
+		exportWG.Wait()
+		return FastSyncResult{}, fmt.Errorf("commit phase 1 postings: %w", err)
+	}
+
+	// 3. Batch-hydrate all Phase 1 unique topics (Imbox, Feedbox up to 150, Later, Aside, Screener clearances).
 	phase1Topics := collectPhase1TopicIDs(phase1Postings, clearanceRecords)
 	if !opts.Full {
-		if filtered, fErr := e.store.UnhydratedFromList(ctx, phase1Topics); fErr == nil {
+		if filtered, fErr := s.Store.UnhydratedFromList(ctx, phase1Topics); fErr == nil {
 			phase1Topics = filtered
 		}
 	}
-	hydrated, err := e.hydrateTopicsBatch(ctx, phase1Topics)
+	hydrated, err := s.hydrateTopicsBatch(ctx, phase1Topics)
 	if err != nil {
 		exportWG.Wait()
-		return fastSyncResult{}, err
+		return FastSyncResult{}, err
 	}
 	result.TopicsHydrated += hydrated
+
+	// Fetch top 50 hot Imbox + user avatars in Phase 1 before signaling Phase 1 readiness.
+	if avatarStats, aErr := s.SyncPriorityAvatars(ctx, syncFastPhase1AvatarMax); aErr == nil {
+		result.AvatarsDownloaded = avatarStats.Downloaded
+	}
+	s.notifyCommitted(ChangeEvent{Kind: "sync", Reason: "phase1"})
 
 	// Collect export launch result (if launched in parallel with Phase 1).
 	exportWG.Wait()
 	if startedExport != nil && startedExport.ID > 0 {
 		pendingExportID = startedExport.ID
-		_ = e.store.SetMeta(ctx, "pending_export_id", strconv.FormatInt(pendingExportID, 10))
+		_ = s.Store.SetMeta(ctx, "pending_export_id", strconv.FormatInt(pendingExportID, 10))
 	}
 
 	if opts.Phase1Only {
@@ -585,7 +630,7 @@ func (e *syncEngine) runTwoPhaseSync(ctx context.Context, opts fastSyncOptions) 
 
 	archiveSucceeded := false
 	if needArchive && pendingExportID > 0 && exportErr == nil {
-		impRes, impErr := e.completeArchiveExport(ctx, pendingExportID, startedExport)
+		impRes, impErr := s.completeArchiveExport(ctx, pendingExportID, startedExport)
 		if impErr == nil {
 			archiveSucceeded = true
 			result.ArchiveImported = true
@@ -603,46 +648,47 @@ func (e *syncEngine) runTwoPhaseSync(ctx context.Context, opts fastSyncOptions) 
 	if needArchive && !archiveSucceeded {
 		// Graceful fallback: finish paginating boxes via /sync/boxes/:id/postings.json
 		// and batch-hydrate remaining unhydrated topics via /sync/entries.json.
-		if err := e.paginateRemainingBoxes(ctx, boxStates, defaultAccountID); err != nil {
+		if err := s.paginateRemainingBoxes(ctx, boxStates, defaultAccountID); err != nil {
 			return result, err
 		}
-		remainingTopics, qErr := e.store.NextUnhydratedTopics(ctx, 0, 0)
+		remainingTopics, qErr := s.Store.NextUnhydratedTopics(ctx, 0, 0)
 		if qErr != nil {
 			return result, qErr
 		}
-		extraHydrated, hErr := e.hydrateTopicsBatch(ctx, remainingTopics)
+		extraHydrated, hErr := s.hydrateTopicsBatch(ctx, remainingTopics)
 		if hErr != nil {
 			return result, hErr
 		}
 		result.TopicsHydrated += extraHydrated
-		_ = e.store.SetMeta(ctx, "archive_imported", "1")
-		_ = e.store.SetMeta(ctx, "pending_export_id", "")
+		_ = s.Store.SetMeta(ctx, "archive_imported", "1")
+		_ = s.Store.SetMeta(ctx, "pending_export_id", "")
 	}
 
 	// 5. Mandatory authoritative catch-up from T_export (or snapshot changes_since).
 	if catchUpSince != "" {
-		deltaRes, deltaErr := e.runFastChangesOnly(ctx, catchUpSince, strconv.Itoa(catchUpVersion), boxIDs, true)
+		deltaRes, deltaErr := s.runFastChangesOnly(ctx, catchUpSince, strconv.Itoa(catchUpVersion), boxIDs, true)
 		if deltaErr != nil {
 			return result, deltaErr
 		}
 		result.TopicsHydrated += deltaRes.TopicsHydrated
 	} else {
-		_ = withSyncLock(ctx, e.store.Path(), func() error {
-			return e.store.MarkBoxesFullySynced(ctx, boxIDs, time.Now().UTC().Format(time.RFC3339))
+		_ = WithSyncLock(ctx, s.Store.Path(), func() error {
+			return s.Store.MarkBoxesFullySynced(ctx, boxIDs, time.Now().UTC().Format(time.RFC3339))
 		})
 	}
 
+	s.notifyCommitted(ChangeEvent{Kind: "sync", Reason: "complete"})
 	return result, nil
 }
 
-func (e *syncEngine) completeArchiveExport(ctx context.Context, exportID int64, initial *syncExportResponse) (store.ArchiveImportResult, error) {
+func (s *Syncer) completeArchiveExport(ctx context.Context, exportID int64, initial *syncExportResponse) (store.ArchiveImportResult, error) {
 	exp := initial
-	pollBase := e.exportPollBase
+	pollBase := s.ExportPollBase
 	if pollBase <= 0 {
 		pollBase = syncFastDefaultPollBase
 	}
 	pollMax := max(pollBase*3, syncFastDefaultPollMax)
-	if e.exportPollBase > 0 {
+	if s.ExportPollBase > 0 {
 		pollMax = pollBase * 3
 	}
 	pollDeadline := time.Now().Add(syncFastDefaultPollLimit)
@@ -657,14 +703,14 @@ func (e *syncEngine) completeArchiveExport(ctx context.Context, exportID int64, 
 				delay = min(delay+pollBase, pollMax)
 			}
 			if time.Now().After(pollDeadline) {
-				_ = e.store.SetMeta(ctx, "pending_export_id", "")
+				_ = s.Store.SetMeta(ctx, "pending_export_id", "")
 				return store.ArchiveImportResult{}, errors.New("sync export timed out")
 			}
 			var polled syncExportResponse
 			pollPath := fmt.Sprintf("/sync/exports/%d.json", exportID)
-			if err := e.syncGetJSON(ctx, e.syncURL(pollPath, nil), &polled); err != nil {
+			if err := s.syncGetJSON(ctx, s.syncURL(pollPath, nil), &polled); err != nil {
 				if errors.Is(err, errSyncEndpointUnsupported) {
-					_ = e.store.SetMeta(ctx, "pending_export_id", "")
+					_ = s.Store.SetMeta(ctx, "pending_export_id", "")
 				}
 				return store.ArchiveImportResult{}, err
 			}
@@ -674,14 +720,14 @@ func (e *syncEngine) completeArchiveExport(ctx context.Context, exportID int64, 
 		switch exp.Status {
 		case "processed":
 			if strings.TrimSpace(exp.DownloadURL) == "" {
-				_ = e.store.SetMeta(ctx, "pending_export_id", "")
+				_ = s.Store.SetMeta(ctx, "pending_export_id", "")
 				return store.ArchiveImportResult{}, errors.New("sync export processed without download_url")
 			}
-			res, err := e.downloadAndImportArchive(ctx, exp.DownloadURL)
+			res, err := s.downloadAndImportArchive(ctx, exp.DownloadURL)
 			if err != nil {
 				return store.ArchiveImportResult{}, err
 			}
-			_ = e.store.SetMeta(ctx, "pending_export_id", "")
+			_ = s.Store.SetMeta(ctx, "pending_export_id", "")
 			if res.ChangesSince == "" {
 				res.ChangesSince = exp.ChangesSince
 			}
@@ -690,13 +736,13 @@ func (e *syncEngine) completeArchiveExport(ctx context.Context, exportID int64, 
 			}
 			return res, nil
 		case "failed", "expired":
-			_ = e.store.SetMeta(ctx, "pending_export_id", "")
+			_ = s.Store.SetMeta(ctx, "pending_export_id", "")
 			return store.ArchiveImportResult{}, fmt.Errorf("sync export %s: %s", terminal.SanitizeLine(exp.Status), terminal.SanitizeLine(exp.Error))
 		}
 	}
 }
 
-func (e *syncEngine) downloadAndImportArchive(ctx context.Context, downloadURL string) (store.ArchiveImportResult, error) {
+func (s *Syncer) downloadAndImportArchive(ctx context.Context, downloadURL string) (store.ArchiveImportResult, error) {
 	parsed, err := url.Parse(strings.TrimSpace(downloadURL))
 	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" {
 		return store.ArchiveImportResult{}, fmt.Errorf("invalid archive download URL")
@@ -732,17 +778,18 @@ func (e *syncEngine) downloadAndImportArchive(ctx context.Context, downloadURL s
 	}
 
 	var result store.ArchiveImportResult
-	if err := withSyncLock(ctx, e.store.Path(), func() error {
+	if err := WithSyncLock(ctx, s.Store.Path(), func() error {
 		var impErr error
-		result, impErr = e.store.ImportArchive(ctx, resp.Body)
+		result, impErr = s.Store.ImportArchive(ctx, resp.Body)
 		return impErr
 	}); err != nil {
 		return store.ArchiveImportResult{}, err
 	}
+	s.notifyCommitted(ChangeEvent{Kind: "sync", Reason: "archive_import"})
 	return result, nil
 }
 
-func (e *syncEngine) paginateRemainingBoxes(ctx context.Context, states []boxCursorState, defaultAccountID int64) error {
+func (s *Syncer) paginateRemainingBoxes(ctx context.Context, states []boxCursorState, defaultAccountID int64) error {
 	for _, st := range states {
 		cur, nextURL, hasMore := st.nextCursor, st.nextURL, st.hasMore
 		seenCursors := make(map[string]bool)
@@ -756,7 +803,7 @@ func (e *syncEngine) paginateRemainingBoxes(ctx context.Context, states []boxCur
 			}
 			seenCursors[key] = true
 
-			resp, err := e.fetchSyncBoxPostings(ctx, st.box.ID, syncFastPhase1ImboxLimit, cur, nextURL)
+			resp, err := s.fetchSyncBoxPostings(ctx, st.box.ID, syncFastPhase1ImboxLimit, cur, nextURL)
 			if err != nil {
 				return err
 			}
@@ -767,8 +814,9 @@ func (e *syncEngine) paginateRemainingBoxes(ctx context.Context, states []boxCur
 				folderMap[p.ID] = p.FolderIDs
 			}
 			if len(postings) > 0 {
-				if err := withSyncLock(ctx, e.store.Path(), func() error {
-					return e.store.CommitPostingsWithFolders(ctx, postings, folderMap)
+				s.notifyTopicsMutated(postings)
+				if err := WithSyncLock(ctx, s.Store.Path(), func() error {
+					return s.Store.CommitPostingsWithFolders(ctx, postings, folderMap)
 				}); err != nil {
 					return err
 				}
@@ -781,16 +829,16 @@ func (e *syncEngine) paginateRemainingBoxes(ctx context.Context, states []boxCur
 	return nil
 }
 
-func (e *syncEngine) runFastChangesOnly(ctx context.Context, since, ver string, markBoxesSynced []int64, clearArchiveReplay bool) (fastSyncResult, error) {
+func (s *Syncer) runFastChangesOnly(ctx context.Context, since, ver string, markBoxesSynced []int64, clearArchiveReplay bool) (FastSyncResult, error) {
 	if ver == "" {
 		ver = "1"
 	}
-	nextURL := e.syncURL("/sync/changes.json", url.Values{
+	nextURL := s.syncURL("/sync/changes.json", url.Values{
 		"since": {since},
 		"v":     {ver},
 	})
 
-	result := fastSyncResult{UsedFastSync: true}
+	result := FastSyncResult{UsedFastSync: true}
 	var allNeedsHydration []int64
 	seenURLs := make(map[string]bool)
 
@@ -801,8 +849,8 @@ func (e *syncEngine) runFastChangesOnly(ctx context.Context, since, ver string, 
 		seenURLs[nextURL] = true
 
 		var resp syncChangesResponse
-		if err := e.syncGetJSON(ctx, nextURL, &resp); err != nil {
-			return fastSyncResult{}, err
+		if err := s.syncGetJSON(ctx, nextURL, &resp); err != nil {
+			return FastSyncResult{}, err
 		}
 
 		postings := make([]store.PostingRecord, 0, len(resp.Postings.Upserted))
@@ -847,13 +895,17 @@ func (e *syncEngine) runFastChangesOnly(ctx context.Context, since, ver string, 
 			commit.ClearArchiveReplay = clearArchiveReplay
 		}
 
+		s.notifyTopicsMutated(postings)
 		var pageHydrate []int64
-		if err := withSyncLock(ctx, e.store.Path(), func() error {
+		if err := WithSyncLock(ctx, s.Store.Path(), func() error {
 			var applyErr error
-			pageHydrate, applyErr = e.store.ApplySyncChanges(ctx, commit)
+			pageHydrate, applyErr = s.Store.ApplySyncChanges(ctx, commit)
 			return applyErr
 		}); err != nil {
-			return fastSyncResult{}, fmt.Errorf("apply sync changes: %w", err)
+			return FastSyncResult{}, fmt.Errorf("apply sync changes: %w", err)
+		}
+		if len(postings) > 0 || len(deletedIDs) > 0 || len(folders) > 0 || len(clearances) > 0 {
+			s.notifyCommitted(ChangeEvent{Kind: "sync", Reason: "changes"})
 		}
 		allNeedsHydration = append(allNeedsHydration, pageHydrate...)
 		result.ClearancesSynced += len(clearances)
@@ -865,34 +917,33 @@ func (e *syncEngine) runFastChangesOnly(ctx context.Context, since, ver string, 
 		if follow == "" {
 			follow = resp.NextChangesURL
 		}
-		nextURL = e.resolveSameOriginSyncURL(follow)
+		nextURL = s.resolveSameOriginSyncURL(follow)
 	}
 
 	if len(allNeedsHydration) > 0 {
-		hydrated, err := e.hydrateTopicsBatch(ctx, allNeedsHydration)
+		hydrated, err := s.hydrateTopicsBatch(ctx, allNeedsHydration)
 		if err != nil {
 			return result, err
 		}
 		result.TopicsHydrated += hydrated
 	}
 
-	if boxes, err := e.store.Boxes(ctx, 0); err == nil {
+	if boxes, err := s.Store.Boxes(ctx, 0); err == nil {
 		result.BoxesSynced = len(boxes)
 	}
 	return result, nil
 }
 
-// hydrateUnhydratedFast drains any locally unhydrated topics using the fast
-// batch /sync/entries.json endpoint.
-func (e *syncEngine) hydrateUnhydratedFast(ctx context.Context) (int, error) {
-	topics, err := e.store.NextUnhydratedTopics(ctx, 0, syncFastEntriesBatchSize*syncFastEntriesWorkers)
+// HydrateUnhydratedFast drains locally unhydrated topics using /sync/entries.json.
+func (s *Syncer) HydrateUnhydratedFast(ctx context.Context) (int, error) {
+	topics, err := s.Store.NextUnhydratedTopics(ctx, 0, syncFastEntriesBatchSize*syncFastEntriesWorkers)
 	if err != nil || len(topics) == 0 {
 		return 0, err
 	}
-	return e.hydrateTopicsBatch(ctx, topics)
+	return s.hydrateTopicsBatch(ctx, topics)
 }
 
-func (e *syncEngine) hydrateTopicsBatch(ctx context.Context, topicIDs []int64) (int, error) {
+func (s *Syncer) hydrateTopicsBatch(ctx context.Context, topicIDs []int64) (int, error) {
 	pending := dedupePositiveIDs(topicIDs)
 	if len(pending) == 0 {
 		return 0, nil
@@ -926,24 +977,20 @@ func (e *syncEngine) hydrateTopicsBatch(ctx context.Context, topicIDs []int64) (
 			go func(idx int, ids []int64) {
 				defer wg.Done()
 				defer func() { <-sem }()
-				batches, remaining, err := e.fetchEntriesChunk(ctx, ids)
+				batches, remaining, err := s.fetchEntriesChunk(ctx, ids)
 				outcomes[idx] = chunkOutcome{batches: batches, remaining: remaining, err: err}
 			}(i, chunk)
 		}
 		wg.Wait()
 
+		var combinedBatches []store.TopicEntriesBatch
 		var nextPending []int64
 		for _, out := range outcomes {
 			if out.err != nil {
 				return totalHydrated, out.err
 			}
 			if len(out.batches) > 0 {
-				if err := withSyncLock(ctx, e.store.Path(), func() error {
-					return e.store.SaveTopicsEntriesBatch(ctx, out.batches)
-				}); err != nil {
-					return totalHydrated, fmt.Errorf("save hydrated entries batch: %w", err)
-				}
-				totalHydrated += len(out.batches)
+				combinedBatches = append(combinedBatches, out.batches...)
 			}
 			for _, remID := range out.remaining {
 				if remID > 0 && attempts[remID] < 3 {
@@ -952,19 +999,28 @@ func (e *syncEngine) hydrateTopicsBatch(ctx context.Context, topicIDs []int64) (
 				}
 			}
 		}
+		if len(combinedBatches) > 0 {
+			if err := WithSyncLock(ctx, s.Store.Path(), func() error {
+				return s.Store.SaveTopicsEntriesBatch(ctx, combinedBatches)
+			}); err != nil {
+				return totalHydrated, fmt.Errorf("save hydrated entries batch: %w", err)
+			}
+			totalHydrated += len(combinedBatches)
+			s.notifyCommitted(ChangeEvent{Kind: "hydrate"})
+		}
 		pending = dedupePositiveIDs(nextPending)
 	}
 	return totalHydrated, nil
 }
 
-func (e *syncEngine) fetchEntriesChunk(ctx context.Context, topicIDs []int64) ([]store.TopicEntriesBatch, []int64, error) {
+func (s *Syncer) fetchEntriesChunk(ctx context.Context, topicIDs []int64) ([]store.TopicEntriesBatch, []int64, error) {
 	idStrs := make([]string, len(topicIDs))
 	for i, id := range topicIDs {
 		idStrs[i] = strconv.FormatInt(id, 10)
 	}
 	q := url.Values{"topic_ids": {strings.Join(idStrs, ",")}}
 	var resp syncEntriesResponse
-	if err := e.syncGetJSON(ctx, e.syncURL("/sync/entries.json", q), &resp); err != nil {
+	if err := s.syncGetJSON(ctx, s.syncURL("/sync/entries.json", q), &resp); err != nil {
 		return nil, nil, err
 	}
 
@@ -981,7 +1037,7 @@ func (e *syncEngine) fetchEntriesChunk(ctx context.Context, topicIDs []int64) ([
 				"after_id":  {strconv.FormatInt(*nextAfter, 10)},
 			}
 			var pageResp syncEntriesResponse
-			if err := e.syncGetJSON(ctx, e.syncURL("/sync/entries.json", pq), &pageResp); err != nil {
+			if err := s.syncGetJSON(ctx, s.syncURL("/sync/entries.json", pq), &pageResp); err != nil {
 				return nil, nil, err
 			}
 			if len(pageResp.Topics) == 0 {
@@ -1005,32 +1061,32 @@ func (e *syncEngine) fetchEntriesChunk(ctx context.Context, topicIDs []int64) ([
 	return batches, resp.RemainingTopicIDs, nil
 }
 
-func (e *syncEngine) createSyncExport(ctx context.Context) (*syncExportResponse, error) {
+func (s *Syncer) createSyncExport(ctx context.Context) (*syncExportResponse, error) {
 	var resp syncExportResponse
-	err := e.syncRequestJSON(ctx, http.MethodPost, e.syncURL("/sync/exports.json", nil), &resp)
+	err := s.syncRequestJSON(ctx, http.MethodPost, s.syncURL("/sync/exports.json", nil), &resp)
 	if err != nil {
 		return nil, err
 	}
 	return &resp, nil
 }
 
-func (e *syncEngine) fetchSyncBoxPostings(ctx context.Context, boxID int64, limit int, cursor, nextURL string) (*syncBoxPostingsResponse, error) {
-	reqURL := e.resolveSameOriginSyncURL(nextURL)
+func (s *Syncer) fetchSyncBoxPostings(ctx context.Context, boxID int64, limit int, cursor, nextURL string) (*syncBoxPostingsResponse, error) {
+	reqURL := s.resolveSameOriginSyncURL(nextURL)
 	if reqURL == "" {
 		q := url.Values{"limit": {strconv.Itoa(limit)}}
 		if cursor != "" {
 			q.Set("cursor", cursor)
 		}
-		reqURL = e.syncURL(fmt.Sprintf("/sync/boxes/%d/postings.json", boxID), q)
+		reqURL = s.syncURL(fmt.Sprintf("/sync/boxes/%d/postings.json", boxID), q)
 	}
 	var resp syncBoxPostingsResponse
-	if err := e.syncGetJSON(ctx, reqURL, &resp); err != nil {
+	if err := s.syncGetJSON(ctx, reqURL, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
 }
 
-func (e *syncEngine) bindSnapshotIdentity(ctx context.Context, snap *syncSnapshotResponse) error {
+func (s *Syncer) bindSnapshotIdentity(ctx context.Context, snap *syncSnapshotResponse) error {
 	name := snap.Identity.Name
 	var email, avatarURL, avatarColor, initials string
 	if snap.Identity.PrimaryContact != nil {
@@ -1042,7 +1098,7 @@ func (e *syncEngine) bindSnapshotIdentity(ctx context.Context, snap *syncSnapsho
 		avatarColor = snap.Identity.PrimaryContact.AvatarBackgroundColor
 		initials = snap.Identity.PrimaryContact.Initials
 	}
-	return e.store.BindIdentity(ctx, normalizedBaseURL(e.cfg.BaseURL), snap.Identity.ID, map[string]string{
+	return s.Store.BindIdentity(ctx, NormalizedBaseURL(s.BaseURL), snap.Identity.ID, map[string]string{
 		"user_name":         name,
 		"user_email":        email,
 		"user_avatar_url":   avatarURL,
@@ -1051,11 +1107,11 @@ func (e *syncEngine) bindSnapshotIdentity(ctx context.Context, snap *syncSnapsho
 	})
 }
 
-func (e *syncEngine) syncGetJSON(ctx context.Context, rawURL string, dst any) error {
-	return e.syncRequestJSON(ctx, http.MethodGet, rawURL, dst)
+func (s *Syncer) syncGetJSON(ctx context.Context, rawURL string, dst any) error {
+	return s.syncRequestJSON(ctx, http.MethodGet, rawURL, dst)
 }
 
-func (e *syncEngine) syncRequestJSON(ctx context.Context, method, rawURL string, dst any) error {
+func (s *Syncer) syncRequestJSON(ctx context.Context, method, rawURL string, dst any) error {
 	refreshed := false
 
 	for attempt := range 3 {
@@ -1065,8 +1121,8 @@ func (e *syncEngine) syncRequestJSON(ctx context.Context, method, rawURL string,
 		}
 		req.Header.Set("Accept", "application/json")
 		req.Header.Set("User-Agent", version.UserAgent())
-		if e.authMgr != nil {
-			if authErr := e.authMgr.AuthenticateRequest(ctx, req); authErr != nil {
+		if s.AuthMgr != nil {
+			if authErr := s.AuthMgr.AuthenticateRequest(ctx, req); authErr != nil {
 				return apierr.FromSDK(authErr)
 			}
 		}
@@ -1091,9 +1147,9 @@ func (e *syncEngine) syncRequestJSON(ctx context.Context, method, rawURL string,
 			}
 			return nil
 		case http.StatusUnauthorized:
-			if !refreshed && e.authMgr != nil {
+			if !refreshed && s.AuthMgr != nil {
 				refreshed = true
-				if err := e.authMgr.Refresh(ctx); err == nil {
+				if err := s.AuthMgr.Refresh(ctx); err == nil {
 					continue
 				}
 			}
@@ -1129,16 +1185,16 @@ func (e *syncEngine) syncRequestJSON(ctx context.Context, method, rawURL string,
 	return errors.New("sync request exhausted retries")
 }
 
-func (e *syncEngine) syncURL(path string, query url.Values) string {
-	base := strings.TrimRight(e.cfg.BaseURL, "/")
+func (s *Syncer) syncURL(path string, query url.Values) string {
+	base := strings.TrimRight(s.BaseURL, "/")
 	q := url.Values{}
 	for k, vals := range query {
 		for _, v := range vals {
 			q.Add(k, v)
 		}
 	}
-	if e.cfg != nil && e.cfg.AccountID != "" && e.cfg.AccountID != config.AllAccounts && q.Get("filtered_account_id") == "" {
-		q.Set("filtered_account_id", e.cfg.AccountID)
+	if s.AccountID != "" && s.AccountID != config.AllAccounts && q.Get("filtered_account_id") == "" {
+		q.Set("filtered_account_id", s.AccountID)
 	}
 	if len(q) == 0 {
 		return base + path
@@ -1146,19 +1202,19 @@ func (e *syncEngine) syncURL(path string, query url.Values) string {
 	return base + path + "?" + q.Encode()
 }
 
-func (e *syncEngine) resolveSameOriginSyncURL(raw string) string {
+func (s *Syncer) resolveSameOriginSyncURL(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return ""
 	}
 	if strings.HasPrefix(raw, "/") {
-		return strings.TrimRight(e.cfg.BaseURL, "/") + raw
+		return strings.TrimRight(s.BaseURL, "/") + raw
 	}
 	parsed, err := url.Parse(raw)
 	if err != nil || parsed.Path == "" {
 		return ""
 	}
-	baseOrigin, bErr := config.Origin(e.cfg.BaseURL)
+	baseOrigin, bErr := config.Origin(s.BaseURL)
 	reqOrigin, rErr := config.Origin(raw)
 	if bErr != nil || rErr != nil || baseOrigin != reqOrigin {
 		return ""
@@ -1217,6 +1273,7 @@ func syncClearanceToRecord(c syncClearanceJSON, fallbackAccID int64) store.Clear
 		rec.SenderEmail = c.Petitioner.EmailAddress
 		rec.SenderAvatarURL = c.Petitioner.AvatarURL
 		rec.SenderAvatarColor = c.Petitioner.AvatarBackgroundColor
+		rec.SenderContactID = c.Petitioner.ID
 	}
 	if rec.AccountID == 0 {
 		rec.AccountID = fallbackAccID
@@ -1358,18 +1415,58 @@ func formatSyncContacts(contacts []syncContactJSON) string {
 }
 
 func collectPhase1TopicIDs(postings []store.PostingRecord, clearances []store.ClearanceRecord) []int64 {
-	ids := make([]int64, 0, len(postings)+len(clearances))
+	seen := make(map[int64]bool, min(len(postings)+len(clearances), syncFastPhase1Target))
+	out := make([]int64, 0, min(len(postings)+len(clearances), syncFastPhase1Target))
+	appendTopic := func(tid int64) bool {
+		if tid <= 0 || seen[tid] || len(out) >= syncFastPhase1Target {
+			return false
+		}
+		seen[tid] = true
+		out = append(out, tid)
+		return true
+	}
+
+	// Prioritize hot working-set boxes up to syncFastPhase1Target (~1,000):
+	// 1) Initial Imbox hot slice (<= 500)
+	// 2) Guaranteed Feedbox (<= 150) + all Screener clearances (never starved by 1,000+ Imbox postings)
+	// 3) Remaining Imbox + Later/Aside/Bubblebox working set
+	// 4) Overflow (additional Feedbox, Trailbox, folders)
+	imboxAdded := 0
 	for _, p := range postings {
-		if p.TopicID > 0 && p.Kind != "bundle" {
-			ids = append(ids, p.TopicID)
+		if p.Kind != "bundle" && p.BoxKind == "imbox" {
+			if appendTopic(p.TopicID) {
+				imboxAdded++
+				if imboxAdded >= syncFastPhase1ImboxLimit {
+					break
+				}
+			}
+		}
+	}
+	feedAdded := 0
+	for _, p := range postings {
+		if p.Kind != "bundle" && p.BoxKind == "feedbox" {
+			if appendTopic(p.TopicID) {
+				feedAdded++
+				if feedAdded >= syncFastPhase1OtherLimit {
+					break
+				}
+			}
 		}
 	}
 	for _, c := range clearances {
-		if c.TopicID > 0 {
-			ids = append(ids, c.TopicID)
+		appendTopic(c.TopicID)
+	}
+	for _, p := range postings {
+		if p.Kind != "bundle" && (p.BoxKind == "imbox" || p.BoxKind == "laterbox" || p.BoxKind == "asidebox" || p.BoxKind == "bubblebox") {
+			appendTopic(p.TopicID)
 		}
 	}
-	return dedupePositiveIDs(ids)
+	for _, p := range postings {
+		if p.Kind != "bundle" {
+			appendTopic(p.TopicID)
+		}
+	}
+	return out
 }
 
 func dedupePositiveIDs(ids []int64) []int64 {

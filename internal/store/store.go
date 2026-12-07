@@ -130,7 +130,6 @@ func (s *Store) BindIdentity(ctx context.Context, origin string, userID int64, e
 			if scanErr := tx.QueryRowContext(ctx, `
 				SELECT EXISTS(SELECT 1 FROM boxes) OR EXISTS(SELECT 1 FROM postings)
 				    OR EXISTS(SELECT 1 FROM entries) OR EXISTS(SELECT 1 FROM clearances)
-				    OR EXISTS(SELECT 1 FROM folders)
 			`).Scan(&hasRows); scanErr != nil {
 				return scanErr
 			}

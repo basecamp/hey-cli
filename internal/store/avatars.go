@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	avatarWorkers  = 4
+	avatarWorkers  = 8
 	avatarTimeout  = 10 * time.Second
 	maxAvatarBytes = 2 << 20
 	maxRedirects   = 10
@@ -63,6 +63,20 @@ func AvatarFilename(avatarURL, contentType string) string {
 }
 
 func (s *Store) SyncAvatars(ctx context.Context, opts AvatarSyncOptions) (AvatarStats, error) {
+	return s.syncAvatarsWithLimit(ctx, opts, 0)
+}
+
+// SyncPriorityAvatars downloads the user's avatar plus up to limit hot Imbox
+// avatars (ordered newest-first) so Phase 1 becomes ready without waiting for
+// thousands of historical avatars.
+func (s *Store) SyncPriorityAvatars(ctx context.Context, opts AvatarSyncOptions, limit int) (AvatarStats, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	return s.syncAvatarsWithLimit(ctx, opts, limit)
+}
+
+func (s *Store) syncAvatarsWithLimit(ctx context.Context, opts AvatarSyncOptions, priorityLimit int) (AvatarStats, error) {
 	if s.avatarsDir == "" {
 		return AvatarStats{}, errors.New("avatars directory is not configured")
 	}
@@ -70,7 +84,7 @@ func (s *Store) SyncAvatars(ctx context.Context, opts AvatarSyncOptions) (Avatar
 		return AvatarStats{}, err
 	}
 	cache := scanAvatarCache(s.avatarsDir)
-	candidates, err := s.avatarCandidates(ctx, cache)
+	candidates, err := s.avatarCandidates(ctx, cache, priorityLimit)
 	if err != nil || len(candidates) == 0 {
 		return AvatarStats{}, err
 	}
@@ -148,30 +162,57 @@ func (s *Store) SyncAvatars(ctx context.Context, opts AvatarSyncOptions) (Avatar
 	return stats, nil
 }
 
-func (s *Store) avatarCandidates(ctx context.Context, cache *avatarCache) ([]avatarCandidate, error) {
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT url, MAX(path), MIN(CASE WHEN path = '' THEN 0 ELSE 1 END) FROM (
-			SELECT sender_avatar_url AS url, sender_avatar_path AS path FROM postings WHERE sender_avatar_url <> ''
-			UNION ALL
-			SELECT sender_avatar_url, sender_avatar_path FROM clearances WHERE sender_avatar_url <> ''
-			UNION ALL
-			SELECT sender_avatar_url, sender_avatar_path FROM entries WHERE sender_avatar_url <> ''
-		) GROUP BY url ORDER BY 3 ASC, url ASC
-	`)
+func (s *Store) avatarCandidates(ctx context.Context, cache *avatarCache, priorityLimit int) ([]avatarCandidate, error) {
+	var out []avatarCandidate
+	seen := make(map[string]bool)
+
+	if userURL, _ := s.GetMeta(ctx, "user_avatar_url"); isAllowedAvatarURL(userURL) {
+		if userPath, _ := s.GetMeta(ctx, "user_avatar_path"); !cache.hasFile(userPath) {
+			seen[userURL] = true
+			out = append(out, avatarCandidate{url: userURL, knownPath: userPath})
+		}
+	}
+
+	var query string
+	var args []any
+	if priorityLimit > 0 {
+		query = `
+			SELECT url, MAX(path), MIN(CASE WHEN path = '' THEN 0 ELSE 1 END) FROM (
+				SELECT sender_avatar_url AS url, sender_avatar_path AS path, active_at AS sort_at
+				FROM postings
+				WHERE sender_avatar_url <> '' AND box_kind = 'imbox'
+				UNION ALL
+				SELECT sender_avatar_url, sender_avatar_path, created_at AS sort_at
+				FROM clearances
+				WHERE sender_avatar_url <> ''
+			) GROUP BY url ORDER BY 3 ASC, MAX(sort_at) DESC, url ASC LIMIT ?
+		`
+		args = []any{priorityLimit}
+	} else {
+		query = `
+			SELECT url, MAX(path), MIN(CASE WHEN path = '' THEN 0 ELSE 1 END) FROM (
+				SELECT sender_avatar_url AS url, sender_avatar_path AS path FROM postings WHERE sender_avatar_url <> ''
+				UNION ALL
+				SELECT sender_avatar_url, sender_avatar_path FROM clearances WHERE sender_avatar_url <> ''
+				UNION ALL
+				SELECT sender_avatar_url, sender_avatar_path FROM entries WHERE sender_avatar_url <> ''
+			) GROUP BY url ORDER BY 3 ASC, url ASC
+		`
+	}
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 
-	var out []avatarCandidate
-	seen := make(map[string]bool)
 	for rows.Next() {
 		var rawURL, knownPath string
 		var allHave int
 		if scanErr := rows.Scan(&rawURL, &knownPath, &allHave); scanErr != nil {
 			return nil, scanErr
 		}
-		if !isAllowedAvatarURL(rawURL) || (allHave == 1 && cache.hasFile(knownPath)) {
+		if seen[rawURL] || !isAllowedAvatarURL(rawURL) || (allHave == 1 && cache.hasFile(knownPath)) {
 			continue
 		}
 		seen[rawURL] = true
@@ -179,11 +220,6 @@ func (s *Store) avatarCandidates(ctx context.Context, cache *avatarCache) ([]ava
 	}
 	if iterErr := rows.Err(); iterErr != nil {
 		return nil, iterErr
-	}
-	if userURL, _ := s.GetMeta(ctx, "user_avatar_url"); isAllowedAvatarURL(userURL) && !seen[userURL] {
-		if userPath, _ := s.GetMeta(ctx, "user_avatar_path"); !cache.hasFile(userPath) {
-			out = append(out, avatarCandidate{url: userURL, knownPath: userPath})
-		}
 	}
 	return out, nil
 }

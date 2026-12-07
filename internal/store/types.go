@@ -3,7 +3,7 @@ package store
 import "errors"
 
 // CurrentSchemaVersion is stored in PRAGMA user_version (and meta.schema_version).
-const CurrentSchemaVersion = 5
+const CurrentSchemaVersion = 6
 
 // ErrIdentityMismatch is returned when binding a store whose existing
 // (origin, user_id) differs from the active identity, or when a populated DB
@@ -89,6 +89,56 @@ type ClearanceRecord struct {
 	Subject           string
 	Summary           string
 	CreatedAt         string
+	SenderContactID   int64
+}
+
+// FolderRecord represents a row in the folders (labels) table.
+type FolderRecord struct {
+	ID        int64
+	Name      string
+	CreatedAt string
+	UpdatedAt string
+}
+
+// ContactRecord represents a row in the contacts table.
+type ContactRecord struct {
+	ID                    int64
+	AccountID             int64
+	Name                  string
+	EmailAddress          string
+	AvatarURL             string
+	AvatarBackgroundColor string
+	Initials              string
+	AvatarPath            string
+	AvatarFetchedAt       string
+	UpdatedAt             string
+}
+
+// PendingMutationRecord represents a row in the pending_mutations offline outbox table.
+type PendingMutationRecord struct {
+	ID          int64  `json:"id"`
+	ClientOpID  string `json:"client_op_id"`
+	Kind        string `json:"kind"`
+	PostingID   int64  `json:"posting_id"`
+	TopicID     int64  `json:"topic_id"`
+	ClearanceID int64  `json:"clearance_id"`
+	FolderID    int64  `json:"folder_id"`
+	ContactID   int64  `json:"contact_id"`
+	PayloadJSON string `json:"payload_json"`
+	CreatedAt   string `json:"created_at"`
+	Attempts    int    `json:"attempts"`
+	NextRetryAt string `json:"next_retry_at"`
+	LastError   string `json:"last_error"`
+	Status      string `json:"status"`
+}
+
+// OutboxStatusSummary summarizes pending, in_flight, and failed_permanent outbox rows.
+type OutboxStatusSummary struct {
+	Pending         int                     `json:"pending"`
+	InFlight        int                     `json:"in_flight"`
+	FailedPermanent int                     `json:"failed_permanent"`
+	TotalActive     int                     `json:"total_active"`
+	Items           []PendingMutationRecord `json:"items"`
 }
 
 // BoxPageCommit bundles a synced box page with its durable checkpoint and
@@ -117,14 +167,6 @@ type FeedBatchCommit struct {
 	NextFeedSince   string
 	NextFeedVersion string
 	SyncedAt        string
-}
-
-// FolderRecord represents a row in the folders (labels) table.
-type FolderRecord struct {
-	ID        int64
-	Name      string
-	CreatedAt string
-	UpdatedAt string
 }
 
 // TopicEntriesBatch holds entries fetched for a single topic in a batch commit.

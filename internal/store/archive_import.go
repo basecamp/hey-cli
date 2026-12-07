@@ -149,10 +149,10 @@ type archiveItem struct {
 
 // ImportArchive streams a gzip-compressed NDJSON archive (format v1) into the
 // local store using parallel JSON + HTML-to-text workers and a single SQLite
-// transaction. Existing rows from Phase 1 or local write-throughs are never
-// clobbered; missing entry bodies are backfilled; mail_fts is populated in one
-// bulk pass and optimized before commit. Truncated or mismatched archives roll
-// back cleanly with zero partial writes.
+// transaction. Existing rows from Phase 1 or local write-throughs/outbox are
+// never clobbered; missing entry bodies are backfilled; mail_fts is populated
+// in one bulk pass and optimized before commit. Truncated or mismatched archives
+// roll back cleanly with zero partial writes.
 func (s *Store) ImportArchive(ctx context.Context, r io.Reader) (ArchiveImportResult, error) {
 	gz, err := gzip.NewReader(r)
 	if err != nil {
@@ -266,6 +266,11 @@ func (s *Store) ImportArchive(ctx context.Context, r io.Reader) (ArchiveImportRe
 
 	var result ArchiveImportResult
 	txErr := s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		active, err := loadActiveOutboxTx(ctx, tx)
+		if err != nil {
+			return err
+		}
+
 		boxStmt, err := tx.PrepareContext(ctx, `
 			INSERT INTO boxes(id, account_id, kind, name) VALUES(?, ?, ?, ?)
 			ON CONFLICT(id) DO NOTHING
@@ -365,36 +370,40 @@ func (s *Store) ImportArchive(ctx context.Context, r io.Reader) (ArchiveImportRe
 					result.Folders++
 				case archiveItemClearance:
 					c := item.clearance
-					if _, execErr := clearanceStmt.ExecContext(ctx,
-						c.ID, c.AccountID, c.TopicID, c.SenderName, c.SenderEmail,
-						c.SenderAvatarURL, c.SenderAvatarColor, c.Subject, c.Summary, c.CreatedAt,
-					); execErr != nil {
-						cancelParse()
-						return fmt.Errorf("insert archive clearance %d: %w", c.ID, execErr)
+					if !active.clearanceIDs[c.ID] {
+						if _, execErr := clearanceStmt.ExecContext(ctx,
+							c.ID, c.AccountID, c.TopicID, c.SenderName, c.SenderEmail,
+							c.SenderAvatarURL, c.SenderAvatarColor, c.Subject, c.Summary, c.CreatedAt,
+						); execErr != nil {
+							cancelParse()
+							return fmt.Errorf("insert archive clearance %d: %w", c.ID, execErr)
+						}
 					}
 					result.Clearances++
 				case archiveItemPosting:
 					p := item.posting
-					res, execErr := postingStmt.ExecContext(ctx,
-						p.ID, p.AccountID, p.BoxID, p.BoxKind, p.TopicID, p.Kind, p.Subject, p.Summary,
-						p.SenderName, p.SenderEmail, p.SenderContactID, p.SenderAvatarURL, p.SenderAvatarColor,
-						boolToInt(p.Seen), boolToInt(p.BubbledUp), p.ActiveAt, p.CreatedAt, p.EntryCount,
-						boolToInt(p.HasAttachments), boolToInt(p.BlockedTrackers), p.AppURL,
-					)
-					if execErr != nil {
-						cancelParse()
-						return fmt.Errorf("insert archive posting %d: %w", p.ID, execErr)
-					}
-					// Only write posting_folders for newly inserted postings so we
-					// never clobber fresher Phase 1 or optimistic local label edits.
-					if affected, _ := res.RowsAffected(); affected > 0 {
-						for _, fid := range item.folderIDs {
-							if fid <= 0 {
-								continue
-							}
-							if _, pfErr := postingFolderStmt.ExecContext(ctx, p.ID, fid); pfErr != nil {
-								cancelParse()
-								return fmt.Errorf("insert archive posting_folder (%d,%d): %w", p.ID, fid, pfErr)
+					if !active.postingIDs[p.ID] {
+						res, execErr := postingStmt.ExecContext(ctx,
+							p.ID, p.AccountID, p.BoxID, p.BoxKind, p.TopicID, p.Kind, p.Subject, p.Summary,
+							p.SenderName, p.SenderEmail, p.SenderContactID, p.SenderAvatarURL, p.SenderAvatarColor,
+							boolToInt(p.Seen), boolToInt(p.BubbledUp), p.ActiveAt, p.CreatedAt, p.EntryCount,
+							boolToInt(p.HasAttachments), boolToInt(p.BlockedTrackers), p.AppURL,
+						)
+						if execErr != nil {
+							cancelParse()
+							return fmt.Errorf("insert archive posting %d: %w", p.ID, execErr)
+						}
+						// Only write posting_folders for newly inserted postings so we
+						// never clobber fresher Phase 1 or optimistic local label edits.
+						if affected, _ := res.RowsAffected(); affected > 0 {
+							for _, fid := range item.folderIDs {
+								if fid <= 0 {
+									continue
+								}
+								if _, pfErr := postingFolderStmt.ExecContext(ctx, p.ID, fid); pfErr != nil {
+									cancelParse()
+									return fmt.Errorf("insert archive posting_folder (%d,%d): %w", p.ID, fid, pfErr)
+								}
 							}
 						}
 					}
@@ -465,6 +474,12 @@ func (s *Store) ImportArchive(ctx context.Context, r io.Reader) (ArchiveImportRe
 			}
 		}
 
+		// Re-apply active outbox overlays before bulk FTS indexing so optimistic
+		// changes win and get indexed properly.
+		if err := reapplyOutboxOverlaysTx(ctx, tx, active); err != nil {
+			return err
+		}
+
 		// Bulk populate mail_fts in one SQL pass for all topics missing from mail_fts.
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO mail_fts(rowid, topic_id, subject, sender, summary, body)
@@ -478,12 +493,13 @@ func (s *Store) ImportArchive(ctx context.Context, r io.Reader) (ArchiveImportRe
 					SELECT p.topic_id, p.subject AS p_subject, p.sender_name AS p_sender_name,
 					       p.sender_email AS p_sender_email, p.summary AS p_summary
 					FROM postings p
-					WHERE p.topic_id > 0
+					WHERE p.topic_id <> 0
 					  AND NOT EXISTS (SELECT 1 FROM mail_fts f WHERE f.rowid = p.topic_id)
 					UNION ALL
 					SELECT e.topic_id, '' AS p_subject, '' AS p_sender_name, '' AS p_sender_email, '' AS p_summary
 					FROM entries e
-					WHERE e.topic_id > 0
+					WHERE e.topic_id <> 0
+					  AND EXISTS (SELECT 1 FROM postings p2 WHERE p2.topic_id = e.topic_id)
 					  AND NOT EXISTS (SELECT 1 FROM mail_fts f WHERE f.rowid = e.topic_id)
 				)
 				GROUP BY topic_id
@@ -612,6 +628,7 @@ func decodeArchiveLine(raw []byte) (archiveItem, error) {
 			rec.SenderEmail = c.Petitioner.EmailAddress
 			rec.SenderAvatarURL = c.Petitioner.AvatarURL
 			rec.SenderAvatarColor = c.Petitioner.AvatarBackgroundColor
+			rec.SenderContactID = c.Petitioner.ID
 		}
 		if c.MostRecentEntry != nil {
 			rec.TopicID = c.MostRecentEntry.TopicID

@@ -79,6 +79,9 @@ func newRootCmd() *cobra.Command {
 			if err := validateJQFlags(cmd, jqFlag, jqRequested, idsOnly, countFlag); err != nil {
 				return err
 			}
+			if isSyntheticCommand(cmd) {
+				return nil
+			}
 
 			var err error
 			if commandIgnoresLocalConfig(cmd) {
@@ -172,7 +175,7 @@ func newRootCmd() *cobra.Command {
 			return nil
 		},
 		PersistentPostRunE: func(cmd *cobra.Command, args []string) error {
-			if !isHelpReference(cmd) {
+			if !isHelpReference(cmd) && !isSyntheticCommand(cmd) {
 				maybeRefreshSkills(cmd)
 			}
 			return nil
@@ -259,6 +262,9 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(newJournalCommand().cmd)
 	root.AddCommand(newWatchCommand().cmd)
 	root.AddCommand(newSyncCommand().cmd)
+	root.AddCommand(newAgentCommand())
+	root.AddCommand(newRPCCommand().cmd)
+	root.AddCommand(newSyntheticCommand())
 	root.AddCommand(newSeenCommand().cmd)
 	root.AddCommand(newUnseenCommand().cmd)
 	root.AddCommand(newMoveCommand().cmd)
@@ -299,7 +305,7 @@ func commandSkipsCredentialMigration(cmd *cobra.Command) bool {
 		return false
 	}
 	switch parts[1] {
-	case "skill":
+	case "skill", "synthetic":
 		return true
 	case "setup":
 		return len(parts) > 2 // the wizard itself persists onboarded; subcommands touch only agent files
@@ -316,9 +322,8 @@ func commandUsesAccountScope(cmd *cobra.Command) bool {
 	switch parts[1] {
 	case "account", "auth", "commands", "config", "doctor", "login", "logout", "profile", "setup", "shell-completion", "skill", "upgrade", "version":
 		return false
-	case "mcp":
-		// hey mcp scopes its own clients, on its own credential (mcp.go): the shared
-		// client the pre-run would scope carries the CLI's.
+	case "agent", "mcp", "rpc", "synthetic":
+		// hey agent, hey mcp, hey rpc, and hey synthetic manage their own scoping without blocking startup.
 		return false
 	default:
 		return true
