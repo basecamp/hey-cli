@@ -9,13 +9,14 @@ import (
 	"fmt"
 	"io/fs"
 	"math"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 
 	// Register pure-Go SQLite driver for read-only DB verification.
 	_ "modernc.org/sqlite"
+
+	"github.com/basecamp/hey-cli/internal/store"
 )
 
 // VerifyReport summarizes structural, distributional, and privacy checks on a synthetic DB.
@@ -74,12 +75,11 @@ func IsAllowedSyntheticEmail(email string) bool {
 // VerifyDB inspects a SQLite mail DB read-only and verifies schema v6, shape targets,
 // FTS5 search, RFC 2606 domains, and optional zero-overlap against ~/.local/share/hey/mail.db.
 func VerifyDB(ctx context.Context, dbPath string, checkRealDB bool) (*VerifyReport, error) {
-	u := url.URL{
-		Scheme:   "file",
-		Path:     filepath.ToSlash(dbPath),
-		RawQuery: "mode=ro",
+	uri, err := store.SQLiteURI(dbPath, "mode=ro")
+	if err != nil {
+		return nil, fmt.Errorf("resolve db: %w", err)
 	}
-	db, err := sql.Open("sqlite", u.String())
+	db, err := sql.Open("sqlite", uri)
 	if err != nil {
 		return nil, fmt.Errorf("open db read-only: %w", err)
 	}
@@ -426,12 +426,11 @@ func (h *realDBHashes) contains(kind, digest string) bool {
 
 func loadRealDBSaltedHashes(ctx context.Context, realPath string, salt []byte) (*realDBHashes, error) {
 	// Open strictly READ-ONLY (immutable=1 avoids touching/creating WAL/SHM on user DB).
-	u := url.URL{
-		Scheme:   "file",
-		Path:     filepath.ToSlash(realPath),
-		RawQuery: "mode=ro&immutable=1",
+	uri, err := store.SQLiteURI(realPath, "mode=ro&immutable=1")
+	if err != nil {
+		return nil, err
 	}
-	db, err := sql.Open("sqlite", u.String())
+	db, err := sql.Open("sqlite", uri)
 	if err != nil {
 		return nil, err
 	}

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -173,12 +172,12 @@ func Open(ctx context.Context, cfg Config, cs auth.CredentialStore, listener Cha
 		return nil, fmt.Errorf("open store: %w", err)
 	}
 
-	readURI := url.URL{
-		Scheme:   "file",
-		Path:     filepath.ToSlash(dbPath),
-		RawQuery: "mode=ro&_pragma=busy_timeout(10000)",
+	readURI, err := store.SQLiteURI(dbPath, "mode=ro&_pragma=busy_timeout(10000)")
+	if err != nil {
+		_ = st.Close()
+		return nil, fmt.Errorf("resolve read db: %w", err)
 	}
-	readDB, err := sql.Open("sqlite", readURI.String())
+	readDB, err := sql.Open("sqlite", readURI)
 	if err != nil {
 		_ = st.Close()
 		return nil, fmt.Errorf("open read db: %w", err)
@@ -1228,8 +1227,11 @@ func (e *Engine) VerifySQLiteHealth(ctx context.Context, probeText string) (map[
 	}
 	defer func() { _ = s2.Close() }()
 
-	readURI := url.URL{Scheme: "file", Path: filepath.ToSlash(probeDB), RawQuery: "mode=ro&_pragma=busy_timeout(10000)"}
-	rdb, err := sql.Open("sqlite", readURI.String())
+	readURI, err := store.SQLiteURI(probeDB, "mode=ro&_pragma=busy_timeout(10000)")
+	if err != nil {
+		return nil, err
+	}
+	rdb, err := sql.Open("sqlite", readURI)
 	if err != nil {
 		return nil, err
 	}

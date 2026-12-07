@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -23,11 +24,12 @@ func TestOpenPermissionsAndSchemaVersion(t *testing.T) {
 	s := openTestStore(t)
 
 	dirInfo, err := os.Stat(filepath.Dir(s.Path()))
-	if err != nil || dirInfo.Mode().Perm() != 0o700 {
+	// Windows reports synthesized mode bits; privacy there follows the directory ACL.
+	if err != nil || (runtime.GOOS != "windows" && dirInfo.Mode().Perm() != 0o700) {
 		t.Fatalf("data dir stat = %v, %v; want 0700", dirInfo, err)
 	}
 	fileInfo, err := os.Stat(s.Path())
-	if err != nil || fileInfo.Mode().Perm() != 0o600 {
+	if err != nil || (runtime.GOOS != "windows" && fileInfo.Mode().Perm() != 0o600) {
 		t.Fatalf("db file stat = %v, %v; want 0600", fileInfo, err)
 	}
 

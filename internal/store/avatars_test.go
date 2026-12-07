@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync/atomic"
 	"testing"
 )
@@ -121,7 +122,8 @@ func TestSyncAvatarsAuthOriginRedirectAndPropagation(t *testing.T) {
 	}
 
 	info, err := os.Stat(filepath.Join(s.AvatarsDir(), wantDirectFile))
-	if err != nil || info.Mode().Perm() != 0o600 {
+	// Windows uses inherited ACLs rather than POSIX mode bits.
+	if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
 		t.Fatalf("cached avatar file stat = %v, %v; want perm 0600", info, err)
 	}
 
