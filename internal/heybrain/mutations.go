@@ -551,7 +551,7 @@ func (e *Engine) replyPrefillLocal(ctx context.Context, topicID int64) (ReplyPre
 				latestSubject = subj
 			}
 			sTrim := strings.TrimSpace(sEmail)
-			if sTrim != "" && !strings.EqualFold(sTrim, selfEmail) && chosenTo == "" {
+			if sTrim != "" && !strings.EqualFold(sTrim, selfEmail) {
 				chosenTo = sTrim
 				for _, cc := range extractHeaderEmails(ccList) {
 					if !strings.EqualFold(cc, selfEmail) && !strings.EqualFold(cc, sTrim) {
