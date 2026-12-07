@@ -373,7 +373,9 @@ func (s *ProtocolServer) Handler() http.Handler {
 		case r.Method == http.MethodDelete && normPath == "/postings/bubble_up":
 			s.handlePostingsBubble(w, r, false)
 
-		// Contacts
+		// Bundles and contacts
+		case r.Method == http.MethodGet && strings.HasPrefix(normPath, "/postings/") && strings.HasSuffix(normPath, "/bundles/unseen"):
+			s.handleBundleUnseen(w, normPath)
 		case r.Method == http.MethodGet && normPath == "/contacts":
 			s.handleContactsList(w, r)
 		case r.Method == http.MethodGet && strings.HasPrefix(normPath, "/contacts/"):
@@ -1977,6 +1979,43 @@ func (s *ProtocolServer) handleContactsList(w http.ResponseWriter, r *http.Reque
 	_ = json.NewEncoder(w).Encode(out)
 }
 
+func (s *ProtocolServer) handleBundleUnseen(w http.ResponseWriter, normPath string) {
+	idStr := strings.TrimSuffix(strings.TrimPrefix(normPath, "/postings/"), "/bundles/unseen")
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		http.NotFound(w, nil)
+		return
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, posting := range s.postings {
+		if posting.ID == id && posting.Kind == "bundle" {
+			contact := s.contacts[posting.SenderContactID]
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id": id, "contact": s.serializeContact(contact),
+				"postings": s.contactPostingsLocked(contact.ID, true),
+			})
+			return
+		}
+	}
+	http.NotFound(w, nil)
+}
+
+// The caller holds s.mu while reading and serializing the posting directory.
+func (s *ProtocolServer) contactPostingsLocked(contactID int64, unseenOnly bool) []map[string]any {
+	postings := make([]map[string]any, 0)
+	for _, posting := range s.postings {
+		if posting.SenderContactID != contactID || posting.Kind == "bundle" || posting.TopicID <= 0 {
+			continue
+		}
+		if unseenOnly && posting.Seen {
+			continue
+		}
+		postings = append(postings, s.serializePosting(posting))
+	}
+	return postings
+}
+
 func (s *ProtocolServer) handleContactShow(w http.ResponseWriter, normPath string) {
 	idStr := strings.TrimPrefix(normPath, "/contacts/")
 	cid, err := strconv.ParseInt(idStr, 10, 64)
@@ -1991,7 +2030,10 @@ func (s *ProtocolServer) handleContactShow(w http.ResponseWriter, normPath strin
 		http.NotFound(w, nil)
 		return
 	}
-	_ = json.NewEncoder(w).Encode(s.serializeContact(c))
+	contact := s.serializeContact(c)
+	contact["entries_title"] = fmt.Sprintf("All threads with %s", c.Name)
+	contact["postings"] = s.contactPostingsLocked(cid, false)
+	_ = json.NewEncoder(w).Encode(contact)
 }
 
 func (s *ProtocolServer) handleBoxDesignationCreate(w http.ResponseWriter, _ *http.Request, _ string) {
