@@ -2,6 +2,7 @@ package tui
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,6 +13,50 @@ import (
 
 	"github.com/basecamp/hey-cli/internal/mail"
 )
+
+func TestBubbleNowFromImboxSurvivesEarlierLiveRead(t *testing.T) {
+	for _, seen := range []bool{false, true} {
+		t.Run(fmt.Sprintf("seen=%t", seen), func(t *testing.T) {
+			bubbled := false
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/postings/bulk_bubble_up_now.json":
+					bubbled = true
+					w.WriteHeader(http.StatusOK)
+				case "/imbox.json":
+					fmt.Fprintf(w, `{"postings":[{"id":101,"name":"Travel itinerary","seen":%t,"bubbled_up":%t},{"id":100,"name":"Dinner reservation"}]}`, seen, bubbled)
+				default:
+					t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			defer server.Close()
+			v := mailWithPostings()
+			v.postingList.postings[1].Seen = seen
+			v.postingList.cursor = 1
+			v.vc.sdk = hey.NewClient(&hey.Config{BaseURL: server.URL}, &hey.StaticTokenProvider{Token: "test-token"}, hey.WithMaxRetries(0))
+			// The live read gets the old state, but its result reaches the model
+			// after the user's action and the subsequent foreground read.
+			oldRead := v.refreshBox(v.currentBoxID())()
+			v.HandleContentKey(keyPress("w"))
+			p := modalOf[*bubblePicker](v)
+			if p == nil || p.postingID != 101 {
+				t.Fatal("picker did not target the selected Imbox row")
+			}
+			submit := v.HandleContentKey(keyPress("enter"))
+			refresh, _ := v.Update(submit())
+			v.Update(refresh())
+			if v.postingList.postings[0].ID != 101 || !v.postingList.postings[0].BubbledUp {
+				t.Fatal("successful action did not refresh the Imbox row")
+			}
+			v.Update(oldRead)
+			if v.postingList.postings[0].ID != 101 || !v.postingList.postings[0].BubbledUp {
+				t.Fatal("earlier live read removed the newly bubbled thread from Bubbled Up")
+			}
+		})
+	}
+}
 
 func bubbleClock() time.Time { return time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC) }
 

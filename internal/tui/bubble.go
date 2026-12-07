@@ -200,6 +200,9 @@ func (v *mailView) bubbleDone(msg bubbleDoneMsg) tea.Cmd {
 		p.problem = errorNotice("Could not change bubble-up", msg.err)
 		return nil
 	}
+	// A live read started before the mutation can still carry its old state.
+	// It must not overwrite the source read below when it arrives later.
+	v.liveRequestID++
 	if v.modal == p {
 		v.modal = nil
 	}
