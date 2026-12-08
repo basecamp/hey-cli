@@ -1228,8 +1228,11 @@ func TestWatchDoesNotSayReadyOnItsWayOut(t *testing.T) {
 	if err := watch.catchUp(context.Background()); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if !strings.Contains(out.String(), `"posting_id":9001`) || !strings.Contains(out.String(), `"thread_id":5511`) || strings.Contains(out.String(), `"change":"ready"`) {
-		t.Errorf("wrote %q, want the change on its thread and no ready from a watch that is exiting", out.String())
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	var added watchEvent
+	if len(lines) != 1 || json.Unmarshal([]byte(lines[0]), &added) != nil ||
+		added.Change != "added" || added.PostingID != 9001 || added.ThreadID != 5511 {
+		t.Errorf("wrote %q, want only the added posting 9001 on thread 5511, and no ready from a watch that is exiting", out.String())
 	}
 
 	// The catch-up was interrupted mid-read.
