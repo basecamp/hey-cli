@@ -636,7 +636,8 @@ func TestTheConfirmationShowsAWholeAddressHoweverLong(t *testing.T) {
 
 func TestADeliveryHEYKeptAsADraftIsntReportedSent(t *testing.T) {
 	rig := newSendRig(t)
-	rig.drafts.sentAs = &generated.SentMessage{Id: 5} // the redirect to the edit page
+	// The SDK's answer to HEY's redirect to the draft's editor.
+	rig.drafts.sendErr = &hey.Error{Code: hey.CodeAPI, Message: "HEY did not send entry 5", HTTPStatus: http.StatusFound, KeptDraftID: 5}
 	session := rig.connect(t, approve, "", false)
 	result := sendDraft(t, session)
 	if !result.IsError || strings.Contains(resultText(t, result), `"sent": true`) {
