@@ -322,3 +322,40 @@ func TestReplaceClearancesPreservesAvatarPathAndIncrementalIndexes(t *testing.T)
 		t.Fatalf("clearance 70 avatar path after URL change = %q, want empty", path70)
 	}
 }
+
+func TestNextUnhydratedTopicsPrioritizesBubbledAndUnseenImbox(t *testing.T) {
+	ctx := t.Context()
+	s := openTestStore(t)
+
+	if err := s.CommitBoxPage(ctx, BoxPageCommit{
+		Postings: []PostingRecord{
+			{ID: 1, AccountID: 1, BoxID: 1, BoxKind: "imbox", TopicID: 101, Kind: "topic", Subject: "Old Bubbled", BubbledUp: true, Seen: false, ActiveAt: "2024-01-01T00:00:00Z", EntryCount: 1},
+			{ID: 2, AccountID: 1, BoxID: 1, BoxKind: "imbox", TopicID: 102, Kind: "topic", Subject: "New For You", Seen: false, ActiveAt: "2026-12-01T00:00:00Z", EntryCount: 1},
+			{ID: 3, AccountID: 1, BoxID: 1, BoxKind: "imbox", TopicID: 103, Kind: "topic", Subject: "Seen Imbox", Seen: true, ActiveAt: "2026-12-07T00:00:00Z", EntryCount: 1},
+			{ID: 4, AccountID: 1, BoxID: 2, BoxKind: "feedbox", TopicID: 105, Kind: "topic", Subject: "Feed", ActiveAt: "2026-12-07T12:00:00Z", EntryCount: 1},
+			{ID: 5, AccountID: 1, BoxID: 3, BoxKind: "laterbox", TopicID: 106, Kind: "topic", Subject: "Reply Later", ActiveAt: "2026-12-07T13:00:00Z", EntryCount: 1},
+			{ID: 6, AccountID: 1, BoxID: 4, BoxKind: "trailbox", TopicID: 107, Kind: "topic", Subject: "Paper Trail", ActiveAt: "2026-12-07T14:00:00Z", EntryCount: 1},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReplaceClearances(ctx, 1, []ClearanceRecord{
+		{ID: 50, AccountID: 1, TopicID: 104, SenderName: "First Timer", Subject: "Screener", CreatedAt: "2026-12-07T11:00:00Z"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := s.NextUnhydratedTopics(ctx, 1, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []int64{101, 102, 103, 104, 105, 106, 107}
+	if len(got) != len(want) {
+		t.Fatalf("NextUnhydratedTopics = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("NextUnhydratedTopics[%d] = %d (full=%v), want %v", i, got[i], got, want)
+		}
+	}
+}

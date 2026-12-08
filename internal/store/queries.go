@@ -88,7 +88,8 @@ func (s *Store) TopicAccountID(ctx context.Context, topicID int64) (int64, error
 }
 
 // NextUnhydratedTopics returns up to limit topic IDs needing hydration:
-// imbox newest-first, then pending Screener clearances, then feedbox, then other boxes.
+// Bubbled Up and unseen Imbox first, then seen Imbox newest-first, then pending
+// Screener clearances, then The Feed, then Reply Later / Set Aside, then other boxes.
 func (s *Store) NextUnhydratedTopics(ctx context.Context, accountID int64, limit int) ([]int64, error) {
 	sqlLimit := -1
 	if limit > 0 {
@@ -98,14 +99,17 @@ func (s *Store) NextUnhydratedTopics(ctx context.Context, accountID int64, limit
 		SELECT topic_id FROM (
 			SELECT topic_id,
 				CASE
-					WHEN box_kind = 'imbox' THEN 0
-					WHEN box_kind = 'feedbox' THEN 2
-					ELSE 3
+					WHEN box_kind = 'imbox' AND bubbled_up = 1 THEN 0
+					WHEN box_kind = 'imbox' AND seen = 0 THEN 1
+					WHEN box_kind = 'imbox' THEN 2
+					WHEN box_kind = 'feedbox' THEN 4
+					WHEN box_kind IN ('laterbox', 'asidebox') THEN 5
+					ELSE 6
 				END AS prio,
 				active_at AS sort_at
 			FROM postings WHERE topic_id > 0 AND kind <> 'bundle' AND hydrated = 0 AND (? = 0 OR account_id = ?)
 			UNION ALL
-			SELECT c.topic_id, 1 AS prio, c.created_at AS sort_at
+			SELECT c.topic_id, 3 AS prio, c.created_at AS sort_at
 			FROM clearances c
 			WHERE c.topic_id > 0 AND NOT EXISTS (SELECT 1 FROM entries e WHERE e.topic_id = c.topic_id AND e.has_body = 1)
 				AND (? = 0 OR c.account_id = ?)
