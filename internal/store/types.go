@@ -116,6 +116,38 @@ type ContactRecord struct {
 	UpdatedAt             string
 }
 
+// WorldPostRecord represents a row in the world_posts table.
+type WorldPostRecord struct {
+	Token       string
+	WorldPostID int64
+	PostingID   int64
+	AccountID   int64
+	ListEmail   string
+	Subject     string
+	Summary     string
+	BodyHTML    string
+	BodyText    string
+	PublicURL   string
+	AppURL      string
+	Delivered   bool
+	Deliverable bool
+	PinnedAt    string
+	CreatedAt   string
+	UpdatedAt   string
+	Hydrated    bool
+}
+
+// UnhydratedWorldPostCandidate represents a world/post posting awaiting hydration.
+type UnhydratedWorldPostCandidate struct {
+	PostingID int64
+	AccountID int64
+	AppURL    string
+	Subject   string
+	Summary   string
+	CreatedAt string
+	ActiveAt  string
+}
+
 // PendingMutationRecord represents a row in the pending_mutations offline outbox table.
 type PendingMutationRecord struct {
 	ID          int64  `json:"id"`

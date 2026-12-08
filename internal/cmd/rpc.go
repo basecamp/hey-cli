@@ -399,6 +399,26 @@ func (s *rpcServer) dispatch(ctx context.Context, method string, params json.Raw
 		}
 		return eng.GetThread(ctx, p.TopicID)
 
+	case "world.list":
+		var p struct {
+			ListEmail string `json:"list_email"`
+			Limit     int    `json:"limit"`
+		}
+		if err := decodeRPCParams(params, &p); err != nil {
+			return nil, err
+		}
+		return eng.ListWorldPosts(ctx, p.ListEmail, p.Limit)
+
+	case "world.get":
+		var p struct {
+			Token     string `json:"token"`
+			PostingID int64  `json:"posting_id"`
+		}
+		if err := decodeRPCParams(params, &p); err != nil {
+			return nil, err
+		}
+		return eng.GetWorldPost(ctx, p.Token, p.PostingID)
+
 	case "thread.html":
 		var p heybrain.ThreadHTMLRequest
 		if err := decodeRPCParams(params, &p); err != nil {

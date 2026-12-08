@@ -516,6 +516,10 @@ func (s *Syncer) Step(ctx context.Context, accounts []int64, skipTopics map[int6
 		}
 	}
 
+	if wDid, wHydrated, wErr := s.HydrateWorldPostsBatch(ctx, accounts, skipTopics); wDid || wErr != nil {
+		return wDid, false, wHydrated, wErr
+	}
+
 	var scopeAcc int64
 	if len(accounts) == 1 && accounts[0] > 0 {
 		scopeAcc = accounts[0]

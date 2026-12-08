@@ -8,6 +8,7 @@ import (
 )
 
 var dropOldDDL = []string{
+	`DROP TABLE IF EXISTS world_posts`,
 	`DROP TABLE IF EXISTS mail_fts`,
 	`DROP TABLE IF EXISTS pending_mutations`,
 	`DROP TABLE IF EXISTS posting_folders`,
@@ -158,6 +159,25 @@ var schemaDDL = []string{
 		last_error TEXT NOT NULL DEFAULT '',
 		status TEXT NOT NULL DEFAULT 'pending'
 	)`,
+	`CREATE TABLE world_posts (
+		token TEXT PRIMARY KEY,
+		world_post_id INTEGER NOT NULL DEFAULT 0,
+		posting_id INTEGER NOT NULL DEFAULT 0,
+		account_id INTEGER NOT NULL DEFAULT 0,
+		list_email TEXT NOT NULL DEFAULT '',
+		subject TEXT NOT NULL DEFAULT '',
+		summary TEXT NOT NULL DEFAULT '',
+		body_html TEXT NOT NULL DEFAULT '',
+		body_text TEXT NOT NULL DEFAULT '',
+		public_url TEXT NOT NULL DEFAULT '',
+		app_url TEXT NOT NULL DEFAULT '',
+		delivered INTEGER NOT NULL DEFAULT 0,
+		deliverable INTEGER NOT NULL DEFAULT 0,
+		pinned_at TEXT NOT NULL DEFAULT '',
+		created_at TEXT NOT NULL DEFAULT '',
+		updated_at TEXT NOT NULL DEFAULT '',
+		hydrated INTEGER NOT NULL DEFAULT 0
+	)`,
 	`CREATE VIRTUAL TABLE mail_fts USING fts5(
 		topic_id UNINDEXED,
 		subject,
@@ -218,6 +238,25 @@ var v6AdditiveTableDDL = []string{
 		next_retry_at TEXT NOT NULL DEFAULT '',
 		last_error TEXT NOT NULL DEFAULT '',
 		status TEXT NOT NULL DEFAULT 'pending'
+	)`,
+	`CREATE TABLE IF NOT EXISTS world_posts (
+		token TEXT PRIMARY KEY,
+		world_post_id INTEGER NOT NULL DEFAULT 0,
+		posting_id INTEGER NOT NULL DEFAULT 0,
+		account_id INTEGER NOT NULL DEFAULT 0,
+		list_email TEXT NOT NULL DEFAULT '',
+		subject TEXT NOT NULL DEFAULT '',
+		summary TEXT NOT NULL DEFAULT '',
+		body_html TEXT NOT NULL DEFAULT '',
+		body_text TEXT NOT NULL DEFAULT '',
+		public_url TEXT NOT NULL DEFAULT '',
+		app_url TEXT NOT NULL DEFAULT '',
+		delivered INTEGER NOT NULL DEFAULT 0,
+		deliverable INTEGER NOT NULL DEFAULT 0,
+		pinned_at TEXT NOT NULL DEFAULT '',
+		created_at TEXT NOT NULL DEFAULT '',
+		updated_at TEXT NOT NULL DEFAULT '',
+		hydrated INTEGER NOT NULL DEFAULT 0
 	)`,
 	`CREATE VIRTUAL TABLE IF NOT EXISTS mail_fts USING fts5(
 		topic_id UNINDEXED,
@@ -290,6 +329,8 @@ var incrementalIndexDDL = []struct {
 	{"idx_posting_folders_folder_posting", `CREATE INDEX IF NOT EXISTS idx_posting_folders_folder_posting ON posting_folders(folder_id, posting_id)`},
 	{"idx_contacts_email", `CREATE INDEX IF NOT EXISTS idx_contacts_email ON contacts(lower(email_address))`},
 	{"idx_pending_mutations_status", `CREATE INDEX IF NOT EXISTS idx_pending_mutations_status ON pending_mutations(status, id ASC)`},
+	{"idx_world_posts_posting", `CREATE INDEX IF NOT EXISTS idx_world_posts_posting ON world_posts(posting_id)`},
+	{"idx_world_posts_created", `CREATE INDEX IF NOT EXISTS idx_world_posts_created ON world_posts(created_at DESC)`},
 }
 
 func (s *Store) hasAllIncrementalIndexes(ctx context.Context) bool {
@@ -301,11 +342,12 @@ func (s *Store) hasAllIncrementalIndexes(ctx context.Context) bool {
 			'idx_postings_topic', 'idx_postings_hydrated', 'idx_entries_topic',
 			'idx_entries_has_body', 'idx_postings_avatar_url', 'idx_entries_avatar_url',
 			'idx_clearances_avatar_url', 'idx_posting_folders_folder_posting',
-			'idx_contacts_email', 'idx_pending_mutations_status'
+			'idx_contacts_email', 'idx_pending_mutations_status',
+			'idx_world_posts_posting', 'idx_world_posts_created'
 		))
-		   OR (type = 'table' AND name IN ('folders', 'posting_folders', 'contacts', 'pending_mutations'))
+		   OR (type = 'table' AND name IN ('folders', 'posting_folders', 'contacts', 'pending_mutations', 'world_posts'))
 	`).Scan(&count)
-	return err == nil && count == len(incrementalIndexDDL)+4
+	return err == nil && count == len(incrementalIndexDDL)+5
 }
 
 func (s *Store) hasAllAdditiveColumns(ctx context.Context) bool {
