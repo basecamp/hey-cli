@@ -27,7 +27,7 @@ func testCmdSyncEnv(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", tmpDir)
 }
 
-func TestRPCPersistentWorkerSyncsReadsChangesAndShutsDown(t *testing.T) {
+func TestRPCPersistentWorkerSyncsQueuesOfflineChangesAndShutsDown(t *testing.T) {
 	var (
 		serverOffline atomic.Bool
 		seenCount     atomic.Int32
@@ -206,32 +206,37 @@ func TestRPCPersistentWorkerSyncsReadsChangesAndShutsDown(t *testing.T) {
 		t.Fatalf("thread.get unexpected: %+v raw=%s", threadResp.Error, string(threadResp.Result))
 	}
 
-	// 3. Changes reach HEY at once and are written through.
+	// 3. Offline, changes apply locally at once and wait in the outbox.
+	serverOffline.Store(true)
 	seenTrue := true
 	seenResp := callRPC("5", "triage.seen", map[string]any{"posting_id": 1001, "seen": &seenTrue})
-	if !seenResp.OK || !strings.Contains(string(seenResp.Result), `"applied":true`) {
-		t.Fatalf("triage.seen failed: %+v raw=%s", seenResp.Error, string(seenResp.Result))
+	if !seenResp.OK {
+		t.Fatalf("offline triage.seen failed: %+v", seenResp.Error)
 	}
 	mvResp := callRPC("6", "triage.move", map[string]any{"posting_id": 1001, "target_box_kind": "laterbox"})
 	if !mvResp.OK {
-		t.Fatalf("triage.move failed: %+v", mvResp.Error)
+		t.Fatalf("offline triage.move failed: %+v", mvResp.Error)
 	}
 	sendResp := callRPC("7", "message.send", map[string]any{"to": []string{"grace@example.com"}, "subject": "Planning follow-up", "body_markdown": "Thanks, the numbers look right."})
-	if !sendResp.OK || !strings.Contains(string(sendResp.Result), `"message_id":8805`) {
-		t.Fatalf("message.send failed: %+v raw=%s", sendResp.Error, string(sendResp.Result))
+	if !sendResp.OK {
+		t.Fatalf("offline message.send failed: %+v", sendResp.Error)
 	}
 	waitEvent("change")
-	if seenCount.Load() != 1 || movesCount.Load() != 1 || sendCount.Load() != 1 {
-		t.Fatalf("unexpected HTTP counts: seen=%d moves=%d send=%d", seenCount.Load(), movesCount.Load(), sendCount.Load())
+	waitEvent("outbox")
+	cntResp := callRPC("8", "outbox.count", nil)
+	if !cntResp.OK || strings.Contains(string(cntResp.Result), `"count":0`) {
+		t.Fatalf("expected outbox.count > 0 offline, got %s", string(cntResp.Result))
 	}
 
-	// 4. Offline, a change fails rather than queueing.
-	serverOffline.Store(true)
-	offlineResp := callRPC("8", "triage.trash", map[string]any{"posting_id": 1001})
-	if offlineResp.OK {
-		t.Fatalf("expected triage.trash to fail while HEY is unreachable, got %s", string(offlineResp.Result))
-	}
+	// 4. Back online, the outbox sends every queued change.
 	serverOffline.Store(false)
+	flushResp := callRPC("9", "outbox.flush", nil)
+	if !flushResp.OK || !strings.Contains(string(flushResp.Result), `"remaining":0`) {
+		t.Fatalf("expected outbox.flush remaining=0, got ok=%v raw=%s err=%+v", flushResp.OK, string(flushResp.Result), flushResp.Error)
+	}
+	if seenCount.Load() != 1 || movesCount.Load() != 1 || sendCount.Load() != 1 {
+		t.Fatalf("unexpected flush HTTP counts: seen=%d moves=%d send=%d", seenCount.Load(), movesCount.Load(), sendCount.Load())
+	}
 
 	// 5. Graceful shutdown drains cleanly.
 	shutResp := callRPC("14", "shutdown", nil)

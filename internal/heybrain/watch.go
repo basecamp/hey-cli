@@ -231,6 +231,7 @@ func (e *Engine) StartWatch() error {
 	}
 	watchCtx, cancel := context.WithCancel(e.rootCtx)
 	ws := NewWatchSyncer(e.syncer)
+	ws.OnCatchUpHook = e.ScheduleOutboxFlush
 	h := &watchHandle{
 		cancel: cancel,
 		done:   make(chan struct{}),

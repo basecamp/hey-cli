@@ -140,6 +140,22 @@ var schemaDDL = []string{
 		avatar_fetched_at TEXT NOT NULL DEFAULT '',
 		updated_at TEXT NOT NULL DEFAULT ''
 	)`,
+	`CREATE TABLE pending_mutations (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		client_op_id TEXT NOT NULL UNIQUE,
+		kind TEXT NOT NULL,
+		posting_id INTEGER NOT NULL DEFAULT 0,
+		topic_id INTEGER NOT NULL DEFAULT 0,
+		clearance_id INTEGER NOT NULL DEFAULT 0,
+		folder_id INTEGER NOT NULL DEFAULT 0,
+		contact_id INTEGER NOT NULL DEFAULT 0,
+		payload_json TEXT NOT NULL,
+		created_at TEXT NOT NULL,
+		attempts INTEGER NOT NULL DEFAULT 0,
+		next_retry_at TEXT NOT NULL DEFAULT '',
+		last_error TEXT NOT NULL DEFAULT '',
+		status TEXT NOT NULL DEFAULT 'pending'
+	)`,
 	`CREATE VIRTUAL TABLE mail_fts USING fts5(
 		topic_id UNINDEXED,
 		subject,
@@ -156,6 +172,7 @@ var schemaDDL = []string{
 	`CREATE INDEX idx_entries_topic ON entries(topic_id, created_at ASC)`,
 	`CREATE INDEX idx_posting_folders_folder_posting ON posting_folders(folder_id, posting_id)`,
 	`CREATE INDEX idx_contacts_email ON contacts(lower(email_address))`,
+	`CREATE INDEX idx_pending_mutations_status ON pending_mutations(status, id ASC)`,
 }
 
 // v6AdditiveTableDDL creates schema v5/v6 tables idempotently so existing v4/v5
@@ -183,6 +200,22 @@ var v6AdditiveTableDDL = []string{
 		avatar_path TEXT NOT NULL DEFAULT '',
 		avatar_fetched_at TEXT NOT NULL DEFAULT '',
 		updated_at TEXT NOT NULL DEFAULT ''
+	)`,
+	`CREATE TABLE IF NOT EXISTS pending_mutations (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		client_op_id TEXT NOT NULL UNIQUE,
+		kind TEXT NOT NULL,
+		posting_id INTEGER NOT NULL DEFAULT 0,
+		topic_id INTEGER NOT NULL DEFAULT 0,
+		clearance_id INTEGER NOT NULL DEFAULT 0,
+		folder_id INTEGER NOT NULL DEFAULT 0,
+		contact_id INTEGER NOT NULL DEFAULT 0,
+		payload_json TEXT NOT NULL,
+		created_at TEXT NOT NULL,
+		attempts INTEGER NOT NULL DEFAULT 0,
+		next_retry_at TEXT NOT NULL DEFAULT '',
+		last_error TEXT NOT NULL DEFAULT '',
+		status TEXT NOT NULL DEFAULT 'pending'
 	)`,
 	`CREATE VIRTUAL TABLE IF NOT EXISTS mail_fts USING fts5(
 		topic_id UNINDEXED,
@@ -252,6 +285,7 @@ var incrementalIndexDDL = []struct {
 	{"idx_clearances_avatar_url", `CREATE INDEX IF NOT EXISTS idx_clearances_avatar_url ON clearances(sender_avatar_url, sender_avatar_path) WHERE sender_avatar_url <> ''`},
 	{"idx_posting_folders_folder_posting", `CREATE INDEX IF NOT EXISTS idx_posting_folders_folder_posting ON posting_folders(folder_id, posting_id)`},
 	{"idx_contacts_email", `CREATE INDEX IF NOT EXISTS idx_contacts_email ON contacts(lower(email_address))`},
+	{"idx_pending_mutations_status", `CREATE INDEX IF NOT EXISTS idx_pending_mutations_status ON pending_mutations(status, id ASC)`},
 }
 
 func (s *Store) hasAllIncrementalIndexes(ctx context.Context) bool {
@@ -263,11 +297,11 @@ func (s *Store) hasAllIncrementalIndexes(ctx context.Context) bool {
 			'idx_postings_topic', 'idx_postings_hydrated', 'idx_entries_topic',
 			'idx_entries_has_body', 'idx_postings_avatar_url', 'idx_entries_avatar_url',
 			'idx_clearances_avatar_url', 'idx_posting_folders_folder_posting',
-			'idx_contacts_email'
+			'idx_contacts_email', 'idx_pending_mutations_status'
 		))
-		   OR (type = 'table' AND name IN ('folders', 'posting_folders', 'contacts'))
+		   OR (type = 'table' AND name IN ('folders', 'posting_folders', 'contacts', 'pending_mutations'))
 	`).Scan(&count)
-	return err == nil && count == len(incrementalIndexDDL)+3
+	return err == nil && count == len(incrementalIndexDDL)+4
 }
 
 func hasTableTx(ctx context.Context, tx *sql.Tx, table string) (bool, error) {
