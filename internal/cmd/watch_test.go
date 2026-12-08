@@ -164,6 +164,7 @@ func newTestWatch(changes ...string) (*postingsWatch, *bytes.Buffer) {
 }
 
 func TestWatchReportsJSONPerPosting(t *testing.T) {
+	resolvingAt(t, "https://app.hey.com")
 	watch, out := newTestWatch("added", "updated", "deleted")
 	posting := &generated.Posting{Id: 9001, AppUrl: "https://app.hey.com/topics/5511"}
 
@@ -1214,6 +1215,7 @@ func TestWatchReadyYieldsToADropQueuedBehindTheReconnect(t *testing.T) {
 }
 
 func TestWatchDoesNotSayReadyOnItsWayOut(t *testing.T) {
+	resolvingAt(t, "https://app.hey.com")
 	server := changesServer(t, `{"added":[{"id":9001,"kind":"topic","box_id":24088,"app_url":"https://app.hey.com/topics/5511"}]}`)
 
 	// The catch-up reported the one change --exit-on-first was waiting for.
