@@ -238,7 +238,7 @@ func (c *eventsAddCommand) run(cmd *cobra.Command, args []string) error {
 	}
 
 	return writeMutationLine(cmd,
-		fmt.Sprintf("Event created.%s", extractMutationInfoFromResult(result)),
+		fmt.Sprintf("Event created.%s", recordingMutationInfo(result)),
 		"Event created",
 		result)
 }
@@ -481,7 +481,7 @@ func (c *eventsEditCommand) run(cmd *cobra.Command, args []string) error {
 	}
 
 	return writeMutationLine(cmd,
-		fmt.Sprintf("Event updated.%s", extractMutationInfoFromResult(result)),
+		fmt.Sprintf("Event updated.%s", recordingMutationInfo(result)),
 		"Event updated",
 		result)
 }

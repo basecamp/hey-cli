@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -178,40 +177,4 @@ func parseDateArg(label, value string) (time.Time, error) {
 			"dates are YYYY-MM-DD, for example 2026-01-31")
 	}
 	return parsed, nil
-}
-
-func extractMutationInfo(data []byte) string {
-	var obj map[string]any
-	if err := json.Unmarshal(data, &obj); err != nil {
-		return ""
-	}
-
-	type field struct {
-		apiKey      string
-		displayName string
-	}
-
-	fields := []field{
-		{apiKey: "id", displayName: "id"},
-		{apiKey: "topic_id", displayName: "thread_id"},
-		{apiKey: "entry_id", displayName: "entry_id"},
-	}
-
-	var parts []string
-	for _, f := range fields {
-		v, ok := obj[f.apiKey]
-		if !ok || v == nil {
-			continue
-		}
-		switch v := v.(type) {
-		case float64:
-			parts = append(parts, fmt.Sprintf("%s: %d", f.displayName, int64(v)))
-		default:
-			parts = append(parts, fmt.Sprintf("%s: %v", f.displayName, v))
-		}
-	}
-	if len(parts) == 0 {
-		return ""
-	}
-	return " (" + strings.Join(parts, ", ") + ")"
 }

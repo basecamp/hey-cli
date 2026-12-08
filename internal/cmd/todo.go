@@ -242,7 +242,7 @@ func (c *todoCompleteCommand) run(cmd *cobra.Command, args []string) error {
 	}
 
 	return writeMutationLine(cmd,
-		fmt.Sprintf("Todo completed.%s", extractMutationInfoFromResult(result)),
+		fmt.Sprintf("Todo completed.%s", recordingMutationInfo(result)),
 		"Todo completed",
 		result)
 }
@@ -283,7 +283,7 @@ func (c *todoUncompleteCommand) run(cmd *cobra.Command, args []string) error {
 	}
 
 	return writeMutationLine(cmd,
-		fmt.Sprintf("Todo marked incomplete.%s", extractMutationInfoFromResult(result)),
+		fmt.Sprintf("Todo marked incomplete.%s", recordingMutationInfo(result)),
 		"Todo marked incomplete",
 		result)
 }

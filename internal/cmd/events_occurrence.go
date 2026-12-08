@@ -281,7 +281,7 @@ func (c *eventsEditCommand) editOccurrence(ctx context.Context, cmd *cobra.Comma
 		summary = "Occurrence and the following updated"
 	}
 	return writeMutationLine(cmd,
-		fmt.Sprintf("%s.%s", summary, extractMutationInfoFromResult(result)),
+		fmt.Sprintf("%s.%s", summary, recordingMutationInfo(result)),
 		summary,
 		result)
 }
