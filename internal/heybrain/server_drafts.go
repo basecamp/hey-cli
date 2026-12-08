@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
 
@@ -222,6 +223,11 @@ func (e *Engine) SaveOrSendDraft(ctx context.Context, p DraftUpdateParams) (map[
 		sent, sendErr := client.Messages().SendDraft(ctx, p.DraftID, content)
 		if sendErr != nil {
 			return nil, apierr.FromSDK(sendErr)
+		}
+		if e.syncer != nil && ctx.Err() == nil && !e.closed.Load() {
+			refreshCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			e.syncer.SyncSentBestEffort(refreshCtx, false)
+			cancel()
 		}
 		out := map[string]any{"ok": true, "draft_id": p.DraftID, "sent": true}
 		if sent != nil {

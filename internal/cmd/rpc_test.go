@@ -428,3 +428,144 @@ func TestRPCShutdownAndEOFCancelBlockedHTTPRPCs(t *testing.T) {
 		runBlockedCase(t, true)
 	})
 }
+
+func TestRPCBoxSyncAndListSent(t *testing.T) {
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/identity.json":
+			_, _ = w.Write([]byte(`{"id":10,"name":"Ada","primary_contact":{"id":100,"name":"Ada","email_address":"ada@example.com"},"accounts":[{"id":1,"name":"Personal","purpose":"personal","status":"active"}]}`))
+		case r.URL.Path == "/topics/sent.json":
+			if r.URL.Query().Get("page") == "p2" {
+				_, _ = w.Write([]byte(`{"title":"Sent","topics":[{"id":6002,"account_id":1,"name":"Sent Page 2","app_url":"https://app.hey.com/topics/6002","active_at":"2026-12-07T10:00:00Z","contacts":[{"id":202,"name":"Jason Fried","email_address":"jason@example.com","contactable_type":"Contact"}],"latest_entry":{"id":8002,"summary":"Page 2 summary"}}]}`))
+				return
+			}
+			w.Header().Set("Link", `<`+srv.URL+`/topics/sent.json?page=p2>; rel="next"`)
+			_, _ = w.Write([]byte(`{"title":"Sent","topics":[{"id":6001,"account_id":1,"name":"Sent Page 1","app_url":"https://app.hey.com/topics/6001","active_at":"2026-12-08T10:00:00Z","contacts":[{"id":100,"name":"Ada","email_address":"ada@example.com","contactable_type":"User"},{"id":201,"name":"Laura Cantos","email_address":"laura@example.com","contactable_type":"Contact"}],"latest_entry":{"id":8001,"summary":"Page 1 summary"}}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	testCmdSyncEnv(t)
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	defer func() {
+		_ = inW.Close()
+		_ = outR.Close()
+	}()
+
+	root := newRootCmd()
+	root.SetIn(inR)
+	root.SetOut(outW)
+	root.SetErr(io.Discard)
+	root.SetArgs([]string{"rpc", "--json", "--base-url", srv.URL})
+
+	execErrCh := make(chan error, 1)
+	go func() {
+		err := root.Execute()
+		_ = outW.Close()
+		execErrCh <- err
+	}()
+
+	type rpcMsg struct {
+		Event  string          `json:"event"`
+		ID     string          `json:"id"`
+		OK     bool            `json:"ok"`
+		Result json.RawMessage `json:"result"`
+		Error  *struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	resps := make(map[string]chan rpcMsg)
+	var respMu sync.Mutex
+	readyCh := make(chan struct{}, 1)
+
+	go func() {
+		reader := bufio.NewReader(outR)
+		for {
+			line, err := reader.ReadString('\n')
+			if err != nil {
+				return
+			}
+			var msg rpcMsg
+			if json.Unmarshal([]byte(strings.TrimSpace(line)), &msg) != nil {
+				continue
+			}
+			if msg.Event == "ready" {
+				select {
+				case readyCh <- struct{}{}:
+				default:
+				}
+				continue
+			}
+			if msg.ID != "" {
+				respMu.Lock()
+				ch := resps[msg.ID]
+				respMu.Unlock()
+				if ch != nil {
+					ch <- msg
+				}
+			}
+		}
+	}()
+
+	select {
+	case <-readyCh:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for rpc ready")
+	}
+
+	callRPC := func(id, method string, params any) rpcMsg {
+		t.Helper()
+		ch := make(chan rpcMsg, 1)
+		respMu.Lock()
+		resps[id] = ch
+		respMu.Unlock()
+		payload, _ := json.Marshal(map[string]any{"id": id, "method": method, "params": params})
+		_, _ = inW.Write(append(payload, '\n'))
+		select {
+		case msg := <-ch:
+			return msg
+		case <-time.After(5 * time.Second):
+			t.Fatalf("timed out waiting for RPC %s (%s)", method, id)
+			return rpcMsg{}
+		}
+	}
+
+	sync1 := callRPC("1", "box.sync", map[string]any{"box_kind": "sent"})
+	if !sync1.OK || !strings.Contains(string(sync1.Result), `"box_kind":"sentbox"`) || !strings.Contains(string(sync1.Result), `"has_more":true`) {
+		t.Fatalf("box.sync(sent) unexpected: ok=%v res=%s err=%+v", sync1.OK, string(sync1.Result), sync1.Error)
+	}
+
+	list1 := callRPC("2", "box.list", map[string]any{"box_kind": "sent", "limit": 20})
+	if !list1.OK || !strings.Contains(string(list1.Result), "Sent Page 1") || !strings.Contains(string(list1.Result), "Laura Cantos") {
+		t.Fatalf("box.list(sent) unexpected: ok=%v res=%s err=%+v", list1.OK, string(list1.Result), list1.Error)
+	}
+
+	sync2 := callRPC("3", "box.sync", map[string]any{"box_kind": "sentbox", "load_more": true})
+	if !sync2.OK || !strings.Contains(string(sync2.Result), `"has_more":false`) || !strings.Contains(string(sync2.Result), `"synced":1`) {
+		t.Fatalf("box.sync(sentbox, load_more) unexpected: ok=%v res=%s err=%+v", sync2.OK, string(sync2.Result), sync2.Error)
+	}
+
+	list2 := callRPC("4", "box.list", map[string]any{"box_kind": "sentbox", "limit": 20})
+	if !list2.OK || !strings.Contains(string(list2.Result), "Sent Page 2") || !strings.Contains(string(list2.Result), `"total_count":2`) {
+		t.Fatalf("box.list(sentbox) after load_more unexpected: ok=%v res=%s err=%+v", list2.OK, string(list2.Result), list2.Error)
+	}
+
+	shut := callRPC("5", "shutdown", nil)
+	if !shut.OK {
+		t.Fatalf("shutdown failed: %+v", shut.Error)
+	}
+	select {
+	case err := <-execErrCh:
+		if err != nil {
+			t.Fatalf("rpc exit err: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for rpc exit")
+	}
+}

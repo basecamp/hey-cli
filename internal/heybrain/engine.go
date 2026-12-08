@@ -1105,6 +1105,7 @@ func (e *Engine) SyncOnceWithOptions(ctx context.Context, opts FastSyncOptions) 
 	if clrErr != nil && !errors.Is(clrErr, ErrIncompleteClearances) {
 		return SyncResultDTO{}, clrErr
 	}
+	e.syncer.SyncSentBestEffort(syncCtx, opts.Full)
 
 	skip := make(map[int64]bool)
 	topicsHydrated := 0

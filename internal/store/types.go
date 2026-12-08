@@ -5,6 +5,23 @@ import "errors"
 // CurrentSchemaVersion is stored in PRAGMA user_version (and meta.schema_version).
 const CurrentSchemaVersion = 6
 
+const (
+	// BoxKindSent is the canonical box_kind for Sent Mail (/topics/sent.json).
+	BoxKindSent = "sentbox"
+	// SentBoxID is the deterministic synthetic boxes.id for Sent Mail, disjoint from
+	// positive HEY box IDs.
+	SentBoxID int64 = -100
+	// SentPostingIDBase is the negative offset used to derive deterministic postings.id
+	// values for Sent Mail rows (SentPostingIDBase - topicID), disjoint from both
+	// positive HEY posting IDs and NextTempIDTx negative temporary IDs (-1, -2, ...).
+	SentPostingIDBase int64 = -1_000_000_000_000
+)
+
+// SentPostingID returns the deterministic synthetic postings.id for a Sent Mail topic.
+func SentPostingID(topicID int64) int64 {
+	return SentPostingIDBase - topicID
+}
+
 // ErrIdentityMismatch is returned when binding a store whose existing
 // (origin, user_id) differs from the active identity, or when a populated DB
 // has no identity binding.
@@ -190,6 +207,17 @@ type BoxPageCommit struct {
 	SyncGen            int64
 	Reconcile          bool
 	SyncedAt           string
+}
+
+// SentPageCommit bundles a synced /topics/sent.json page with its synthetic box
+// checkpoint and optional reconciliation so they commit atomically.
+type SentPageCommit struct {
+	Postings       []PostingRecord
+	NextHistoryURL string
+	FullySynced    bool
+	SyncGen        int64
+	Reconcile      bool
+	SyncedAt       string
 }
 
 // FeedBatchCommit bundles a box's incremental feed delta with its durable

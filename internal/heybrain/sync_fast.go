@@ -317,7 +317,9 @@ func (s *Syncer) RunFastSync(ctx context.Context, opts FastSyncOptions) (FastSyn
 		boxes, _ := s.Store.Boxes(ctx, 0)
 		boxIDs := make([]int64, 0, len(boxes))
 		for _, b := range boxes {
-			boxIDs = append(boxIDs, b.ID)
+			if b.ID > 0 {
+				boxIDs = append(boxIDs, b.ID)
+			}
 		}
 		res, err := s.runFastChangesOnly(ctx, replaySince, changesVer, boxIDs, true)
 		if errors.Is(err, errSyncEndpointUnsupported) {
@@ -613,6 +615,9 @@ func (s *Syncer) runTwoPhaseSync(ctx context.Context, opts FastSyncOptions) (Fas
 		return FastSyncResult{}, err
 	}
 	result.TopicsHydrated += hydrated
+
+	// Refresh head page of Sent Mail (/topics/sent.json) best-effort.
+	s.SyncSentBestEffort(ctx, opts.Full)
 
 	// Fetch top 50 hot Imbox + user avatars in Phase 1 before signaling Phase 1 readiness.
 	if avatarStats, aErr := s.SyncPriorityAvatars(ctx, syncFastPhase1AvatarMax); aErr == nil {
@@ -939,8 +944,13 @@ func (s *Syncer) runFastChangesOnly(ctx context.Context, since, ver string, mark
 	}
 
 	if boxes, err := s.Store.Boxes(ctx, 0); err == nil {
-		result.BoxesSynced = len(boxes)
+		for _, b := range boxes {
+			if b.ID > 0 {
+				result.BoxesSynced++
+			}
+		}
 	}
+	s.SyncSentBestEffort(ctx, false)
 	return result, nil
 }
 

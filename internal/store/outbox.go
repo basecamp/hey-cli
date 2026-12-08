@@ -95,7 +95,7 @@ func NextTempIDTx(ctx context.Context, tx *sql.Tx) (int64, error) {
 	}
 	// Ensure cur is strictly below any existing negative row IDs in postings/entries/folders.
 	for _, q := range []string{
-		`SELECT COALESCE(MIN(id), 0) FROM postings WHERE id < 0`,
+		`SELECT COALESCE(MIN(id), 0) FROM postings WHERE id < 0 AND box_kind <> 'sentbox'`,
 		`SELECT COALESCE(MIN(topic_id), 0) FROM postings WHERE topic_id < 0`,
 		`SELECT COALESCE(MIN(id), 0) FROM entries WHERE id < 0`,
 		`SELECT COALESCE(MIN(id), 0) FROM folders WHERE id < 0`,

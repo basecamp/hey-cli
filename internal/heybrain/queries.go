@@ -67,7 +67,7 @@ func (e *Engine) GetImboxState(ctx context.Context) (ImboxStateDTO, error) {
 	return out, nil
 }
 
-// ListBox returns a paginated listing for imbox, feed, trail, laterbox, aside, or bubble_up.
+// ListBox returns a paginated listing for imbox, feed, trail, laterbox, aside, bubble_up, or sent.
 func (e *Engine) ListBox(ctx context.Context, boxKind string, limit, offset int) (BoxListDTO, error) {
 	if !e.identityVerified.Load() {
 		return BoxListDTO{}, apierr.ErrAuth("verifying account identity")
@@ -155,6 +155,7 @@ func (e *Engine) Search(ctx context.Context, query string, limit int) ([]Posting
 			FROM mail_fts
 			JOIN postings p ON p.topic_id = mail_fts.topic_id
 			WHERE mail_fts MATCH ? AND `+matchPostingAccount+`
+			  AND (p.box_kind <> 'sentbox' OR NOT EXISTS (SELECT 1 FROM postings p2 WHERE p2.topic_id = p.topic_id AND p2.box_kind <> 'sentbox'))
 			ORDER BY bm25(mail_fts), p.active_at DESC, p.id DESC
 			LIMIT ?
 		`, append([]any{fts}, append(acct, limit)...)...)
@@ -172,6 +173,7 @@ func (e *Engine) Search(ctx context.Context, query string, limit int) ([]Posting
 		   OR sender_name LIKE ? ESCAPE '\'
 		   OR sender_email LIKE ? ESCAPE '\')
 		  AND `+matchAccount+`
+		  AND (box_kind <> 'sentbox' OR NOT EXISTS (SELECT 1 FROM postings p2 WHERE p2.topic_id = postings.topic_id AND p2.box_kind <> 'sentbox'))
 		ORDER BY active_at DESC, id DESC
 		LIMIT ?
 	`, append([]any{like, like, like, like}, append(acct, limit)...)...)
@@ -860,13 +862,15 @@ func (e *Engine) GetContactDetail(ctx context.Context, contactID int64) (Contact
 		}
 		threads, _ = e.queryPostings(ctx, `
 			SELECT `+postingSelectCols+` FROM postings
-			WHERE sender_contact_id = ? OR lower(sender_email) = ?`+topicClause.String()+`
+			WHERE (sender_contact_id = ? OR lower(sender_email) = ?`+topicClause.String()+`)
+			  AND (box_kind <> 'sentbox' OR NOT EXISTS (SELECT 1 FROM postings p2 WHERE p2.topic_id = postings.topic_id AND p2.box_kind <> 'sentbox'))
 			ORDER BY active_at DESC, id DESC LIMIT 100
 		`, args...)
 	} else {
 		threads, _ = e.queryPostings(ctx, `
 			SELECT `+postingSelectCols+` FROM postings
 			WHERE sender_contact_id = ?
+			  AND (box_kind <> 'sentbox' OR NOT EXISTS (SELECT 1 FROM postings p2 WHERE p2.topic_id = postings.topic_id AND p2.box_kind <> 'sentbox'))
 			ORDER BY active_at DESC, id DESC LIMIT 100
 		`, contactID)
 	}
@@ -994,7 +998,7 @@ func (e *Engine) localContactsFallback(ctx context.Context, filter string, limit
 		query = `
 			SELECT sender_contact_id, sender_name, sender_email, MAX(sender_avatar_path), MAX(sender_avatar_color)
 			FROM postings
-			WHERE trim(sender_email) <> ''
+			WHERE trim(sender_email) <> '' AND box_kind <> 'sentbox'
 			GROUP BY lower(sender_email)
 			ORDER BY MAX(active_at) DESC
 			LIMIT ?
@@ -1005,7 +1009,7 @@ func (e *Engine) localContactsFallback(ctx context.Context, filter string, limit
 		query = `
 			SELECT sender_contact_id, sender_name, sender_email, MAX(sender_avatar_path), MAX(sender_avatar_color)
 			FROM postings
-			WHERE trim(sender_email) <> ''
+			WHERE trim(sender_email) <> '' AND box_kind <> 'sentbox'
 			  AND (lower(sender_name) LIKE ? ESCAPE '\' OR lower(sender_email) LIKE ? ESCAPE '\')
 			GROUP BY lower(sender_email)
 			ORDER BY MAX(active_at) DESC
@@ -1222,6 +1226,12 @@ func (e *Engine) queryPostingRecords(ctx context.Context, query string, args ...
 
 func postingRecordToDTO(p store.PostingRecord) PostingDTO {
 	key := nonEmpty(p.SenderEmail, p.SenderName)
+	initialsName := p.SenderName
+	if p.BoxKind == store.BoxKindSent {
+		if first, _, ok := strings.Cut(initialsName, ","); ok {
+			initialsName = strings.TrimSpace(first)
+		}
+	}
 	return PostingDTO{
 		ID:                p.ID,
 		AccountID:         p.AccountID,
@@ -1236,7 +1246,7 @@ func postingRecordToDTO(p store.PostingRecord) PostingDTO {
 		SenderContactID:   p.SenderContactID,
 		SenderAvatarPath:  p.SenderAvatarPath,
 		SenderAvatarColor: mailhtml.ResolveAvatarColor(p.SenderAvatarColor, key),
-		SenderInitials:    mailhtml.InitialsFor(p.SenderName, p.SenderEmail),
+		SenderInitials:    mailhtml.InitialsFor(initialsName, p.SenderEmail),
 		Seen:              p.Seen,
 		BubbledUp:         p.BubbledUp,
 		BubbleUpAt:        p.BubbleUpAt,
@@ -1287,6 +1297,8 @@ func canonicalBoxKind(raw string) string {
 		return "asidebox"
 	case "bubble", "bubbleup", "bubble_up", "bubblebox", "bubble up":
 		return "bubblebox"
+	case "sent", "sentbox", "sent mail":
+		return store.BoxKindSent
 	default:
 		return ""
 	}

@@ -59,7 +59,7 @@ func (s *Store) PostingByTopicID(ctx context.Context, topicID int64) (PostingRec
 	if topicID == 0 {
 		return PostingRecord{}, false, nil
 	}
-	p, err := scanPosting(s.db.QueryRowContext(ctx, `SELECT `+postingSelectCols+` FROM postings WHERE topic_id = ? LIMIT 1`, topicID))
+	p, err := scanPosting(s.db.QueryRowContext(ctx, `SELECT `+postingSelectCols+` FROM postings WHERE topic_id = ? ORDER BY CASE WHEN box_kind = 'sentbox' THEN 1 ELSE 0 END ASC, id DESC LIMIT 1`, topicID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return PostingRecord{}, false, nil
 	}

@@ -276,7 +276,7 @@ func (e *Engine) EnqueueAndApplyMutation(ctx context.Context, req MutationReques
 		if len(pids) == 0 {
 			return MutationResult{}, apierr.ErrUsage("posting_id is required for move")
 		}
-		if payload.TargetBoxKind == "" || payload.TargetBoxKind == "bubblebox" {
+		if payload.TargetBoxKind == "" || payload.TargetBoxKind == "bubblebox" || payload.TargetBoxKind == store.BoxKindSent {
 			return MutationResult{}, apierr.ErrUsage("invalid move destination box: " + req.TargetBoxKind)
 		}
 	case "seen", "trash", "pop_bubble":
@@ -312,7 +312,7 @@ func (e *Engine) EnqueueAndApplyMutation(ctx context.Context, req MutationReques
 		default:
 			return MutationResult{}, apierr.ErrUsage("invalid screener decision: " + req.Decision)
 		}
-		if req.TargetBoxKind != "" && payload.TargetBoxKind == "" {
+		if req.TargetBoxKind != "" && (payload.TargetBoxKind == "" || payload.TargetBoxKind == store.BoxKindSent) {
 			return MutationResult{}, apierr.ErrUsage("invalid screener destination box: " + req.TargetBoxKind)
 		}
 	case "label_add":
@@ -440,7 +440,7 @@ func (e *Engine) EnqueueAndApplyMutation(ctx context.Context, req MutationReques
 				_ = tx.QueryRowContext(ctx, `SELECT account_id FROM postings WHERE topic_id = ? LIMIT 1`, payload.TopicID).Scan(&payload.AccountID)
 			}
 			if payload.AccountID == 0 {
-				_ = tx.QueryRowContext(ctx, `SELECT account_id FROM boxes ORDER BY id ASC LIMIT 1`).Scan(&payload.AccountID)
+				_ = tx.QueryRowContext(ctx, `SELECT account_id FROM boxes WHERE account_id > 0 ORDER BY id ASC LIMIT 1`).Scan(&payload.AccountID)
 			}
 		}
 
@@ -575,24 +575,35 @@ func (e *Engine) flushOutbox(ctx context.Context, respectBackoff bool) (OutboxFl
 	if e == nil || e.store == nil || e.closed.Load() {
 		return OutboxFlushResult{}, nil
 	}
+	res, sentSucceeded, err := e.flushOutboxLocked(ctx, respectBackoff)
+	if sentSucceeded && e.syncer != nil && ctx.Err() == nil && !e.closed.Load() {
+		refreshCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		e.syncer.SyncSentBestEffort(refreshCtx, false)
+		cancel()
+	}
+	return res, err
+}
+
+func (e *Engine) flushOutboxLocked(ctx context.Context, respectBackoff bool) (OutboxFlushResult, bool, error) {
 	e.outboxMu.Lock()
 	defer e.outboxMu.Unlock()
 
 	if e.closed.Load() || ctx.Err() != nil {
-		return OutboxFlushResult{}, ctx.Err()
+		return OutboxFlushResult{}, false, ctx.Err()
 	}
 
 	e.RecoverStaleInFlightSends(ctx)
 
 	items, err := e.store.PendingMutations(ctx, "pending")
 	if err != nil {
-		return OutboxFlushResult{}, err
+		return OutboxFlushResult{}, false, err
 	}
 	var result OutboxFlushResult
 	if len(items) == 0 {
-		return result, nil
+		return result, false, nil
 	}
 
+	sentSucceeded := false
 	coalescedIDs := make(map[int64]bool)
 	now := time.Now().UTC()
 
@@ -603,7 +614,7 @@ func (e *Engine) flushOutbox(ctx context.Context, respectBackoff bool) (OutboxFl
 		// Reload latest row state in case an earlier RemapTempFolderID updated payload/folder_id.
 		latestItems, lErr := e.store.PendingMutations(ctx, "pending")
 		if lErr != nil {
-			return result, lErr
+			return result, sentSucceeded, lErr
 		}
 		var m *store.PendingMutationRecord
 		for i := range latestItems {
@@ -636,7 +647,7 @@ func (e *Engine) flushOutbox(ctx context.Context, respectBackoff bool) (OutboxFl
 		result.Processed++
 		if isSendMutationKind(m.Kind) {
 			if err := e.store.MarkMutationInFlight(ctx, m.ID); err != nil {
-				return result, err
+				return result, sentSucceeded, err
 			}
 			sendRes, sendErr := e.executeOutboxSend(ctx, p)
 			if sendErr == nil {
@@ -649,6 +660,7 @@ func (e *Engine) flushOutbox(ctx context.Context, respectBackoff bool) (OutboxFl
 					_ = e.InvalidateTopic(ctx, realTopicID, "")
 				}
 				result.Succeeded++
+				sentSucceeded = true
 				e.scheduleNotify(ChangeEvent{Kind: "outbox", TopicID: realTopicID, Reason: "flushed"}, true)
 				e.scheduleNotify(ChangeEvent{Kind: "mutation", TopicID: realTopicID, Reason: "send"}, true)
 				continue
@@ -744,7 +756,7 @@ func (e *Engine) flushOutbox(ctx context.Context, respectBackoff bool) (OutboxFl
 
 	remaining, _ := e.store.ActiveOutboxCount(ctx)
 	result.Remaining = remaining
-	return result, nil
+	return result, sentSucceeded, nil
 }
 
 func (e *Engine) tryCoalesceMutation(ctx context.Context, m store.PendingMutationRecord, p store.OutboxPayload, all []store.PendingMutationRecord, coalescedIDs map[int64]bool) bool {

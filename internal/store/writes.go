@@ -115,6 +115,88 @@ func (s *Store) CommitBoxPage(ctx context.Context, c BoxPageCommit) error {
 	})
 }
 
+// CommitSentPage atomically upserts the synthetic sentbox row in boxes, upserts
+// Sent postings (preserving existing Imbox/Trailbox rows for shared topic_ids),
+// marks already-hydrated topics hydrated=1, optionally reconciles stale sentbox
+// rows on full sync completion, re-applies active outbox overlays, and updates FTS.
+func (s *Store) CommitSentPage(ctx context.Context, c SentPageCommit) error {
+	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		active, err := loadActiveOutboxTx(ctx, tx)
+		if err != nil {
+			return err
+		}
+		syncGen := c.SyncGen
+		if syncGen == 0 {
+			if scanErr := tx.QueryRowContext(ctx, `SELECT sync_gen FROM boxes WHERE id = ?`, SentBoxID).Scan(&syncGen); scanErr != nil && !errors.Is(scanErr, sql.ErrNoRows) {
+				return scanErr
+			}
+		}
+		if _, execErr := tx.ExecContext(ctx, `
+			INSERT INTO boxes(id, account_id, kind, name, next_history_url, next_incremental_url, feed_since, feed_version, sync_gen, fully_synced, synced_at)
+			VALUES(?, 0, ?, 'Sent', ?, '', '', '', ?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET
+				kind = excluded.kind,
+				name = excluded.name,
+				next_history_url = excluded.next_history_url,
+				sync_gen = MAX(boxes.sync_gen, excluded.sync_gen),
+				fully_synced = excluded.fully_synced,
+				synced_at = COALESCE(NULLIF(excluded.synced_at, ''), boxes.synced_at)
+		`, SentBoxID, BoxKindSent, c.NextHistoryURL, syncGen, boolToInt(c.FullySynced), c.SyncedAt); execErr != nil {
+			return fmt.Errorf("upsert sentbox: %w", execErr)
+		}
+
+		touched, err := upsertPostingsTx(ctx, tx, c.Postings, syncGen)
+		if err != nil {
+			return err
+		}
+		if len(c.Postings) > 0 {
+			updStmt, updErr := tx.PrepareContext(ctx, `UPDATE postings SET updated_at = ? WHERE id = ? AND updated_at <> ?`)
+			if updErr != nil {
+				return updErr
+			}
+			for _, p := range c.Postings {
+				if p.ActiveAt != "" {
+					if _, execErr := updStmt.ExecContext(ctx, p.ActiveAt, p.ID, p.ActiveAt); execErr != nil {
+						_ = updStmt.Close()
+						return execErr
+					}
+				}
+			}
+			_ = updStmt.Close()
+
+			if _, hErr := tx.ExecContext(ctx, `
+				UPDATE postings SET hydrated = 1
+				WHERE box_kind = 'sentbox' AND hydrated = 0 AND topic_id > 0
+				  AND EXISTS (SELECT 1 FROM entries e WHERE e.topic_id = postings.topic_id AND e.has_body = 1)
+			`); hErr != nil {
+				return hErr
+			}
+		}
+
+		if c.Reconcile && syncGen > 0 {
+			where := `box_kind = 'sentbox' AND box_id = ? AND resync_gen < ?`
+			if inList := formatIDInList(active.postingIDs); inList != "" {
+				where += ` AND id NOT IN (` + inList + `)`
+			}
+			pruned, qErr := queryInt64sTx(ctx, tx, `SELECT DISTINCT topic_id FROM postings WHERE `+where+` AND topic_id > 0`, SentBoxID, syncGen)
+			if qErr != nil {
+				return qErr
+			}
+			if _, delErr := tx.ExecContext(ctx, `DELETE FROM postings WHERE `+where, SentBoxID, syncGen); delErr != nil {
+				return delErr
+			}
+			if pruneErr := pruneOrphanedFTSTx(ctx, tx, pruned); pruneErr != nil {
+				return pruneErr
+			}
+		}
+
+		if overlayErr := reapplyOutboxOverlaysTx(ctx, tx, active); overlayErr != nil {
+			return overlayErr
+		}
+		return rebuildFTSSetTx(ctx, tx, touched)
+	})
+}
+
 func (s *Store) ApplyFeedBatch(ctx context.Context, b FeedBatchCommit) error {
 	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
 		active, err := loadActiveOutboxTx(ctx, tx)
@@ -476,7 +558,7 @@ func rebuildFTSForTopicTx(ctx context.Context, tx *sql.Tx, topicID int64) error 
 		return nil
 	}
 	var subject, senderName, senderEmail, summary string
-	if err := tx.QueryRowContext(ctx, `SELECT subject, sender_name, sender_email, summary FROM postings WHERE topic_id = ? LIMIT 1`, topicID).Scan(&subject, &senderName, &senderEmail, &summary); err != nil && !errors.Is(err, sql.ErrNoRows) {
+	if err := tx.QueryRowContext(ctx, `SELECT subject, sender_name, sender_email, summary FROM postings WHERE topic_id = ? ORDER BY CASE WHEN box_kind = 'sentbox' THEN 1 ELSE 0 END ASC, id DESC LIMIT 1`, topicID).Scan(&subject, &senderName, &senderEmail, &summary); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
 

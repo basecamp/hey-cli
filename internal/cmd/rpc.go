@@ -376,6 +376,17 @@ func (s *rpcServer) dispatch(ctx context.Context, method string, params json.Raw
 		}
 		return eng.ListBox(ctx, p.BoxKind, p.Limit, p.Offset)
 
+	case "box.sync":
+		var p struct {
+			BoxKind  string `json:"box_kind"`
+			LoadMore bool   `json:"load_more"`
+			Full     bool   `json:"full"`
+		}
+		if err := decodeRPCParams(params, &p); err != nil {
+			return nil, err
+		}
+		return eng.SyncBox(ctx, p.BoxKind, p.LoadMore, p.Full)
+
 	case "search":
 		var p struct {
 			Query string `json:"query"`

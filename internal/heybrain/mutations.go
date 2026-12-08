@@ -61,7 +61,7 @@ func (e *Engine) MovePostings(ctx context.Context, postingIDs []int64, targetBox
 		return nil
 	}
 	canonical := canonicalBoxKind(targetBoxKind)
-	if canonical == "" || canonical == "bubblebox" {
+	if canonical == "" || canonical == "bubblebox" || canonical == store.BoxKindSent {
 		return apierr.ErrUsage("invalid move destination box: " + targetBoxKind)
 	}
 	client, err := e.clientForPostings(ctx, postingIDs)
@@ -263,7 +263,7 @@ func (e *Engine) ScreenSender(ctx context.Context, clearanceID int64, decision s
 	var opts hey.ScreenOptions
 	if status == hey.ClearanceApproved && strings.TrimSpace(targetBoxKind) != "" {
 		canonical := canonicalBoxKind(targetBoxKind)
-		if canonical == "" {
+		if canonical == "" || canonical == store.BoxKindSent {
 			return apierr.ErrUsage("invalid screener destination box: " + targetBoxKind)
 		}
 		boxID, bErr := e.resolveBoxIDForAccount(ctx, client, accID, canonical)

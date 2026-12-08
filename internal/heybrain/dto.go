@@ -107,6 +107,14 @@ type BoxListDTO struct {
 	Items      []PostingDTO `json:"items"`
 }
 
+// BoxSyncResultDTO summarizes an on-demand box.sync / SyncBox call.
+type BoxSyncResultDTO struct {
+	BoxKind    string `json:"box_kind"`
+	Synced     int    `json:"synced"`
+	HasMore    bool   `json:"has_more"`
+	NextCursor string `json:"next_cursor,omitempty"`
+}
+
 // SearchResultDTO holds FTS5 search results.
 type SearchResultDTO struct {
 	Query string       `json:"query"`

@@ -149,6 +149,7 @@ func (ws *WatchSyncer) runMaintenanceLoop() {
 	if !fastMode {
 		_, _ = ws.Engine.DiscoverAndRefreshBoxes(ws.ctx, ws.accounts, false)
 		_, _ = ws.Engine.RefreshClearances(ws.ctx, ws.accounts)
+		ws.Engine.SyncSentBestEffort(ws.ctx, false)
 	}
 	_, _ = ws.Engine.SyncAvatars(ws.ctx)
 	lastAvatarSync := time.Now()
@@ -180,6 +181,7 @@ func (ws *WatchSyncer) runMaintenanceLoop() {
 		} else {
 			if ws.needClearance.Swap(false) {
 				_, _ = ws.Engine.RefreshClearances(ws.ctx, ws.accounts)
+				ws.Engine.SyncSentBestEffort(ws.ctx, false)
 				didWork = true
 			}
 

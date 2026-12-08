@@ -497,7 +497,7 @@ func (s *Syncer) Step(ctx context.Context, accounts []int64, skipTopics map[int6
 			return false, false, 0, bErr
 		}
 		for _, b := range boxes {
-			if b.FullySynced || b.NextHistoryURL == "" {
+			if b.ID <= 0 || b.Kind == store.BoxKindSent || b.FullySynced || b.NextHistoryURL == "" {
 				continue
 			}
 			walkAs := accID
@@ -651,7 +651,7 @@ func (s *Syncer) StepBoxHistory(ctx context.Context, client *hey.Client, boxID i
 	}
 
 	latest, found, err := s.Store.BoxByID(ctx, boxID)
-	if err != nil || !found || latest.FullySynced || latest.NextHistoryURL == "" {
+	if err != nil || !found || latest.ID <= 0 || latest.Kind == store.BoxKindSent || latest.FullySynced || latest.NextHistoryURL == "" {
 		if fl != nil {
 			_ = fl.Unlock()
 		}

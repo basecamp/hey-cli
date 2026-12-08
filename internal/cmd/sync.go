@@ -93,6 +93,7 @@ func (c *syncCommand) run(cmd *cobra.Command, _ []string) error {
 		if clrErr != nil && !errors.Is(clrErr, errIncompleteClearances) {
 			return clrErr
 		}
+		engine.core.SyncSentBestEffort(ctx, c.full)
 
 		skip := make(map[int64]bool)
 		for {
