@@ -183,7 +183,7 @@ func screenedResultFor(clearance generated.Clearance) screenedResult {
 // screenSenders answers the Screener for one sender or many. A single sender goes through
 // the clearance itself, which is what carries the delivery box and the seen and spam
 // options; several go through the bulk endpoint in one request.
-func screenSenders(cmd *cobra.Command, ids []int64, status string, opts hey.ScreenOptions, reverse output.Breadcrumb) error {
+func screenSenders(cmd *cobra.Command, ids []int64, status generated.ClearanceStatus, opts hey.ScreenOptions, reverse output.Breadcrumb) error {
 	if len(ids) == 1 {
 		clearance, err := sdk.Clearances().Screen(cmd.Context(), ids[0], status, opts)
 		if err != nil {
@@ -199,7 +199,7 @@ func screenSenders(cmd *cobra.Command, ids []int64, status string, opts hey.Scre
 	return reportScreened(cmd, clearances, status, reverse)
 }
 
-func reportScreened(cmd *cobra.Command, clearances []generated.Clearance, status string, reverse output.Breadcrumb) error {
+func reportScreened(cmd *cobra.Command, clearances []generated.Clearance, status generated.ClearanceStatus, reverse output.Breadcrumb) error {
 	results := make([]screenedResult, 0, len(clearances))
 	for _, clearance := range clearances {
 		results = append(results, screenedResultFor(clearance))

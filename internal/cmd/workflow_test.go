@@ -222,7 +222,7 @@ func TestWorkflowCreateUsesTheOnlyLinkedAccount(t *testing.T) {
 			if r.Form.Get("workflow[name]") != "Hiring" || r.Form.Get("account_id") != "1" {
 				t.Errorf("form = %v", r.Form)
 			}
-			w.WriteHeader(http.StatusNoContent)
+			heyFormAnswer(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -304,7 +304,7 @@ func TestWorkflowMutationCommands(t *testing.T) {
 				if tt.check != nil {
 					tt.check(t, r.Form)
 				}
-				w.WriteHeader(http.StatusNoContent)
+				heyFormAnswer(w, r)
 			}), tt.args...)
 			if err != nil {
 				t.Fatalf("execute %v: %v", tt.args, err)
@@ -338,7 +338,7 @@ func TestWorkflowAddCreatesAndMovesTheStaging(t *testing.T) {
 				t.Errorf("form = %v", r.Form)
 			}
 		}
-		w.WriteHeader(http.StatusNoContent)
+		heyFormAnswer(w, r)
 	}), "workflow", "add", "4471829", "--to", "8801", "--stage", "5512")
 	if err != nil {
 		t.Fatalf("add to workflow: %v", err)
@@ -352,7 +352,7 @@ func TestWorkflowAddSurfacesStageSelectionError(t *testing.T) {
 	var requests atomic.Int32
 	_, err := runJSONCommand(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if requests.Add(1) == 1 {
-			w.WriteHeader(http.StatusNoContent)
+			heyFormAnswer(w, r)
 			return
 		}
 		http.Error(w, "invalid stage", http.StatusUnprocessableEntity)

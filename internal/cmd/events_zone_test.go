@@ -74,7 +74,7 @@ func zoneServer(t *testing.T, fixture zoneFixture) (http.Handler, *zoneRequests)
 			requests.form = form
 			requests.mu.Unlock()
 			w.WriteHeader(http.StatusCreated)
-			_, _ = io.WriteString(w, `{"id":4821,"title":"Dentist appointment"}`)
+			_, _ = io.WriteString(w, `{"id":4821,"type":"Calendar::Event","title":"Dentist appointment"}`)
 		default:
 			t.Errorf("unexpected request = %s %s", r.Method, r.URL)
 			http.NotFound(w, r)
@@ -404,11 +404,11 @@ func runZoneEdit(t *testing.T, fixture zoneFixture, args ...string) *zoneRequest
 }
 
 const (
-	zonedEventJSON = `{"id":4821,"title":"Dentist appointment","starts_at":"2026-10-14T08:00:00Z","ends_at":"2026-10-14T09:00:00Z",` +
+	zonedEventJSON = `{"id":4821,"type":"Calendar::Event","title":"Dentist appointment","starts_at":"2026-10-14T08:00:00Z","ends_at":"2026-10-14T09:00:00Z",` +
 		`"starts_at_time_zone":"Europe/Zagreb","ends_at_time_zone":"Europe/Zagreb"}`
 	// 14:00Z is 10:00 in New York; a zoneless event is only ever an instant.
-	zonelessEventJSON = `{"id":4821,"title":"Dentist appointment","starts_at":"2026-10-14T14:00:00Z","ends_at":"2026-10-14T15:00:00Z"}`
-	allDayEventJSON   = `{"id":4821,"title":"Dentist appointment","all_day":true,"starts_at":"2026-10-14T00:00:00Z","ends_at":"2026-10-14T00:00:00Z"}`
+	zonelessEventJSON = `{"id":4821,"type":"Calendar::Event","title":"Dentist appointment","starts_at":"2026-10-14T14:00:00Z","ends_at":"2026-10-14T15:00:00Z"}`
+	allDayEventJSON   = `{"id":4821,"type":"Calendar::Event","title":"Dentist appointment","all_day":true,"starts_at":"2026-10-14T00:00:00Z","ends_at":"2026-10-14T00:00:00Z"}`
 )
 
 // A start and an end in zones of their own each keep theirs. A flight leaves New York and
@@ -424,14 +424,14 @@ func TestEventsEditKeepsEachEndsOwnZone(t *testing.T) {
 	}{
 		{
 			name: "flight",
-			event: `{"id":4821,"title":"Flight to London","starts_at":"2026-10-14T22:00:00Z","ends_at":"2026-10-15T05:00:00Z",` +
+			event: `{"id":4821,"type":"Calendar::Event","title":"Flight to London","starts_at":"2026-10-14T22:00:00Z","ends_at":"2026-10-15T05:00:00Z",` +
 				`"starts_at_time_zone":"America/New_York","ends_at_time_zone":"Europe/London"}`,
 			startTime: "18:00", endsAt: "2026-10-15", endTime: "06:00",
 			startZone: "America/New_York", endZone: "Europe/London",
 		},
 		{
 			name: "one end zoned",
-			event: `{"id":4821,"title":"Dentist appointment","starts_at":"2026-10-14T14:00:00Z","ends_at":"2026-10-14T15:00:00Z",` +
+			event: `{"id":4821,"type":"Calendar::Event","title":"Dentist appointment","starts_at":"2026-10-14T14:00:00Z","ends_at":"2026-10-14T15:00:00Z",` +
 				`"starts_at_time_zone":"America/New_York","ends_at_time_zone":"Etc/UTC"}`,
 			startTime: "10:00", endsAt: "2026-10-14", endTime: "15:00",
 			startZone: "America/New_York", endZone: "Etc/UTC",
@@ -522,7 +522,7 @@ func TestEventsEditZonelessEventPlacesASkippedTimeAsHEYDoes(t *testing.T) {
 // clock could land on either side of.
 func TestEventsEditZonelessSeriesKeepsTheStartItWasNotGiven(t *testing.T) {
 	atInstant(t, "2026-07-01T12:00:00Z")
-	series := `{"id":4821,"title":"Night shift handover","recurring":true,"starts_at":"2026-11-01T05:30:00Z","ends_at":"2026-11-01T06:30:00Z",` +
+	series := `{"id":4821,"type":"Calendar::Event","title":"Night shift handover","recurring":true,"starts_at":"2026-11-01T05:30:00Z","ends_at":"2026-11-01T06:30:00Z",` +
 		`"recurrence_schedule":{"kind":"every_week","preset":true}}`
 	handler, requests := zoneServer(t, zoneFixture{accountZone: "America/New_York", event: series})
 	_, err := runJSONCommand(t, handler, "event", "edit", "4821", "2026-11-01", "--end-time", "03:00")
@@ -572,7 +572,7 @@ func TestEventsEditAllDayEventGivenATimeTakesAZone(t *testing.T) {
 // A zoneless event made all-day falls on the account's date: 03:00 UTC on the 15th is the
 // evening of the 14th in New York.
 func TestEventsEditZonelessEventMadeAllDayTakesTheAccountsDate(t *testing.T) {
-	event := `{"id":4821,"title":"Dentist appointment","starts_at":"2026-10-15T03:00:00Z","ends_at":"2026-10-15T03:30:00Z"}`
+	event := `{"id":4821,"type":"Calendar::Event","title":"Dentist appointment","starts_at":"2026-10-15T03:00:00Z","ends_at":"2026-10-15T03:30:00Z"}`
 	requests := runZoneEdit(t, zoneFixture{accountZone: "America/New_York", event: event}, "--all-day")
 	form := requests.written(t)
 	if got := form.Get("calendar_event[starts_at]"); got != "2026-10-14" {
@@ -666,10 +666,10 @@ func TestEventsEditZonelessEventPlacesARepeatedTimeAsHEYDoes(t *testing.T) {
 func TestEventsEditRefusesToMoveAKeptTimeOutOfTheRepeatedHour(t *testing.T) {
 	// 05:30Z is the first 01:30 in New York on 1 November, 06:30Z the second.
 	zoneless := func(start, end string) string {
-		return `{"id":4821,"title":"Night shift handover","starts_at":"` + start + `","ends_at":"` + end + `"}`
+		return `{"id":4821,"type":"Calendar::Event","title":"Night shift handover","starts_at":"` + start + `","ends_at":"` + end + `"}`
 	}
 	zoned := func(start, end string) string {
-		return `{"id":4821,"title":"Night shift handover","starts_at":"` + start + `","ends_at":"` + end + `",` +
+		return `{"id":4821,"type":"Calendar::Event","title":"Night shift handover","starts_at":"` + start + `","ends_at":"` + end + `",` +
 			`"starts_at_time_zone":"America/New_York","ends_at_time_zone":"America/New_York"}`
 	}
 	tests := []struct {
@@ -762,7 +762,7 @@ func TestEventsAddReadsTheIdentityOnceItself(t *testing.T) {
 					writes.Add(1)
 					wantSchedule(t, eventForm(t, r), "2026-10-14", "10:00", "2026-10-14", "11:00", "America/New_York")
 					w.WriteHeader(http.StatusCreated)
-					_, _ = io.WriteString(w, `{"id":4821,"title":"Dentist appointment"}`)
+					_, _ = io.WriteString(w, `{"id":4821,"type":"Calendar::Event","title":"Dentist appointment"}`)
 				default:
 					t.Errorf("unexpected request = %s %s", r.Method, r.URL)
 					http.NotFound(w, r)
@@ -797,7 +797,7 @@ func TestEventsEditKeepsATimeHEYTakesTheLaterOf(t *testing.T) {
 		{start: "2024-02-29T17:30:00Z"},
 	} {
 		t.Run(tt.start, func(t *testing.T) {
-			event := `{"id":4821,"title":"Late call with Aigerim","starts_at":"` + tt.start + `","ends_at":"2024-02-29T20:00:00Z",` +
+			event := `{"id":4821,"type":"Calendar::Event","title":"Late call with Aigerim","starts_at":"` + tt.start + `","ends_at":"2024-02-29T20:00:00Z",` +
 				`"starts_at_time_zone":"Asia/Almaty","ends_at_time_zone":"Asia/Almaty"}`
 			handler, requests := zoneServer(t, zoneFixture{event: event})
 			_, err := runJSONCommand(t, handler, "event", "edit", "4821", "2024-02-29", "--title", "Late call with Aigerim (moved)")
@@ -823,7 +823,7 @@ func TestEventsEditKeepsATimeHEYTakesTheLaterOf(t *testing.T) {
 // dates: a flight leaving Tokyo at 09:00 on the 15th lands in Los Angeles at 18:00 on the
 // 14th, an hour later. Renaming it sends both ends back as they are.
 func TestEventsEditKeepsAnEventThatEndsOnAnEarlierDateElsewhere(t *testing.T) {
-	flight := `{"id":4821,"title":"Flight to Los Angeles","starts_at":"2026-10-15T00:00:00Z","ends_at":"2026-10-15T01:00:00Z",` +
+	flight := `{"id":4821,"type":"Calendar::Event","title":"Flight to Los Angeles","starts_at":"2026-10-15T00:00:00Z","ends_at":"2026-10-15T01:00:00Z",` +
 		`"starts_at_time_zone":"Asia/Tokyo","ends_at_time_zone":"America/Los_Angeles"}`
 	requests := runZoneEdit(t, zoneFixture{event: flight}, "--title", "Flight to Los Angeles (JL62)")
 	form := requests.written(t)
@@ -937,10 +937,10 @@ func TestEventsEditRefusesToDropAKeptTimesSeconds(t *testing.T) {
 func TestEventsEditSaysHowFarARepeatedTimeWouldMove(t *testing.T) {
 	for _, tt := range []struct{ name, day, event, want string }{
 		{name: "New York", day: "2026-11-01", want: "would move it an hour earlier",
-			event: `{"id":4821,"title":"Night shift handover","starts_at":"2026-11-01T06:30:00Z","ends_at":"2026-11-01T07:30:00Z",` +
+			event: `{"id":4821,"type":"Calendar::Event","title":"Night shift handover","starts_at":"2026-11-01T06:30:00Z","ends_at":"2026-11-01T07:30:00Z",` +
 				`"starts_at_time_zone":"America/New_York","ends_at_time_zone":"America/New_York"}`},
 		{name: "Lord Howe", day: "2026-04-05", want: "would move it 30 minutes earlier",
-			event: `{"id":4821,"title":"Night shift handover","starts_at":"2026-04-04T15:15:00Z","ends_at":"2026-04-04T16:30:00Z",` +
+			event: `{"id":4821,"type":"Calendar::Event","title":"Night shift handover","starts_at":"2026-04-04T15:15:00Z","ends_at":"2026-04-04T16:30:00Z",` +
 				`"starts_at_time_zone":"Australia/Lord_Howe","ends_at_time_zone":"Australia/Lord_Howe"}`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1079,8 +1079,8 @@ func TestEventsAddRefusesADefaultHourHEYCannotBeSent(t *testing.T) {
 // days it covered, which made a three-day birthday edited to 23:30 a 25-hour event. --ends-on
 // names the day it ends. A timed event given a new start keeps its own end, days away or not.
 func TestEventsEditDerivesTheEndOfAnAllDayEventMadeTimed(t *testing.T) {
-	threeDays := `{"id":4821,"title":"Team offsite","all_day":true,"starts_at":"2026-10-14T00:00:00Z","ends_at":"2026-10-16T00:00:00Z"}`
-	twoDaysTimed := `{"id":4821,"title":"Team offsite","starts_at":"2026-10-14T08:00:00Z","ends_at":"2026-10-16T10:00:00Z",` +
+	threeDays := `{"id":4821,"type":"Calendar::Event","title":"Team offsite","all_day":true,"starts_at":"2026-10-14T00:00:00Z","ends_at":"2026-10-16T00:00:00Z"}`
+	twoDaysTimed := `{"id":4821,"type":"Calendar::Event","title":"Team offsite","starts_at":"2026-10-14T08:00:00Z","ends_at":"2026-10-16T10:00:00Z",` +
 		`"starts_at_time_zone":"Europe/Zagreb","ends_at_time_zone":"Europe/Zagreb"}`
 	tests := []struct {
 		name, event                                string

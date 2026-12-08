@@ -300,7 +300,7 @@ func TestCollectionMutationCommands(t *testing.T) {
 					return
 				}
 				tt.check(t, r)
-				w.WriteHeader(http.StatusNoContent)
+				heyFormAnswer(w, r)
 			}), tt.args...)
 			if err != nil {
 				t.Fatalf("execute mutation: %v", err)
@@ -316,7 +316,7 @@ func TestCollectionMutationHandlesMultipleTopics(t *testing.T) {
 	var paths []string
 	response, err := runJSONCommand(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		paths = append(paths, r.URL.Path+"?"+r.URL.RawQuery)
-		w.WriteHeader(http.StatusNoContent)
+		heyFormAnswer(w, r)
 	}), "collection", "add", "501", "502", "--to", "12")
 	if err != nil {
 		t.Fatalf("execute add: %v", err)
@@ -368,7 +368,7 @@ func TestCollectionCreateOmitsUnselectedAccount(t *testing.T) {
 			t.Fatal(err)
 		}
 		form = r.Form
-		w.WriteHeader(http.StatusNoContent)
+		heyFormAnswer(w, r)
 	}), "collection", "create", "Kitchen remodel")
 	if err != nil {
 		t.Fatalf("execute create: %v", err)

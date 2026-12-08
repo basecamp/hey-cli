@@ -905,12 +905,12 @@ func TestScreenerShiftFTogglesEmphaticNo(t *testing.T) {
 }
 
 func TestScreenedRowColorsOnlyTheDecisionsItKnows(t *testing.T) {
-	for status, want := range map[string][2]bool{
+	for status, want := range map[generated.ClearanceStatus][2]bool{
 		hey.ClearanceApproved: {true, false},
 		hey.ClearanceDenied:   {false, true},
 		"punting":             {false, false},
 	} {
-		row := screenedScreenerRow(generated.Clearance{Status: generated.ClearanceStatus(status)})
+		row := screenedScreenerRow(generated.Clearance{Status: status})
 		if got := [2]bool{row.approved, row.denied}; got != want {
 			t.Errorf("status %q: approved, denied = %v, want %v", status, got, want)
 		}
@@ -918,7 +918,7 @@ func TestScreenedRowColorsOnlyTheDecisionsItKnows(t *testing.T) {
 }
 
 func TestScreenedLabelNamesAStatusItDoesNotKnow(t *testing.T) {
-	for status, want := range map[string]string{
+	for status, want := range map[generated.ClearanceStatus]string{
 		hey.ClearanceApproved: "Screened in",
 		hey.ClearanceDenied:   "Screened out",
 		"punting":             "punting",
