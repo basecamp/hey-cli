@@ -305,7 +305,7 @@ func TestMailViewCollectionActionUsesTopicNotPostingID(t *testing.T) {
 	var path string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path = r.URL.Path
-		w.WriteHeader(http.StatusNoContent)
+		heyFormAnswer(w, r)
 	}))
 	t.Cleanup(server.Close)
 	client := hey.NewClient(&hey.Config{BaseURL: server.URL}, &hey.StaticTokenProvider{Token: "test-token"}, hey.WithMaxRetries(0))
@@ -671,7 +671,7 @@ func TestMailViewCollectionMutationUsesOneRequest(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
-		w.WriteHeader(http.StatusNoContent)
+		heyFormAnswer(w, r)
 	}))
 	t.Cleanup(server.Close)
 	client := hey.NewClient(&hey.Config{BaseURL: server.URL}, &hey.StaticTokenProvider{Token: "test-token"}, hey.WithMaxRetries(0))

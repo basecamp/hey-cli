@@ -178,11 +178,11 @@ func (s *timeTrackServer) handle(t *testing.T, w http.ResponseWriter, r *http.Re
 	case r.Method == http.MethodGet && r.URL.Path == "/calendar/time_tracks/categories.json":
 		_, _ = w.Write([]byte(`[{"id":31,"title":"Client work"},{"id":32,"title":"Planning"}]`))
 	case r.Method == http.MethodPost && r.URL.Path == "/calendar/time_tracks/categories":
-		w.WriteHeader(http.StatusNoContent)
+		heyFormAnswer(w, r)
 	case r.Method == http.MethodPatch && r.URL.Path == "/calendar/time_tracks/categories/31":
-		w.WriteHeader(http.StatusNoContent)
+		heyFormAnswer(w, r)
 	case r.Method == http.MethodDelete && r.URL.Path == "/calendar/time_tracks/categories/31":
-		w.WriteHeader(http.StatusNoContent)
+		heyFormAnswer(w, r)
 	default:
 		t.Logf("unhandled %s %s", r.Method, r.URL.Path)
 		http.NotFound(w, r)

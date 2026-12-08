@@ -156,7 +156,11 @@ func mailWithTestServer(t *testing.T, status int) (*mailView, *recordedMailReque
 			} else {
 				_ = json.NewDecoder(r.Body).Decode(&recorded.body)
 			}
-			w.WriteHeader(status)
+			if status == http.StatusNoContent {
+				heyFormAnswer(w, r)
+			} else {
+				w.WriteHeader(status)
+			}
 		}
 	}))
 	t.Cleanup(server.Close)

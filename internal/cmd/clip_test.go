@@ -270,11 +270,9 @@ func TestClipCommandsForwardTheSelectedAccountContext(t *testing.T) {
 		case r.Method == http.MethodGet && r.URL.Path == "/messages/987.json":
 			writeClipSource(t, w, 987, "Keep this", "")
 		case r.Method == http.MethodPost && r.URL.Path == "/clips":
-			w.Header().Set("Location", "/clips")
-			w.WriteHeader(http.StatusFound)
+			w.WriteHeader(http.StatusOK)
 		case r.Method == http.MethodDelete && r.URL.Path == "/clips/44":
-			w.Header().Set("Location", "/clips")
-			w.WriteHeader(http.StatusFound)
+			w.WriteHeader(http.StatusOK)
 		default:
 			http.NotFound(w, r)
 		}
@@ -332,8 +330,7 @@ func clipCreateHandler(t *testing.T, entryID int64, source string, validate func
 			if validate != nil {
 				validate(r)
 			}
-			w.Header().Set("Location", "/clips")
-			w.WriteHeader(http.StatusFound)
+			w.WriteHeader(http.StatusOK)
 		default:
 			t.Errorf("unexpected request = %s %s", r.Method, r.URL.Path)
 			http.NotFound(w, r)
@@ -363,7 +360,6 @@ func clipMutationHandler(t *testing.T, method, path string, validate func(*http.
 		if validate != nil {
 			validate(r)
 		}
-		w.Header().Set("Location", "/clips")
-		w.WriteHeader(http.StatusFound)
+		w.WriteHeader(http.StatusOK)
 	})
 }

@@ -71,7 +71,7 @@ func occurrenceServer(t *testing.T, date, day, firstDay string, onPatch func(t *
 		case r.Method == http.MethodPatch && r.URL.Path == "/calendar/events/4821/occurrences/"+date+".json":
 			writes.Add(1)
 			onPatch(t, eventForm(t, r))
-			_, _ = io.WriteString(w, `{"id":9001,"parent_id":4821,"occurrence_id":"4821_`+date+`","title":"Design review (moved)"}`)
+			_, _ = io.WriteString(w, `{"id":9001,"type":"Calendar::Event","parent_id":4821,"occurrence_id":"4821_`+date+`","title":"Design review (moved)"}`)
 		default:
 			t.Errorf("unexpected request = %s %s", r.Method, r.URL)
 			http.NotFound(w, r)
@@ -690,7 +690,7 @@ func TestEventsEditWholeSeriesIsUnchangedByTheOccurrenceFlags(t *testing.T) {
 			if got := form.Get("calendar_event[description]"); got != "Bring the roadmap" {
 				t.Errorf("description = %q, want the notes sent back", got)
 			}
-			_, _ = io.WriteString(w, `{"id":4821,"title":"Design review (moved)"}`)
+			_, _ = io.WriteString(w, `{"id":4821,"type":"Calendar::Event","title":"Design review (moved)"}`)
 		default:
 			t.Errorf("unexpected request = %s %s", r.Method, r.URL)
 			http.NotFound(w, r)
@@ -733,7 +733,7 @@ func recordingsServer(t *testing.T, calendars string, reads map[string]string, p
 		case r.Method == http.MethodPatch && r.URL.Path == patchPath:
 			writes.Add(1)
 			onPatch(t, eventForm(t, r))
-			_, _ = io.WriteString(w, `{"id":9001,"parent_id":4821}`)
+			_, _ = io.WriteString(w, `{"id":9001,"type":"Calendar::Event","parent_id":4821}`)
 		default:
 			t.Errorf("unexpected request = %s %s", r.Method, r.URL)
 			http.NotFound(w, r)

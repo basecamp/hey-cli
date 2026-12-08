@@ -593,7 +593,7 @@ func TestTimetrackCategoryStyledOutputSanitizesTitles(t *testing.T) {
 			if got := r.Form.Get("category[title]"); got != dangerous {
 				t.Errorf("category title = %q, want unchanged %q", got, dangerous)
 			}
-			w.WriteHeader(http.StatusNoContent)
+			heyFormAnswer(w, r)
 		}), "timetrack", "category", "create", dangerous)
 		if err != nil {
 			t.Fatalf("execute category create: %v", err)
@@ -650,7 +650,7 @@ func TestTimetrackCategoryMutations(t *testing.T) {
 						t.Errorf("category title = %q, want %q", got, tt.title)
 					}
 				}
-				w.WriteHeader(http.StatusNoContent)
+				heyFormAnswer(w, r)
 			}), tt.args...)
 			if err != nil {
 				t.Fatalf("execute %s: %v", tt.name, err)

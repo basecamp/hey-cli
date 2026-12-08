@@ -55,7 +55,7 @@ type screenerRowsAppendedMsg struct {
 type screenerDecisionDoneMsg struct {
 	clearanceID int64
 	name        string
-	status      string
+	status      generated.ClearanceStatus
 	err         error
 }
 
@@ -632,7 +632,7 @@ func (v *screenerView) requestScreened() tea.Cmd {
 	return v.fetchScreened(v.requestID)
 }
 
-func (v *screenerView) screen(status string) tea.Cmd {
+func (v *screenerView) screen(status generated.ClearanceStatus) tea.Cmd {
 	if v.tab != screenerPendingTab {
 		return nil
 	}
@@ -645,7 +645,7 @@ func (v *screenerView) screen(status string) tea.Cmd {
 
 // screenRow answers Yes or No for one sender: the one under the cursor, or the one open
 // in the preview.
-func (v *screenerView) screenRow(row screenerRow, status string) tea.Cmd {
+func (v *screenerView) screenRow(row screenerRow, status generated.ClearanceStatus) tea.Cmd {
 	clearanceID, name := row.id, screenerRowName(row)
 	v.mutations++
 	v.notice = ""
@@ -814,7 +814,7 @@ func pendingScreenerRow(clearance generated.Clearance) screenerRow {
 // screenedScreenerRow is a one-line row: the label already carries the address,
 // so unlike a pending row there is no subject line under it.
 func screenedScreenerRow(clearance generated.Clearance) screenerRow {
-	verdict := screenedLabel(string(clearance.Status))
+	verdict := screenedLabel(clearance.Status)
 	trailing := verdict
 	if decided := formatDisplayDate(clearance.UpdatedAt); decided != "" {
 		trailing += " · " + decided
@@ -845,18 +845,18 @@ func clearanceEntryParts(clearance generated.Clearance) (subject, summary string
 // the same decision mid-sentence, as the toast speaks it ("Jane screened in").
 // ClearanceStatus is an open enum, so a status HEY adds later is shown as HEY
 // named it, sanitized, rather than read as a decision it may not be.
-func screenedLabel(status string) string {
+func screenedLabel(status generated.ClearanceStatus) string {
 	switch status {
 	case hey.ClearanceDenied:
 		return "Screened out"
 	case hey.ClearanceApproved:
 		return "Screened in"
 	default:
-		return terminal.SanitizeLine(status)
+		return terminal.SanitizeLine(string(status))
 	}
 }
 
-func screenedVerb(status string) string {
+func screenedVerb(status generated.ClearanceStatus) string {
 	return strings.ToLower(screenedLabel(status))
 }
 
