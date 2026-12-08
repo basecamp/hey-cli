@@ -142,8 +142,11 @@ func parseWholeLineLink(line string) (label, dest string, ok bool) {
 func (m *markdownizer) walk(n *html.Node) {
 	switch n.Type { //nolint:exhaustive // only text and element nodes carry content
 	case html.TextNode:
-		m.writeText(n.Data)
+		m.writeText(stripTagSmuggling(n.Data))
 	case html.ElementNode:
+		if elementHidesPromptText(n, nil) {
+			return
+		}
 		m.element(n)
 	default:
 		m.children(n)

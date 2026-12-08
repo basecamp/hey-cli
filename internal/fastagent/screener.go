@@ -114,6 +114,17 @@ func (a *Agent) classifyScreenerItemTier0(ctx context.Context, item ScreenItem, 
 		}
 	}
 
+	// When the user supplied custom Screener instructions, skip generic keyword
+	// auto-classification and defer to the LLM / human review so custom rules are honored.
+	if strings.TrimSpace(instructions) != "" {
+		return ScreenDecision{
+			ClearanceID: item.ClearanceID,
+			Decision:    "ask_human",
+			Confidence:  "low",
+			Reason:      "Deferred for custom Screener instructions.",
+		}
+	}
+
 	blob := strings.ToLower(item.SenderName + " " + emailLower + " " + item.Subject + " " + item.Summary + " " + clipStr(item.Body, 800))
 
 	// 2. Check deny / cold-sales heuristics.
@@ -170,31 +181,13 @@ func (a *Agent) classifyScreenerItemTier0(ctx context.Context, item ScreenItem, 
 		}
 	}
 
-	// 5. Personal / direct human heuristic (reply subject or personal free-mail domain + conversational body).
-	subjLower := strings.ToLower(strings.TrimSpace(item.Subject))
-	if strings.HasPrefix(subjLower, "re:") || strings.Contains(blob, "calendar notice") || strings.Contains(blob, "invitation") {
-		return ScreenDecision{
-			ClearanceID: item.ClearanceID,
-			Decision:    "imbox",
-			Confidence:  "medium",
-			Reason:      "Direct thread/calendar notice belongs in Imbox.",
-		}
-	}
-	if freeMailDomains[domain] && !strings.Contains(blob, "unsubscribe") && item.SenderName != "" {
-		return ScreenDecision{
-			ClearanceID: item.ClearanceID,
-			Decision:    "imbox",
-			Confidence:  "medium",
-			Reason:      "Personal sender address with direct message.",
-		}
-	}
-
-	_ = instructions
+	// Never auto-approve unscreened senders into Imbox on easily forged subject/body
+	// signals (e.g. "Re:", "invitation", freemail domains); require history or human/LLM review.
 	return ScreenDecision{
 		ClearanceID: item.ClearanceID,
 		Decision:    "ask_human",
 		Confidence:  "low",
-		Reason:      "Unfamiliar sender without clear newsletter, receipt, or personal signals.",
+		Reason:      "Unfamiliar sender without clear newsletter or receipt signals.",
 	}
 }
 

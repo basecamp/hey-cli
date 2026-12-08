@@ -264,6 +264,7 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(newSyncCommand().cmd)
 	root.AddCommand(newAgentCommand())
 	root.AddCommand(newRPCCommand().cmd)
+	root.AddCommand(newDBCommand())
 	root.AddCommand(newSyntheticCommand())
 	root.AddCommand(newSeenCommand().cmd)
 	root.AddCommand(newUnseenCommand().cmd)

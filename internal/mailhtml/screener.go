@@ -27,10 +27,18 @@ func ScreenerExcerpt(raw string, maxChars int) string {
 	var sb strings.Builder
 	sb.Grow(len(raw))
 	for _, r := range raw {
-		switch r {
-		case '\u200B', '\u200C', '\u200D', '\u00AD', '\u034F', '\u2060', '\uFEFF', '\r':
+		switch {
+		case r == '\u200B' || r == '\u200C' || r == '\u200D' || r == '\u00AD' || r == '\u034F' || r == '\u2060' || r == '\uFEFF' || r == '\r':
 			continue
-		case '\u00A0':
+		case r >= 0xE0000 && r <= 0xE007F:
+			continue
+		case r >= 0xE0100 && r <= 0xE01EF:
+			continue
+		case (r >= 0x202A && r <= 0x202E) || (r >= 0x2066 && r <= 0x2069) || r == 0x061C || r == 0x200E || r == 0x200F:
+			continue
+		case (r < 0x20 && r != '\n' && r != '\t') || (r >= 0x7F && r <= 0x9F):
+			continue
+		case r == '\u00A0':
 			sb.WriteByte(' ')
 		default:
 			sb.WriteRune(r)

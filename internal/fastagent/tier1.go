@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -94,10 +95,22 @@ type omarchyStatusFile struct {
 	} `json:"models"`
 }
 
+func isAllowedLocalLLMURL(raw string) bool {
+	if os.Getenv("HEY_ALLOW_REMOTE_LLM") == "1" {
+		return true
+	}
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	return host == "127.0.0.1" || host == "localhost" || host == "::1"
+}
+
 func (c *localLLMClient) discoverEndpoint(ctx context.Context, reqOverride string) (discoveredEndpoint, bool) {
-	// 1. Explicit per-request override, engine override, or HEY_LOCAL_LLM_URL env var.
+	// 1. Explicit per-request override, engine override, or HEY_LOCAL_LLM_URL env var (loopback only by default).
 	for _, cand := range []string{reqOverride, c.getOverrideURL(), os.Getenv("HEY_LOCAL_LLM_URL")} {
-		if trimmed := strings.TrimSpace(cand); trimmed != "" {
+		if trimmed := strings.TrimSpace(cand); trimmed != "" && isAllowedLocalLLMURL(trimmed) {
 			return discoveredEndpoint{
 				ChatURL: normalizeChatCompletionsURL(trimmed),
 				Model:   strings.TrimSpace(os.Getenv("HEY_LOCAL_LLM_MODEL")),
