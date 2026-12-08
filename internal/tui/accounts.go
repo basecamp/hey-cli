@@ -102,8 +102,9 @@ func switchMailAccount(ctx context.Context, root *hey.Client, account mailAccoun
 }
 
 func tuiAccountAccessible(account generated.Account) bool {
-	return account.Status == "active" ||
-		(account.Status == "inactive" && (account.Purpose == "work" || account.Purpose == "domains"))
+	return account.Status == generated.AccountStatusActive ||
+		(account.Status == generated.AccountStatusInactive &&
+			(account.Purpose == generated.AccountPurposeWork || account.Purpose == generated.AccountPurposeDomains))
 }
 
 func tuiAccountEmail(users []generated.User, accountID int64) string {
