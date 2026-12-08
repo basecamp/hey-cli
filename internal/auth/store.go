@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/zalando/go-keyring"
@@ -87,14 +89,24 @@ type Credentials struct {
 	GrantedAt int64 `json:"granted_at,omitempty"`
 }
 
+// CredentialStore abstracts secure secret persistence for hosts (such as
+// AndroidKeyStore via gomobile) that provide their own encrypted storage.
+type CredentialStore interface {
+	Get(service, user string) (string, error)
+	Set(service, user, secret string) error
+	Delete(service, user string) error
+}
+
 // Store handles credential storage, preferring system keychain.
 type Store struct {
 	initOnce    sync.Once
 	useKeyring  bool
 	noKeyring   bool
+	customStore bool
 	fallbackDir string
 	keyring     credentialKeyring
 	lockMu      sync.Mutex
+	authEpoch   uint64 // guarded by s.lock()
 }
 
 // NewStore creates a credential store. Keyring availability is probed lazily
@@ -109,6 +121,48 @@ func NewStore(fallbackDir string) *Store {
 			delete: keyring.Delete,
 		},
 	}
+}
+
+// NewStoreWithCredentialStore creates a Store backed by a caller-supplied
+// CredentialStore, bypassing system keyring probing. If cs is nil, it falls
+// back to NewStore(fallbackDir).
+func NewStoreWithCredentialStore(fallbackDir string, cs CredentialStore) *Store {
+	if cs == nil {
+		return NewStore(fallbackDir)
+	}
+	s := &Store{
+		fallbackDir: fallbackDir,
+		useKeyring:  true,
+		customStore: true,
+		keyring: credentialKeyring{
+			get: func(service, user string) (string, error) {
+				secret, err := cs.Get(service, user)
+				if err != nil {
+					if isNotFoundStoreError(err) {
+						return "", keyring.ErrNotFound
+					}
+					return "", err
+				}
+				return secret, nil
+			},
+			set: cs.Set,
+			delete: func(service, user string) error {
+				err := cs.Delete(service, user)
+				if err != nil && isNotFoundStoreError(err) {
+					return nil
+				}
+				return err
+			},
+		},
+	}
+	s.initOnce.Do(func() {})
+	return s
+}
+
+func isNotFoundStoreError(err error) bool {
+	return errors.Is(err, ErrCredentialsNotFound) ||
+		errors.Is(err, keyring.ErrNotFound) ||
+		err.Error() == ErrCredentialsNotFound.Error()
 }
 
 func (s *Store) ensureInit() {
@@ -166,6 +220,24 @@ func (s *Store) Save(origin string, creds *Credentials) error {
 	}
 	defer unlock()
 
+	s.bumpEpochLocked()
+	return s.save(origin, creds)
+}
+
+// SaveIfEpoch stores credentials for origin only if the store's authEpoch still
+// equals expectedEpoch, preventing in-flight OAuth exchanges from outliving a
+// concurrent Logout, CancelLogin, or replacement sign-in across managers/stores.
+func (s *Store) SaveIfEpoch(origin string, creds *Credentials, expectedEpoch uint64) error {
+	unlock, err := s.lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	if s.readEpochLocked() != expectedEpoch {
+		return ErrLoginCancelled
+	}
+	s.bumpEpochLocked()
 	return s.save(origin, creds)
 }
 
@@ -177,7 +249,35 @@ func (s *Store) Delete(origin string) error {
 	}
 	defer unlock()
 
+	s.bumpEpochLocked()
 	return s.delete(origin)
+}
+
+func (s *Store) authEpochPath() string {
+	return filepath.Join(s.fallbackDir, "auth_epoch")
+}
+
+func (s *Store) readEpochLocked() uint64 {
+	ep := s.authEpoch
+	if s.fallbackDir != "" {
+		if data, err := os.ReadFile(s.authEpochPath()); err == nil {
+			if n, pErr := strconv.ParseUint(strings.TrimSpace(string(data)), 10, 64); pErr == nil && n > ep {
+				ep = n
+				s.authEpoch = n
+			}
+		}
+	}
+	return ep
+}
+
+func (s *Store) bumpEpochLocked() {
+	next := s.readEpochLocked() + 1
+	s.authEpoch = next
+	if s.fallbackDir != "" {
+		if err := os.MkdirAll(s.fallbackDir, 0700); err == nil {
+			_ = os.WriteFile(s.authEpochPath(), []byte(strconv.FormatUint(next, 10)), 0600)
+		}
+	}
 }
 
 // load, save and delete are the unlocked set, for a caller already holding the lock over
@@ -352,4 +452,168 @@ func (s *Store) MigrateToKeyring() error {
 func (s *Store) UsingKeyring() bool {
 	s.ensureInit()
 	return s.useKeyring
+}
+
+func (s *Store) getSecretLocked(secretKey string) (string, error) {
+	if s.useKeyring {
+		val, gErr := s.keyring.get(serviceName, secretKey)
+		if errors.Is(gErr, keyring.ErrNotFound) {
+			return "", ErrCredentialsNotFound
+		}
+		if gErr != nil {
+			return "", fmt.Errorf("read secret from system keyring: %w", classifyKeyringError(gErr))
+		}
+		return val, nil
+	}
+
+	all, err := s.loadSecretsFile()
+	if err != nil {
+		return "", err
+	}
+	val, ok := all[secretKey]
+	if !ok {
+		return "", ErrCredentialsNotFound
+	}
+	return val, nil
+}
+
+func (s *Store) setSecret(secretKey, value string) error {
+	unlock, err := s.lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	s.bumpEpochLocked()
+	s.ensureInit()
+	if s.useKeyring {
+		return s.keyring.set(serviceName, secretKey, value)
+	}
+
+	all, err := s.loadSecretsFile()
+	if err != nil {
+		return err
+	}
+	all[secretKey] = value
+	return s.saveSecretsFile(all)
+}
+
+func (s *Store) deleteSecret(secretKey string) error {
+	unlock, err := s.lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	s.bumpEpochLocked()
+	s.ensureInit()
+	return s.deleteSecretLocked(secretKey)
+}
+
+func (s *Store) deleteSecretLocked(secretKey string) error {
+	if s.useKeyring {
+		delErr := s.keyring.delete(serviceName, secretKey)
+		if delErr != nil && isNotFoundStoreError(delErr) {
+			return nil
+		}
+		return delErr
+	}
+
+	all, err := s.loadSecretsFile()
+	if err != nil {
+		return err
+	}
+	if _, ok := all[secretKey]; !ok {
+		return nil
+	}
+	delete(all, secretKey)
+	return s.saveSecretsFile(all)
+}
+
+// takeSecret reads, validates, and deletes secretKey under the shared store lock,
+// returning the store authEpoch captured atomically at consumption time.
+func (s *Store) takeSecret(secretKey string, validate func(raw string) (deleteOnErr bool, err error)) (string, uint64, error) {
+	unlock, err := s.lock()
+	if err != nil {
+		return "", 0, err
+	}
+	defer unlock()
+
+	s.ensureInit()
+	raw, err := s.getSecretLocked(secretKey)
+	if err != nil {
+		return "", 0, err
+	}
+	deleteOnErr, err := validate(raw)
+	if err != nil {
+		if deleteOnErr {
+			_ = s.deleteSecretLocked(secretKey)
+		}
+		return "", 0, err
+	}
+	if delErr := s.deleteSecretLocked(secretKey); delErr != nil {
+		return "", 0, delErr
+	}
+	return raw, s.readEpochLocked(), nil
+}
+
+func (s *Store) secretsFilePath() string {
+	return filepath.Join(s.fallbackDir, "pending_logins.json")
+}
+
+func (s *Store) loadSecretsFile() (map[string]string, error) {
+	data, err := os.ReadFile(s.secretsFilePath())
+	if err != nil {
+		if os.IsNotExist(err) {
+			return make(map[string]string), nil
+		}
+		return nil, err
+	}
+	var all map[string]string
+	if err := json.Unmarshal(data, &all); err != nil {
+		return nil, err
+	}
+	if all == nil {
+		all = make(map[string]string)
+	}
+	return all, nil
+}
+
+func (s *Store) saveSecretsFile(all map[string]string) error {
+	if err := os.MkdirAll(s.fallbackDir, 0700); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(all, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmpFile, err := os.CreateTemp(s.fallbackDir, "pending-*.json.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmpFile.Name()
+	if _, err := tmpFile.Write(data); err != nil {
+		_ = tmpFile.Close()
+		_ = os.Remove(tmpPath) //nolint:gosec // G703: path from os.CreateTemp
+		return err
+	}
+	if err := tmpFile.Chmod(0600); err != nil {
+		_ = tmpFile.Close()
+		_ = os.Remove(tmpPath) //nolint:gosec // G703: path from os.CreateTemp
+		return err
+	}
+	if err := tmpFile.Close(); err != nil {
+		_ = os.Remove(tmpPath) //nolint:gosec // G703: path from os.CreateTemp
+		return err
+	}
+	destPath := s.secretsFilePath()
+	if err := os.Rename(tmpPath, destPath); err != nil { //nolint:gosec // G703: paths constructed internally
+		if runtime.GOOS == "windows" {
+			_ = os.Remove(destPath)
+			return os.Rename(tmpPath, destPath) //nolint:gosec // G703: same
+		}
+		_ = os.Remove(tmpPath) //nolint:gosec // G703: path from os.CreateTemp
+		return err
+	}
+	return nil
 }

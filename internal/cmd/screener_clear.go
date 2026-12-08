@@ -5,6 +5,7 @@ import (
 
 	"github.com/basecamp/hey-cli/internal/apierr"
 	"github.com/basecamp/hey-cli/internal/output"
+	"github.com/basecamp/hey-cli/internal/store"
 )
 
 type screenerClearCommand struct {
@@ -35,6 +36,13 @@ func (c *screenerClearCommand) run(cmd *cobra.Command, _ []string) error {
 	if err := sdk.Clearances().Punt(cmd.Context()); err != nil {
 		return apierr.FromSDK(err)
 	}
+	writeThroughStore(cmd.Context(), func(s *store.Store) {
+		var accID int64
+		if scopedID, ok := sdk.AccountID(); ok && scopedID > 0 {
+			accID = scopedID
+		}
+		_ = s.ReplaceClearances(cmd.Context(), accID, nil)
+	})
 	return writeMutationLine(cmd,
 		"Screener cleared. What was waiting goes to Trash; each sender is screened again on their next email.",
 		"Screener cleared",

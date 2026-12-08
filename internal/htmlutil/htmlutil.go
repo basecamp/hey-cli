@@ -11,20 +11,34 @@ import (
 	attachmentfiles "github.com/basecamp/hey-cli/internal/attachments"
 )
 
-// ToText converts HTML content to plain text, preserving basic structure.
+// ToText converts HTML content to plain text, preserving basic structure while
+// stripping hidden HTML/CSS and invisible Unicode smuggling sequences.
 func ToText(s string) string {
+	text, _ := ToTextInspect(s)
+	return text
+}
+
+// ToTextInspect converts HTML to plain text and reports whether hidden text or
+// invisible Unicode smuggling sequences were stripped.
+func ToTextInspect(s string) (string, bool) {
 	doc, err := html.Parse(strings.NewReader(s))
 	if err != nil {
-		return s
+		cleaned, susp := StripInvisibleUnicode(s)
+		return strings.TrimSpace(cleaned), susp
 	}
+	hiddenClasses := collectHiddenClasses(doc)
 	var b strings.Builder
-	walkNode(&b, doc, 0)
+	hasHidden := false
+	walkNodeSafe(&b, doc, 0, hiddenClasses, &hasHidden)
 	// Collapse runs of 3+ newlines into 2
-	result := b.String()
+	result, suspUnicode := StripInvisibleUnicode(b.String())
+	if suspUnicode {
+		hasHidden = true
+	}
 	for strings.Contains(result, "\n\n\n") {
 		result = strings.ReplaceAll(result, "\n\n\n", "\n\n")
 	}
-	return strings.TrimSpace(result)
+	return strings.TrimSpace(result), hasHidden
 }
 
 // MessageSourceText returns the source-backed text carried by HTML message content.
@@ -81,11 +95,17 @@ func ExtractAttachments(s string) []Attachment {
 	return attachments
 }
 
-func walkNode(b *strings.Builder, n *html.Node, depth int) {
+func walkNodeSafe(b *strings.Builder, n *html.Node, depth int, hiddenClasses map[string]bool, hasHidden *bool) {
 	switch n.Type { //nolint:exhaustive // only text and element nodes need handling
 	case html.TextNode:
 		b.WriteString(n.Data)
 	case html.ElementNode:
+		if elementHidesPromptText(n, hiddenClasses) {
+			if hasHidden != nil && subtreeHasNonTrivialText(n) {
+				*hasHidden = true
+			}
+			return
+		}
 		switch n.Data {
 		case "script", "style":
 			return
@@ -95,7 +115,7 @@ func walkNode(b *strings.Builder, n *html.Node, depth int) {
 			if isDecorativeImage(getAttr(n, "width"), getAttr(n, "height")) {
 				return
 			}
-			alt := getAttr(n, "alt")
+			alt, _ := StripInvisibleUnicode(getAttr(n, "alt"))
 			if alt != "" {
 				fmt.Fprintf(b, "[%s]", alt)
 			} else {
@@ -107,7 +127,8 @@ func walkNode(b *strings.Builder, n *html.Node, depth int) {
 				return
 			}
 			if doc := parseEmbeddedActionText(n, depth); doc != nil {
-				walkNode(b, doc, depth+1)
+				nestedHidden := collectHiddenClasses(doc)
+				walkNodeSafe(b, doc, depth+1, nestedHidden, hasHidden)
 			} else if filename := getAttr(n, "filename"); filename != "" {
 				fmt.Fprintf(b, "\n[%s]\n", filename)
 			}
@@ -122,23 +143,24 @@ func walkNode(b *strings.Builder, n *html.Node, depth int) {
 				// whose markup sits in the JSON "content" field. Render it.
 				if att.Content != "" {
 					if doc := parseEmbeddedContent(att.Content, depth); doc != nil {
-						walkNode(b, doc, depth+1)
+						nestedHidden := collectHiddenClasses(doc)
+						walkNodeSafe(b, doc, depth+1, nestedHidden, hasHidden)
 						return
 					}
 				}
 			}
 		case "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote":
 			b.WriteString("\n")
-			walkChildren(b, n, depth)
+			walkChildrenSafe(b, n, depth, hiddenClasses, hasHidden)
 			b.WriteString("\n")
 			return
 		case "li":
 			b.WriteString("\n  • ")
-			walkChildren(b, n, depth)
+			walkChildrenSafe(b, n, depth, hiddenClasses, hasHidden)
 			return
 		case "ul", "ol":
 			b.WriteString("\n")
-			walkChildren(b, n, depth)
+			walkChildrenSafe(b, n, depth, hiddenClasses, hasHidden)
 			b.WriteString("\n")
 			return
 		case "hr":
@@ -146,7 +168,13 @@ func walkNode(b *strings.Builder, n *html.Node, depth int) {
 			return
 		}
 	}
-	walkChildren(b, n, depth)
+	walkChildrenSafe(b, n, depth, hiddenClasses, hasHidden)
+}
+
+func walkChildrenSafe(b *strings.Builder, n *html.Node, depth int, hiddenClasses map[string]bool, hasHidden *bool) {
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		walkNodeSafe(b, c, depth, hiddenClasses, hasHidden)
+	}
 }
 
 type trixAttachment struct {
@@ -347,12 +375,6 @@ func hasAttr(n *html.Node, key string) bool {
 		}
 	}
 	return false
-}
-
-func walkChildren(b *strings.Builder, n *html.Node, depth int) {
-	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		walkNode(b, c, depth)
-	}
 }
 
 // embeddedContentDepthLimit stops a pathological chain of attachments that

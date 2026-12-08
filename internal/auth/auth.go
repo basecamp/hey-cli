@@ -94,8 +94,17 @@ const defaultRefreshHold = 15 * time.Minute
 
 // NewManager creates a new auth manager.
 func NewManager(baseURL string, httpClient *http.Client, configDir string) *Manager {
+	return NewManagerWithStore(baseURL, httpClient, configDir, nil)
+}
+
+// NewManagerWithStore creates an auth manager backed by a caller-supplied
+// CredentialStore. If cs is nil, it falls back to the default store.
+func NewManagerWithStore(baseURL string, httpClient *http.Client, configDir string, cs CredentialStore) *Manager {
 	listenConfig := &net.ListenConfig{}
 	origin := normalizeBaseURL(baseURL)
+	if httpClient == nil {
+		httpClient = http.DefaultClient
+	}
 	return &Manager{
 		baseURL:       origin,
 		issuerURL:     origin,
@@ -104,10 +113,20 @@ func NewManager(baseURL string, httpClient *http.Client, configDir string) *Mana
 		clientID:      oauthClientID,
 		honorEnvToken: true,
 		wait:          sleepContext,
-		store:         NewStore(configDir),
+		store:         NewStoreWithCredentialStore(configDir, cs),
 		httpClient:    httpClient,
 		listen:        listenConfig.Listen,
 	}
+}
+
+// SetClientID overrides the OAuth client ID used for authorization and refresh.
+func (m *Manager) SetClientID(clientID string) {
+	if clientID == "" {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.clientID = clientID
 }
 
 // UseOAuthServer moves sign-in off the base URL: issuerURL authorizes it, tokenURL
@@ -401,12 +420,20 @@ func (m *Manager) LoginWithToken(token string) error {
 		AccessToken: token,
 		OAuthType:   "token",
 	}
-	if m.profile != "" {
-		// Recorded so checkProfileIssuer knows which server a profile's token is for.
-		creds.TokenEndpoint = m.tokenURL + "/oauth/tokens"
+	if m.profile != "" || (m.store != nil && m.store.customStore) {
+		// Recorded so checkProfileIssuer (and mobile hosts) know which server the token is for.
+		creds.TokenEndpoint = resolveTokenEndpoint(m.tokenURL)
 		creds.ResourceURL = m.baseURL
 	}
-	return m.saveCredentials(creds)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if err := m.store.Save(m.storeKey, creds); err != nil {
+		return err
+	}
+	m.cachedCredentials = cloneCredentials(creds)
+	_ = m.store.deleteSecret(pendingLoginKey(m.storeKey))
+	return nil
 }
 
 // OnCredentialCleared registers what to run when the manager clears a credential
@@ -419,16 +446,19 @@ func (m *Manager) OnCredentialCleared(fn func()) {
 	m.credentialCleared = fn
 }
 
-// Logout removes stored credentials.
+// Logout removes stored credentials and performs best-effort cleanup of any
+// mobile pending OAuth login state without letting corrupt pending state block
+// CLI cache clearing once credentials are gone.
 func (m *Manager) Logout() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if err := m.store.Delete(m.storeKey); err != nil {
-		return err
+	credErr := m.store.Delete(m.storeKey)
+	if credErr == nil {
+		m.cachedCredentials = nil
 	}
-	m.cachedCredentials = nil
-	return nil
+	_ = m.store.deleteSecret(pendingLoginKey(m.storeKey))
+	return credErr
 }
 
 // Refresh forces a token refresh.
@@ -500,6 +530,17 @@ func (m *Manager) saveCredentials(creds *Credentials) error {
 	defer m.mu.Unlock()
 
 	if err := m.store.Save(m.storeKey, creds); err != nil {
+		return err
+	}
+	m.cachedCredentials = cloneCredentials(creds)
+	return nil
+}
+
+func (m *Manager) saveCredentialsForEpoch(creds *Credentials, expectedEpoch uint64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if err := m.store.SaveIfEpoch(m.storeKey, creds, expectedEpoch); err != nil {
 		return err
 	}
 	m.cachedCredentials = cloneCredentials(creds)

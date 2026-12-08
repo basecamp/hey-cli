@@ -79,6 +79,9 @@ func newRootCmd() *cobra.Command {
 			if err := validateJQFlags(cmd, jqFlag, jqRequested, idsOnly, countFlag); err != nil {
 				return err
 			}
+			if isSyntheticCommand(cmd) {
+				return nil
+			}
 
 			var err error
 			if commandIgnoresLocalConfig(cmd) {
@@ -172,7 +175,7 @@ func newRootCmd() *cobra.Command {
 			return nil
 		},
 		PersistentPostRunE: func(cmd *cobra.Command, args []string) error {
-			if !isHelpReference(cmd) {
+			if !isHelpReference(cmd) && !isSyntheticCommand(cmd) {
 				maybeRefreshSkills(cmd)
 			}
 			return nil
@@ -258,6 +261,11 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(newTimetrackCommand().cmd)
 	root.AddCommand(newJournalCommand().cmd)
 	root.AddCommand(newWatchCommand().cmd)
+	root.AddCommand(newSyncCommand().cmd)
+	root.AddCommand(newAgentCommand())
+	root.AddCommand(newRPCCommand().cmd)
+	root.AddCommand(newDBCommand())
+	root.AddCommand(newSyntheticCommand())
 	root.AddCommand(newSeenCommand().cmd)
 	root.AddCommand(newUnseenCommand().cmd)
 	root.AddCommand(newMoveCommand().cmd)
@@ -298,7 +306,7 @@ func commandSkipsCredentialMigration(cmd *cobra.Command) bool {
 		return false
 	}
 	switch parts[1] {
-	case "skill":
+	case "skill", "synthetic":
 		return true
 	case "setup":
 		return len(parts) > 2 // the wizard itself persists onboarded; subcommands touch only agent files
@@ -315,9 +323,8 @@ func commandUsesAccountScope(cmd *cobra.Command) bool {
 	switch parts[1] {
 	case "account", "auth", "commands", "config", "doctor", "login", "logout", "profile", "setup", "shell-completion", "skill", "upgrade", "version":
 		return false
-	case "mcp":
-		// hey mcp scopes its own clients, on its own credential (mcp.go): the shared
-		// client the pre-run would scope carries the CLI's.
+	case "agent", "mcp", "rpc", "synthetic":
+		// hey agent, hey mcp, hey rpc, and hey synthetic manage their own scoping without blocking startup.
 		return false
 	default:
 		return true
@@ -325,11 +332,13 @@ func commandUsesAccountScope(cmd *cobra.Command) bool {
 }
 
 func Execute() {
+	start := time.Now()
 	root := newRootCmd()
 
 	err := root.Execute()
 	if errors.Is(err, output.ErrPending) {
 		// The command already wrote its answer: waiting for the person is no failure.
+		logAudit(os.Args, output.ExitPending, time.Since(start))
 		os.Exit(output.ExitPending)
 	}
 	if err != nil {
@@ -344,13 +353,16 @@ func Execute() {
 			}
 			writer = output.New(output.Options{Format: format, JQFilter: jqFlag})
 		}
+		exitCode := output.ExitCodeFor(err)
+		logAudit(os.Args, exitCode, time.Since(start))
 		if writer.IsStyled() && strings.HasPrefix(err.Error(), "Usage:") {
 			fmt.Fprintln(os.Stderr, err.Error())
-			os.Exit(output.ExitCodeFor(err))
+			os.Exit(exitCode)
 		}
 		writer.Err(withProfileMeta(err))
-		os.Exit(output.ExitCodeFor(err))
+		os.Exit(exitCode)
 	}
+	logAudit(os.Args, 0, time.Since(start))
 }
 
 // withProfileMeta names the active profile, and in an experimental build the endpoint, on

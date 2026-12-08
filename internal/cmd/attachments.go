@@ -39,6 +39,7 @@ func newAttachmentCommand() *cobra.Command {
 	}
 	attachment.AddCommand(newAttachmentsCommand().cmd)
 	attachment.AddCommand(newAttachmentsSaveCommand().cmd)
+	attachment.AddCommand(newAttachmentsReadCommand())
 	return attachment
 }
 

@@ -204,6 +204,11 @@ func (c *bulkReplySendCommand) run(cmd *cobra.Command, args []string) error {
 	if delivery == nil {
 		return apierr.ErrAPI(0, "HEY returned an empty bulk reply delivery")
 	}
+	topicIDs := make([]int64, 0, len(entries))
+	for _, entry := range entries {
+		topicIDs = append(topicIDs, entry.TopicID)
+	}
+	invalidateTopicWriteThrough(ctx, topicIDs...)
 
 	skipped := max(len(postingIDs)-len(entries), 0)
 	summary := bulkReplyDeliverySummary(delivery, len(c.attachments), skipped)

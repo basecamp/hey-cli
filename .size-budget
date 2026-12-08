@@ -29,6 +29,14 @@
 # v1.7.0). check-size-budget.sh now charges that signature before it is
 # attached (SIZE_BUDGET_UNSIGNED), so these bounds are against the binary as
 # shipped: ceil(37.04 x 1.15) = 43 and ceil(12.7 x 1.15) = 15.
-stripped_max_mib = 43
-gzip_max_mib = 15
+# Raised for local SQLite + FTS5 store (modernc.org/sqlite): pure-Go SQLite
+# keeps all 10 release targets CGO_ENABLED=0 while supporting WAL mode and
+# FTS5 unicode61. Measured standalone store delta over internal/version
+# (CGO_ENABLED=0, -s -w): +8.46 MiB stripped / +3.60 MiB gzipped (3.03 ->
+# 11.49 MiB stripped, 1.30 -> 4.90 MiB gzipped), bringing the 39.0 MiB /
+# 13.1 MiB baseline binary to ~47.5 MiB stripped / ~16.7 MiB gzipped (~47.9 /
+# ~17.1 MiB with darwin signature allowance). Bounds follow ceil(max x 1.15):
+# ceil(47.9 x 1.15) = 55 and ceil(17.1 x 1.15) = 20.
+stripped_max_mib = 55
+gzip_max_mib = 20
 enforce = true

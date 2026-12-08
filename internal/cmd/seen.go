@@ -7,6 +7,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/basecamp/hey-cli/internal/apierr"
+	"github.com/basecamp/hey-cli/internal/store"
 )
 
 type seenCommand struct {
@@ -43,6 +44,9 @@ func (c *seenCommand) run(cmd *cobra.Command, args []string) error {
 	if err := sdk.Postings().MarkSeen(cmd.Context(), ids); err != nil {
 		return apierr.FromSDK(err)
 	}
+	writeThroughStore(cmd.Context(), func(s *store.Store) {
+		_ = s.MarkSeen(cmd.Context(), ids)
+	})
 
 	return writeMutation(cmd, fmt.Sprintf("%d %s marked as seen", len(ids), threadNoun(len(ids))), nil)
 }
@@ -83,6 +87,9 @@ func (c *unseenCommand) run(cmd *cobra.Command, args []string) error {
 	if err := sdk.Postings().MarkUnseen(cmd.Context(), ids); err != nil {
 		return apierr.FromSDK(err)
 	}
+	writeThroughStore(cmd.Context(), func(s *store.Store) {
+		_ = s.MarkUnseen(cmd.Context(), ids)
+	})
 
 	return writeMutation(cmd, fmt.Sprintf("%d %s marked as unseen", len(ids), threadNoun(len(ids))), nil)
 }

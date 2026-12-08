@@ -516,6 +516,33 @@ calendar line `HEY_CALENDAR_ID`, `HEY_CALENDAR_NAME`, `HEY_RECORDING_ID` and
 `HEY_RECORDING_TYPE` instead of the box and posting fields. Both also take over
 stdout, so the JSON isn't printed as well.
 
+## Local mail store, sync, and audit log
+
+```bash
+hey sync                           # incremental sync of boxes, clearances, bodies, and avatars
+hey sync --full                    # re-walk full mailbox history and reconcile membership
+hey watch --sync                   # keep the local mail store updated continuously
+```
+
+`hey sync` and `hey watch --sync` populate a local SQLite WAL + FTS5 database at
+`~/.local/share/hey/mail.db` (override with `HEY_DB_PATH`) and cache contact avatars under
+`~/.local/share/hey/avatars/` (override with `HEY_AVATARS_DIR`). The database is bound to the
+verified server origin and HEY user ID; switching users requires a separate `HEY_DB_PATH` or
+removing the existing cache. Reading or hydrating threads never marks them seen, and
+organization mutations (`seen`, `unseen`, `move`, `trash`, `spam`, `bubble`, `screener`,
+`reply`, `compose`, `forward`, `thread comment`, `thread update`) write through to `mail.db`
+on success.
+
+The store holds every linked account, whichever account the CLI is set to: each posting
+keeps its own account, and a box all your accounts share is read once, across all of them.
+The account you choose (`--account`, `hey account use`) narrows what the store's reads
+return, never what is synced into it, so switching accounts never leaves one half read.
+Over `hey rpc`, any request can name `"account_id"` (an account's id, or `"all"`) to read
+one account or every one, and `accounts.list` lists the accounts with their local counts.
+
+Set `HEY_AUDIT_LOG=/path/to/cli-audit.jsonl` to opt into appending a JSON line per CLI
+invocation recording timestamp, arguments (with `--token` redacted), exit code, and duration.
+
 ## Calendars
 
 ```bash
