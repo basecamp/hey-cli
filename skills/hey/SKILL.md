@@ -199,7 +199,7 @@ for a mark, or read the destination box for a move. An empty `match` with `next_
 - A send (`compose`, `reply`, `forward`, `draft send`) answers the new message's `id` and the `topic_id` of the thread it landed on; read it with `hey thread read <topic_id>`.
 - `delayed: true` means Undo Send is still holding it, and HEY leaves it out of its thread until it goes out: `hey thread read` shows the thread without it, or answers `not_found` for a thread it started. Wait and read again rather than treating the send as lost.
 - A send HEY refused (usually the account's sending limit) fails with `not_delivered` (exit 7). HEY kept it as a draft, named by `draft_id` in the error; `hey draft send <draft_id>` sends it later. Do not resend the message; that makes a second draft.
-- A `--draft` answer carries the draft ID for `hey draft show|edit|send|delete` and, when the CLI can name it, `app_url`, the draft's page in HEY. The person can also review and send it from any HEY app.
+- A `--draft` answer carries the draft ID for `hey draft show|edit|send|delete`. Link drafts, threads, or World posts with `hey://draft/<id>`, `hey://topic/<id>`, `hey://world/<token>` to open in the app.
 - `hey thread comment <topic_id> -m "..."` adds a note to a thread, which is never emailed but is not private: everyone with access to the thread sees it, HEY for Domains teammates included. The answer lists them in `visible_to`; `--dry-run` answers the same without adding anything. To mail the people on a thread, use `hey reply`.
 - `hey bulk-reply`: run `preview` before `send`. A delivery sent by mistake can be recalled with `hey bulk-reply undo <delivery_id>` while the window is open.
 
