@@ -303,3 +303,82 @@ func escapeSQLiteLike(s string) string {
 	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 	return r.Replace(s)
 }
+
+// PendingMutations lists outbox rows ordered FIFO (id ASC). If statuses is empty, all rows are returned.
+func (s *Store) PendingMutations(ctx context.Context, statuses ...string) ([]PendingMutationRecord, error) {
+	var rows *sql.Rows
+	var err error
+	if len(statuses) == 0 {
+		rows, err = s.db.QueryContext(ctx, `
+			SELECT id, client_op_id, kind, posting_id, topic_id, clearance_id, folder_id, contact_id,
+				payload_json, created_at, attempts, next_retry_at, last_error, status
+			FROM pending_mutations
+			ORDER BY id ASC
+		`)
+	} else {
+		placeholders := make([]string, len(statuses))
+		args := make([]any, len(statuses))
+		for i, st := range statuses {
+			placeholders[i] = "?"
+			args[i] = st
+		}
+		//nolint:gosec // placeholders contains only literal "?" markers
+		rows, err = s.db.QueryContext(ctx, `
+			SELECT id, client_op_id, kind, posting_id, topic_id, clearance_id, folder_id, contact_id,
+				payload_json, created_at, attempts, next_retry_at, last_error, status
+			FROM pending_mutations
+			WHERE status IN (`+strings.Join(placeholders, ",")+`)
+			ORDER BY id ASC
+		`, args...)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("query pending_mutations: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []PendingMutationRecord
+	for rows.Next() {
+		var m PendingMutationRecord
+		if scanErr := rows.Scan(
+			&m.ID, &m.ClientOpID, &m.Kind, &m.PostingID, &m.TopicID, &m.ClearanceID,
+			&m.FolderID, &m.ContactID, &m.PayloadJSON, &m.CreatedAt,
+			&m.Attempts, &m.NextRetryAt, &m.LastError, &m.Status,
+		); scanErr != nil {
+			return nil, scanErr
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// OutboxStatus returns counts and items in pending_mutations.
+func (s *Store) OutboxStatus(ctx context.Context) (OutboxStatusSummary, error) {
+	items, err := s.PendingMutations(ctx)
+	if err != nil {
+		return OutboxStatusSummary{}, err
+	}
+	if items == nil {
+		items = []PendingMutationRecord{}
+	}
+	summary := OutboxStatusSummary{Items: items}
+	for _, m := range items {
+		switch m.Status {
+		case "pending":
+			summary.Pending++
+			summary.TotalActive++
+		case "in_flight":
+			summary.InFlight++
+			summary.TotalActive++
+		case "failed_permanent":
+			summary.FailedPermanent++
+		}
+	}
+	return summary, nil
+}
+
+// ActiveOutboxCount returns the number of pending + in_flight mutations.
+func (s *Store) ActiveOutboxCount(ctx context.Context) (int, error) {
+	var cnt int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pending_mutations WHERE status IN ('pending', 'in_flight')`).Scan(&cnt)
+	return cnt, err
+}

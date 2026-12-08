@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -35,7 +36,8 @@ func newRPCCommand() *rpcCommand {
 		Short: "Run a persistent JSON-RPC worker over stdin/stdout",
 		Long: "Start a persistent line-delimited JSON-RPC worker backed by a single heybrain.Engine instance. " +
 			"Serves sync, the Action Cable watch, local SQLite reads and changes to mail to a desktop client " +
-			"from one long-lived process. The local store holds every linked account.",
+			"from one long-lived process. Changes apply locally at once and wait in an outbox until HEY can be reached. " +
+			"The local store holds every linked account.",
 		Example: "  hey rpc --json",
 		RunE:    rc.run,
 		Args:    cobra.NoArgs,
@@ -97,7 +99,10 @@ func (s *rpcServer) OnStoreChanged(eventJSON string) {
 		return
 	}
 	eventName := "change"
-	if ev.Kind == "sync" {
+	switch ev.Kind {
+	case "outbox":
+		eventName = "outbox"
+	case "sync":
 		eventName = "sync"
 	}
 	s.writeLine(rpcEventEnvelope{
@@ -142,12 +147,14 @@ func (c *rpcCommand) run(cmd *cobra.Command, _ []string) error {
 	}
 	srv.eng = eng
 
+	pendingCount, _ := eng.PendingOutboxCount(ctx)
 	srv.writeLine(rpcEventEnvelope{
 		Event: "ready",
 		Kind:  "ready",
 		Data: map[string]any{
 			"db_path":        eng.Store().Path(),
 			"schema_version": store.CurrentSchemaVersion,
+			"pending_outbox": pendingCount,
 		},
 	})
 
@@ -278,10 +285,12 @@ func (s *rpcServer) dispatch(ctx context.Context, method string, params json.Raw
 	eng := s.eng
 	switch method {
 	case "ping":
+		cnt, _ := eng.PendingOutboxCount(ctx)
 		return map[string]any{
 			"pong":           true,
 			"db_path":        eng.Store().Path(),
 			"schema_version": store.CurrentSchemaVersion,
+			"pending_outbox": cnt,
 		}, nil
 
 	case "auth.status":
@@ -307,6 +316,19 @@ func (s *rpcServer) dispatch(ctx context.Context, method string, params json.Raw
 			return nil, err
 		}
 		return map[string]any{"watching": false}, nil
+
+	case "outbox.status":
+		return eng.OutboxStatus(ctx)
+
+	case "outbox.count":
+		cnt, err := eng.PendingOutboxCount(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"count": cnt}, nil
+
+	case "outbox.flush":
+		return eng.FlushOutbox(ctx)
 
 	case "thread.get":
 		var p struct {
@@ -409,41 +431,71 @@ func (s *rpcServer) dispatch(ctx context.Context, method string, params json.Raw
 		}
 		return eng.ReplyPrefill(ctx, p.TopicID)
 
+	case "mutation.enqueue":
+		var req heybrain.MutationRequest
+		if err := decodeRPCParams(params, &req); err != nil {
+			return nil, err
+		}
+		return s.enqueue(ctx, req)
+
 	case "triage.move":
-		return s.applyWithKind(ctx, "move", params)
+		return s.enqueueWithKind(ctx, "move", params)
 	case "triage.seen":
-		return s.applyWithKind(ctx, "seen", params)
+		return s.enqueueWithKind(ctx, "seen", params)
 	case "triage.trash":
-		return s.applyWithKind(ctx, "trash", params)
+		return s.enqueueWithKind(ctx, "trash", params)
 	case "triage.bubble_up":
-		return s.applyWithKind(ctx, "bubble_up", params)
+		return s.enqueueWithKind(ctx, "bubble_up", params)
 	case "triage.pop_bubble":
-		return s.applyWithKind(ctx, "pop_bubble", params)
+		return s.enqueueWithKind(ctx, "pop_bubble", params)
 	case "screener.screen":
-		return s.applyWithKind(ctx, "screen", params)
+		return s.enqueueWithKind(ctx, "screen", params)
 	case "labels.add":
-		return s.applyWithKind(ctx, "label_add", params)
+		return s.enqueueWithKind(ctx, "label_add", params)
 	case "labels.remove":
-		return s.applyWithKind(ctx, "label_remove", params)
+		return s.enqueueWithKind(ctx, "label_remove", params)
 	case "labels.create":
-		return s.applyWithKind(ctx, "label_create", params)
+		return s.enqueueWithKind(ctx, "label_create", params)
 	case "thread.rename":
-		return s.applyWithKind(ctx, "rename", params)
+		return s.enqueueWithKind(ctx, "rename", params)
 	case "thread.comment":
-		return s.applyWithKind(ctx, "comment", params)
+		return s.enqueueWithKind(ctx, "comment", params)
 	case "contact.deliver":
-		return s.applyWithKind(ctx, "contact_deliver", params)
+		return s.enqueueWithKind(ctx, "contact_deliver", params)
 	case "contact.bundle":
-		return s.applyWithKind(ctx, "contact_bundle", params)
+		return s.enqueueWithKind(ctx, "contact_bundle", params)
 	case "contact.note":
-		return s.applyWithKind(ctx, "contact_note", params)
+		return s.enqueueWithKind(ctx, "contact_note", params)
 
 	case "message.send":
 		var req heybrain.SendMessageRequest
 		if err := decodeRPCParams(params, &req); err != nil {
 			return nil, err
 		}
-		return eng.SendMessage(ctx, req)
+		kind := strings.ToLower(strings.TrimSpace(req.Kind))
+		if kind == "" {
+			if req.TopicID > 0 {
+				kind = "reply"
+			} else {
+				kind = "compose"
+			}
+		}
+		return s.enqueue(ctx, heybrain.MutationRequest{
+			Kind:            "send_" + kind,
+			TopicID:         req.TopicID,
+			EntryID:         req.EntryID,
+			From:            req.From,
+			ActingSenderID:  req.ActingSenderID,
+			To:              req.To,
+			CC:              req.CC,
+			BCC:             req.BCC,
+			Subject:         req.Subject,
+			BodyMarkdown:    req.BodyMarkdown,
+			BodyHTML:        req.BodyHTML,
+			AttachmentPaths: req.AttachmentPaths,
+			DraftID:         req.DraftID,
+			NoNameTag:       req.NoNameTag,
+		})
 
 	case "collection.add":
 		var p struct {
@@ -494,15 +546,27 @@ func (s *rpcServer) dispatch(ctx context.Context, method string, params json.Raw
 	}
 }
 
-// applyWithKind makes the change a mutation RPC names on HEY now, through the
-// engine's direct path.
-func (s *rpcServer) applyWithKind(ctx context.Context, kind string, params json.RawMessage) (any, error) {
+// enqueueWithKind queues the change a mutation RPC names; see enqueue.
+func (s *rpcServer) enqueueWithKind(ctx context.Context, kind string, params json.RawMessage) (any, error) {
 	var req heybrain.MutationRequest
 	if err := decodeRPCParams(params, &req); err != nil {
 		return nil, err
 	}
 	req.Kind = kind
-	return s.eng.ApplyMutation(ctx, req)
+	return s.enqueue(ctx, req)
+}
+
+// enqueue applies a change to the local store at once and queues it for HEY, so it
+// answers offline too; the outbox sends it when HEY can be reached.
+func (s *rpcServer) enqueue(ctx context.Context, req heybrain.MutationRequest) (any, error) {
+	writeCtx, cancelWrite := context.WithTimeout(context.WithoutCancel(ctx), 500*time.Millisecond)
+	defer cancelWrite()
+	res, err := s.eng.EnqueueAndApplyMutation(writeCtx, req)
+	if err != nil {
+		return nil, err
+	}
+	s.eng.ScheduleOutboxFlush()
+	return res, nil
 }
 
 func decodeRPCParams(raw json.RawMessage, dst any) error {

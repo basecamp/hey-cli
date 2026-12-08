@@ -85,6 +85,8 @@ type Engine struct {
 	topicSaveMu    sync.Mutex
 	topicSaveLocks map[int64]*sync.Mutex
 
+	outboxMu       sync.Mutex
+	outboxWake     chan struct{}
 	bgAvatarMu     sync.Mutex
 	bgAvatarCancel context.CancelFunc
 	bgAvatarWG     sync.WaitGroup
@@ -201,6 +203,7 @@ func Open(ctx context.Context, cfg Config, listener ChangeListener) (*Engine, er
 		hydrateInflight: make(map[int64]*hydrateFlight),
 		topicSaveLocks:  make(map[int64]*sync.Mutex),
 		listener:        listener,
+		outboxWake:      make(chan struct{}, 1),
 		notifyWake:      make(chan struct{}, 1),
 		notifyStop:      make(chan struct{}),
 		shutdownCh:      make(chan struct{}),
@@ -246,6 +249,9 @@ func Open(ctx context.Context, cfg Config, listener ChangeListener) (*Engine, er
 	if unverified != "1" {
 		e.identityVerified.Store(true)
 	}
+
+	e.RecoverStaleInFlightSends(ctx)
+	e.startOutboxWorker()
 
 	return e, nil
 }
@@ -887,6 +893,13 @@ func (e *Engine) SyncOnce(ctx context.Context, full bool) (SyncResultDTO, error)
 		}
 	}
 
+	// If already bound & verified, flush pending outbox ops before sync reconciliation.
+	if e.identityVerified.Load() {
+		if uid, _ := e.store.GetMeta(syncCtx, "user_id"); uid != "" {
+			_, _ = e.FlushOutbox(syncCtx)
+		}
+	}
+
 	accounts, err := e.syncer.VerifyAndBind(syncCtx)
 	if errors.Is(err, store.ErrIdentityMismatch) {
 		if resetErr := e.resetLocalUserDataLocked(syncCtx); resetErr != nil {
@@ -903,6 +916,7 @@ func (e *Engine) SyncOnce(ctx context.Context, full bool) (SyncResultDTO, error)
 		}
 		e.identityVerified.Store(true)
 	}
+	_, _ = e.FlushOutbox(syncCtx)
 
 	boxesSynced, err := e.syncer.DiscoverAndRefreshBoxes(syncCtx, accounts, full)
 	if err != nil {
