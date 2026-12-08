@@ -635,6 +635,9 @@
           "style": "link",
           "totalCountHeader": "X-Total-Count"
         },
+        "x-hey-resource-route": {
+          "kind": "Box"
+        },
         "x-hey-retry": {
           "maxAttempts": 3,
           "baseDelayMs": 1000,
@@ -1245,6 +1248,9 @@
           "style": "link",
           "totalCountHeader": "X-Total-Count"
         },
+        "x-hey-resource-route": {
+          "kind": "BoxGroup"
+        },
         "x-hey-retry": {
           "maxAttempts": 3,
           "baseDelayMs": 1000,
@@ -1555,6 +1561,9 @@
         "tags": [
           "Boxes"
         ],
+        "x-hey-resource-route": {
+          "kind": "Bubblebox"
+        },
         "x-hey-retry": {
           "maxAttempts": 3,
           "baseDelayMs": 1000,
@@ -1912,6 +1921,12 @@
         "tags": [
           "Calendar Periods"
         ],
+        "x-hey-resource-route": {
+          "kind": "CalendarDay",
+          "dates": [
+            "day"
+          ]
+        },
         "x-hey-retry": {
           "maxAttempts": 3,
           "baseDelayMs": 1000,
@@ -2211,6 +2226,12 @@
         "tags": [
           "Calendar Journal"
         ],
+        "x-hey-resource-route": {
+          "kind": "JournalEntry",
+          "dates": [
+            "day"
+          ]
+        },
         "x-hey-retry": {
           "maxAttempts": 3,
           "baseDelayMs": 1000,
@@ -4521,6 +4542,12 @@
         "tags": [
           "Calendar Periods"
         ],
+        "x-hey-resource-route": {
+          "kind": "CalendarWeek",
+          "dates": [
+            "week"
+          ]
+        },
         "x-hey-retry": {
           "maxAttempts": 3,
           "baseDelayMs": 1000,
@@ -4615,6 +4642,12 @@
         "tags": [
           "Calendar Periods"
         ],
+        "x-hey-resource-route": {
+          "kind": "CalendarYear",
+          "dates": [
+            "year"
+          ]
+        },
         "x-hey-retry": {
           "maxAttempts": 3,
           "baseDelayMs": 1000,
@@ -4997,6 +5030,9 @@
         "x-hey-pagination": {
           "style": "link",
           "totalCountHeader": "X-Total-Count"
+        },
+        "x-hey-resource-route": {
+          "kind": "Clearances"
         },
         "x-hey-retry": {
           "maxAttempts": 3,
@@ -5543,6 +5579,9 @@
           "style": "link",
           "totalCountHeader": "X-Total-Count"
         },
+        "x-hey-resource-route": {
+          "kind": "Collection"
+        },
         "x-hey-retry": {
           "maxAttempts": 3,
           "baseDelayMs": 1000,
@@ -6037,6 +6076,9 @@
         "x-hey-pagination": {
           "style": "link",
           "totalCountHeader": "X-Total-Count"
+        },
+        "x-hey-resource-route": {
+          "kind": "Contact"
         },
         "x-hey-retry": {
           "maxAttempts": 3,
@@ -6632,6 +6674,9 @@
         "tags": [
           "Contacts"
         ],
+        "x-hey-resource-route": {
+          "kind": "ContactNote"
+        },
         "x-hey-retry": {
           "maxAttempts": 3,
           "baseDelayMs": 1000,
@@ -7126,6 +7171,9 @@
         "x-hey-pagination": {
           "style": "link",
           "totalCountHeader": "X-Total-Count"
+        },
+        "x-hey-resource-route": {
+          "kind": "Drafts"
         },
         "x-hey-retry": {
           "maxAttempts": 3,
@@ -7795,6 +7843,9 @@
         "tags": [
           "Boxes"
         ],
+        "x-hey-resource-route": {
+          "kind": "Feedbox"
+        },
         "x-hey-retry": {
           "maxAttempts": 3,
           "baseDelayMs": 1000,
@@ -7900,6 +7951,9 @@
           "style": "link",
           "totalCountHeader": "X-Total-Count"
         },
+        "x-hey-resource-route": {
+          "kind": "Folder"
+        },
         "x-hey-retry": {
           "maxAttempts": 3,
           "baseDelayMs": 1000,
@@ -7961,6 +8015,9 @@
         "tags": [
           "Identity"
         ],
+        "x-hey-resource-route": {
+          "kind": "Identity"
+        },
         "x-hey-retry": {
           "maxAttempts": 3,
           "baseDelayMs": 1000,
@@ -8142,6 +8199,12 @@
         "tags": [
           "Boxes"
         ],
+        "x-hey-resource-route": {
+          "kind": "Imbox",
+          "paths": [
+            "/"
+          ]
+        },
         "x-hey-retry": {
           "maxAttempts": 3,
           "baseDelayMs": 1000,
@@ -8224,6 +8287,9 @@
         "tags": [
           "Boxes"
         ],
+        "x-hey-resource-route": {
+          "kind": "ImboxSeen"
+        },
         "x-hey-retry": {
           "maxAttempts": 3,
           "baseDelayMs": 1000,
@@ -8424,6 +8490,9 @@
         "tags": [
           "Messages"
         ],
+        "x-hey-resource-route": {
+          "kind": "Message"
+        },
         "x-hey-retry": {
           "maxAttempts": 3,
           "baseDelayMs": 1000,
@@ -8644,6 +8713,9 @@
         "tags": [
           "Messages"
         ],
+        "x-hey-resource-route": {
+          "kind": "Draft"
+        },
         "x-hey-retry": {
           "maxAttempts": 3,
           "baseDelayMs": 1000,
@@ -9191,6 +9263,9 @@
         "tags": [
           "Boxes"
         ],
+        "x-hey-resource-route": {
+          "kind": "Trailbox"
+        },
         "x-hey-retry": {
           "maxAttempts": 3,
           "baseDelayMs": 1000,
@@ -10612,6 +10687,9 @@
           "style": "link",
           "totalCountHeader": "X-Total-Count"
         },
+        "x-hey-resource-route": {
+          "kind": "BundleUnseenPostings"
+        },
         "x-hey-retry": {
           "maxAttempts": 3,
           "baseDelayMs": 1000,
@@ -10781,6 +10859,9 @@
         "tags": [
           "Boxes"
         ],
+        "x-hey-resource-route": {
+          "kind": "Laterbox"
+        },
         "x-hey-retry": {
           "maxAttempts": 3,
           "baseDelayMs": 1000,
@@ -10863,6 +10944,9 @@
         "tags": [
           "Boxes"
         ],
+        "x-hey-resource-route": {
+          "kind": "Asidebox"
+        },
         "x-hey-retry": {
           "maxAttempts": 3,
           "baseDelayMs": 1000,
@@ -11492,6 +11576,9 @@
           "style": "link",
           "totalCountHeader": "X-Total-Count"
         },
+        "x-hey-resource-route": {
+          "kind": "EverythingTopics"
+        },
         "x-hey-retry": {
           "maxAttempts": 3,
           "baseDelayMs": 1000,
@@ -11578,6 +11665,9 @@
           "style": "link",
           "totalCountHeader": "X-Total-Count"
         },
+        "x-hey-resource-route": {
+          "kind": "SentTopics"
+        },
         "x-hey-retry": {
           "maxAttempts": 3,
           "baseDelayMs": 1000,
@@ -11663,6 +11753,9 @@
         "x-hey-pagination": {
           "style": "link",
           "totalCountHeader": "X-Total-Count"
+        },
+        "x-hey-resource-route": {
+          "kind": "SpamTopics"
         },
         "x-hey-retry": {
           "maxAttempts": 3,
@@ -11818,6 +11911,9 @@
         "x-hey-pagination": {
           "style": "link",
           "totalCountHeader": "X-Total-Count"
+        },
+        "x-hey-resource-route": {
+          "kind": "TrashTopics"
         },
         "x-hey-retry": {
           "maxAttempts": 3,
@@ -11981,6 +12077,9 @@
         "tags": [
           "Topics"
         ],
+        "x-hey-resource-route": {
+          "kind": "Topic"
+        },
         "x-hey-retry": {
           "maxAttempts": 3,
           "baseDelayMs": 1000,
@@ -12601,6 +12700,9 @@
         "tags": [
           "Publications"
         ],
+        "x-hey-resource-route": {
+          "kind": "TopicPublication"
+        },
         "x-hey-retry": {
           "maxAttempts": 3,
           "baseDelayMs": 1000,
@@ -13295,6 +13397,9 @@
         "tags": [
           "Workflows"
         ],
+        "x-hey-resource-route": {
+          "kind": "Workflow"
+        },
         "x-hey-retry": {
           "maxAttempts": 3,
           "baseDelayMs": 1000,
@@ -13397,6 +13502,9 @@
         "tags": [
           "Workflows"
         ],
+        "x-hey-resource-route": {
+          "kind": "WorkflowStage"
+        },
         "x-hey-retry": {
           "maxAttempts": 3,
           "baseDelayMs": 1000,
