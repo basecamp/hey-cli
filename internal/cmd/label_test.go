@@ -10,7 +10,9 @@ import (
 )
 
 func TestLabelsCommand(t *testing.T) {
+	var origin string
 	response, err := runJSONCommand(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin = "http://" + r.Host
 		if r.Method != http.MethodGet || r.URL.Path != "/my/navigation.json" {
 			t.Errorf("request = %s %s, want GET /my/navigation.json", r.Method, r.URL.Path)
 			http.NotFound(w, r)
@@ -33,7 +35,7 @@ func TestLabelsCommand(t *testing.T) {
 		t.Fatalf("data = %#v, want one folder", response.Data)
 	}
 	label, ok := folders[0].(map[string]any)
-	if !ok || label["id"] != float64(12) || label["name"] != "Receipts" || label["app_url"] == nil || !strings.HasSuffix(label["app_url"].(string), "/folders/12") {
+	if !ok || label["id"] != float64(12) || label["name"] != "Receipts" || label["app_url"] != origin+"/folders/12" {
 		t.Errorf("label = %#v", folders[0])
 	}
 	if len(label) != 3 || label["created_at"] != nil || label["updated_at"] != nil {

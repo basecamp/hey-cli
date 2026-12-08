@@ -1215,7 +1215,6 @@ func TestWatchReadyYieldsToADropQueuedBehindTheReconnect(t *testing.T) {
 }
 
 func TestWatchDoesNotSayReadyOnItsWayOut(t *testing.T) {
-	resolvingAt(t, "https://app.hey.com")
 	server := changesServer(t, `{"added":[{"id":9001,"kind":"topic","box_id":24088,"app_url":"https://app.hey.com/topics/5511"}]}`)
 
 	// The catch-up reported the one change --exit-on-first was waiting for.
@@ -1229,8 +1228,8 @@ func TestWatchDoesNotSayReadyOnItsWayOut(t *testing.T) {
 	if err := watch.catchUp(context.Background()); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if !strings.Contains(out.String(), `"posting_id":9001`) || strings.Contains(out.String(), `"change":"ready"`) {
-		t.Errorf("wrote %q, want the change and no ready from a watch that is exiting", out.String())
+	if !strings.Contains(out.String(), `"posting_id":9001`) || !strings.Contains(out.String(), `"thread_id":5511`) || strings.Contains(out.String(), `"change":"ready"`) {
+		t.Errorf("wrote %q, want the change on its thread and no ready from a watch that is exiting", out.String())
 	}
 
 	// The catch-up was interrupted mid-read.

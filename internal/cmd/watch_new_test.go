@@ -397,7 +397,7 @@ func changesServer(t *testing.T, bodies ...string) *httptest.Server {
 		reads++
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Link", `<`+r.URL.Path+`?since=2026-08-21T09%3A00%3A30.000Z&v=2>; rel="next"`)
-		_, _ = w.Write([]byte(body))
+		_, _ = w.Write([]byte(servedFrom(r, body)))
 	}))
 	t.Cleanup(server.Close)
 	t.Setenv("HEY_TOKEN", "test-token")
