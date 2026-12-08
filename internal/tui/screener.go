@@ -91,6 +91,7 @@ type screenerRow struct {
 	summary  string // excerpt of what they sent; pending rows only
 	trailing string // when they wrote, or the decision and when it was made
 	verdict  string // the decision alone ("Screened in"), a prefix of trailing; empty while pending
+	approved bool   // the decision was to screen them in
 	denied   bool   // the decision was to screen them out
 }
 
@@ -824,6 +825,7 @@ func screenedScreenerRow(clearance generated.Clearance) screenerRow {
 		email:    terminal.SanitizeLine(clearance.Petitioner.EmailAddress),
 		trailing: trailing,
 		verdict:  verdict,
+		approved: clearance.Status == hey.ClearanceApproved,
 		denied:   clearance.Status == hey.ClearanceDenied,
 	}
 }
@@ -977,8 +979,13 @@ func renderScreenerRows(pane *screenerPane, visible, width int) string {
 			// rendering as one bright piece.
 			rest := trailing
 			if after, ok := strings.CutPrefix(trailing, row.verdict); ok && row.verdict != "" {
-				verdictBase := screenedInBase
-				if row.denied {
+				// A status HEY added later is named as served, in neither
+				// decision's color.
+				verdictBase := trailingBase
+				switch {
+				case row.approved:
+					verdictBase = screenedInBase
+				case row.denied:
 					verdictBase = screenedOutBase
 				}
 				b.WriteString(emphasize(verdictBase).Render(row.verdict))
