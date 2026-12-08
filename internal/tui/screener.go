@@ -841,11 +841,17 @@ func clearanceEntryParts(clearance generated.Clearance) (subject, summary string
 
 // screenedLabel is the decision as the history list titles it; screenedVerb is
 // the same decision mid-sentence, as the toast speaks it ("Jane screened in").
+// ClearanceStatus is an open enum, so a status HEY adds later is shown as HEY
+// named it, sanitized, rather than read as a decision it may not be.
 func screenedLabel(status string) string {
-	if status == hey.ClearanceDenied {
+	switch status {
+	case hey.ClearanceDenied:
 		return "Screened out"
+	case hey.ClearanceApproved:
+		return "Screened in"
+	default:
+		return terminal.SanitizeLine(status)
 	}
-	return "Screened in"
 }
 
 func screenedVerb(status string) string {
