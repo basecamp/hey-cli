@@ -17,7 +17,7 @@ func TestLabelsCommand(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"items":[{"title":"Labels","menu_items":[{"title":"All Labels","app_url":"/folders"},{"title":"Receipts","app_url":"/folders/12"},{"title":"Travel","app_url":"/folders/34"}]}]}`)
+		_, _ = io.WriteString(w, servedFrom(r, `{"items":[{"title":"Labels","menu_items":[{"title":"All Labels","app_url":"/folders"},{"title":"Receipts","app_url":"https://app.hey.com/folders/12"},{"title":"Travel","app_url":"https://app.hey.com/folders/34"}]}]}`))
 	}), "label", "list", "--limit", "1")
 	if err != nil {
 		t.Fatalf("execute labels: %v", err)
@@ -33,7 +33,7 @@ func TestLabelsCommand(t *testing.T) {
 		t.Fatalf("data = %#v, want one folder", response.Data)
 	}
 	label, ok := folders[0].(map[string]any)
-	if !ok || label["id"] != float64(12) || label["name"] != "Receipts" || label["app_url"] != "/folders/12" {
+	if !ok || label["id"] != float64(12) || label["name"] != "Receipts" || label["app_url"] == nil || !strings.HasSuffix(label["app_url"].(string), "/folders/12") {
 		t.Errorf("label = %#v", folders[0])
 	}
 	if len(label) != 3 || label["created_at"] != nil || label["updated_at"] != nil {
@@ -44,7 +44,7 @@ func TestLabelsCommand(t *testing.T) {
 func TestLabelsCommandAllOverridesLimit(t *testing.T) {
 	response, err := runJSONCommand(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"items":[{"title":"Labels","menu_items":[{"title":"Receipts","app_url":"/folders/12"},{"title":"Travel","app_url":"/folders/34"}]}]}`)
+		_, _ = io.WriteString(w, servedFrom(r, `{"items":[{"title":"Labels","menu_items":[{"title":"Receipts","app_url":"https://app.hey.com/folders/12"},{"title":"Travel","app_url":"https://app.hey.com/folders/34"}]}]}`))
 	}), "label", "list", "--limit", "1", "--all")
 	if err != nil {
 		t.Fatalf("execute labels: %v", err)
@@ -69,7 +69,7 @@ func TestLabelCommand(t *testing.T) {
 			t.Errorf("page = %q, want current-cursor", got)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"id":12,"name":"Receipts","postings":[{"id":101,"kind":"topic","summary":"Hotel receipt","app_url":"https://app.hey.com/topics/501","creator":{"name":"Jane Doe"},"created_at":"2026-08-20T09:30:00Z"},{"id":102,"kind":"topic","summary":"Train receipt"}]}`)
+		_, _ = io.WriteString(w, servedFrom(r, `{"id":12,"name":"Receipts","postings":[{"id":101,"kind":"topic","summary":"Hotel receipt","app_url":"https://app.hey.com/topics/501","creator":{"name":"Jane Doe"},"created_at":"2026-08-20T09:30:00Z"},{"id":102,"kind":"topic","summary":"Train receipt"}]}`))
 	}), "label", "12", "--page", "current-cursor", "--limit", "1")
 	if err != nil {
 		t.Fatalf("execute label: %v", err)
@@ -194,7 +194,7 @@ func TestLabelCommandFetchesAllPages(t *testing.T) {
 func TestLabelCommandStyledTable(t *testing.T) {
 	stdout, err := runStyledCommand(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"id":12,"name":"Receipts","postings":[{"id":101,"kind":"topic","summary":"Hotel receipt","app_url":"https://app.hey.com/topics/501","creator":{"name":"Jane Doe"},"created_at":"2026-08-20T09:30:00Z"}]}`)
+		_, _ = io.WriteString(w, servedFrom(r, `{"id":12,"name":"Receipts","postings":[{"id":101,"kind":"topic","summary":"Hotel receipt","app_url":"https://app.hey.com/topics/501","creator":{"name":"Jane Doe"},"created_at":"2026-08-20T09:30:00Z"}]}`))
 	}), "label", "12")
 	if err != nil {
 		t.Fatalf("execute styled folder: %v", err)
@@ -254,7 +254,7 @@ func TestLabelMarkdownOutputSanitizesFolderNames(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{map[string]any{
 			"title":      "Labels",
-			"menu_items": []any{map[string]any{"title": unsafeName, "app_url": "/folders/12"}},
+			"menu_items": []any{map[string]any{"title": unsafeName, "app_url": "http://" + r.Host + "/folders/12"}},
 		}}})
 	})
 
@@ -276,10 +276,10 @@ func TestLabelCommandOutputFormats(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("X-Total-Count", "2")
-		_, _ = io.WriteString(w, `{"id":12,"name":"Receipts","postings":[
+		_, _ = io.WriteString(w, servedFrom(r, `{"id":12,"name":"Receipts","postings":[
 			{"id":101,"kind":"topic","summary":"Hotel receipt","app_url":"https://app.hey.com/topics/501","creator":{"name":"Jane Doe"}},
 			{"id":102,"kind":"topic","summary":"Train receipt","app_url":"https://app.hey.com/topics/502"}
-		]}`)
+		]}`))
 	})
 
 	ids, err := runFormattedCommand(t, handler, []string{"--ids-only"}, "label", "12")

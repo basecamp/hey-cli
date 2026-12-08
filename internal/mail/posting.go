@@ -1,11 +1,10 @@
 package mail
 
 import (
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/basecamp/hey-sdk/go/pkg/generated"
+	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
 
 	"github.com/basecamp/hey-cli/internal/terminal"
 )
@@ -63,22 +62,23 @@ type Collection struct {
 	Name string
 }
 
-// Postings describes a page of postings HEY answered with.
-func Postings(postings []generated.Posting) []Posting {
+// Postings describes a page of postings HEY answered with, to the client that read it.
+func Postings(client *hey.Client, postings []generated.Posting) []Posting {
 	described := make([]Posting, 0, len(postings))
 	for _, posting := range postings {
-		described = append(described, NewPosting(posting))
+		described = append(described, NewPosting(client, posting))
 	}
 	return described
 }
 
 // NewPosting describes one posting HEY answered with. Its text is sanitized here, once,
-// so that every row, picker and notice that shows a posting shows it inert.
-func NewPosting(posting generated.Posting) Posting {
+// so that every row, picker and notice that shows a posting shows it inert. The client is
+// the one that read it, whose origin its URLs are resolved against.
+func NewPosting(client *hey.Client, posting generated.Posting) Posting {
 	return Posting{
 		ID:                    posting.Id,
 		BoxID:                 posting.BoxId,
-		TopicID:               TopicIDOf(posting),
+		TopicID:               TopicIDOf(client, posting),
 		CreatedAt:             posting.CreatedAt,
 		Name:                  terminal.SanitizeLine(posting.Name),
 		Summary:               terminal.SanitizeLine(posting.Summary),
@@ -142,29 +142,26 @@ func collectionsOf(collections []generated.Collection) []Collection {
 // route), which is the thread the bundle row opens in the web app. A bundle with several
 // unseen threads opens a bundle view of its own, and one with none opens the contact, so
 // neither names a topic and both answer zero.
-func TopicIDOf(posting generated.Posting) int64 {
-	if id := TopicIDIn(posting.AppUrl); id != 0 {
+//
+// The client resolves each URL, so a thread is read only out of a URL on the origin the
+// client talks to, by the SDK's route table, as every hey-sdk resolves one.
+func TopicIDOf(client *hey.Client, posting generated.Posting) int64 {
+	if id := topicIDIn(client, posting.AppUrl); id != 0 {
 		return id
 	}
-	return TopicIDIn(posting.AppBundleUrl)
+	return topicIDIn(client, posting.AppBundleUrl)
 }
 
-// TopicIDIn reads the thread out of a posting's URL, which is the only place HEY's
+// topicIDIn reads the thread out of a posting's URL, which is the only place HEY's
 // posting JSON says which topic a posting is: `_posting.jbuilder` serves no topic and no
 // topic_id, and the web app follows the URL. A URL that addresses something else — a
-// contact page, a bundle view — has no topic and answers zero.
-func TopicIDIn(appURL string) int64 {
-	marker := strings.LastIndex(appURL, "/topics/")
-	if marker < 0 {
+// contact page, a bundle view — or that isn't on the client's origin has no topic and
+// answers zero.
+func topicIDIn(client *hey.Client, appURL string) int64 {
+	resolved, err := client.ResolveURL(appURL)
+	if err != nil || resolved.Outcome != hey.ResolvedResource || resolved.Resource.Kind != hey.ResourceKindTopic {
 		return 0
 	}
-	segment := appURL[marker+len("/topics/"):]
-	if end := strings.IndexAny(segment, "/?#"); end >= 0 {
-		segment = segment[:end]
-	}
-	id, err := strconv.ParseInt(segment, 10, 64)
-	if err != nil {
-		return 0
-	}
+	id, _ := resolved.Resource.ID("topicId")
 	return id
 }

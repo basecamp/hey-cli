@@ -28,15 +28,15 @@ func setAsideServer(recorded *recordedSetAside) http.Handler {
 		switch r.Method + " " + r.URL.Path {
 		case "GET /set_aside.json":
 			if r.URL.Query().Get("page") == "page-2" {
-				_, _ = io.WriteString(w, `{"id":3,"kind":"asidebox","name":"Set Aside","postings":[
+				_, _ = io.WriteString(w, servedFrom(r, `{"id":3,"kind":"asidebox","name":"Set Aside","postings":[
 					{"id":103,"kind":"topic","summary":"Tile samples","box_group_id":42,"app_url":"https://app.hey.com/topics/503","creator":{"name":"Marta Novak"}}
-				]}`)
+				]}`))
 				return
 			}
-			_, _ = io.WriteString(w, `{"id":3,"kind":"asidebox","name":"Set Aside","next_history_url":"https://app.hey.com/set_aside.json?page=page-2","postings":[
+			_, _ = io.WriteString(w, servedFrom(r, `{"id":3,"kind":"asidebox","name":"Set Aside","next_history_url":"https://app.hey.com/set_aside.json?page=page-2","postings":[
 				{"id":101,"kind":"topic","summary":"Cabinet estimate","box_group_id":42,"app_url":"https://app.hey.com/topics/501","creator":{"name":"Jane Doe"}},
 				{"id":102,"kind":"topic","summary":"Flight confirmation","app_url":"https://app.hey.com/topics/502","creator":{"name":"Ada Lovelace"}}
-			]}`)
+			]}`))
 		case "GET /boxes.json":
 			_, _ = io.WriteString(w, `[{"id":1,"kind":"imbox","name":"Imbox"},{"id":3,"kind":"asidebox","name":"Set Aside"}]`)
 		case "GET /boxes/3/groups.json":
@@ -44,15 +44,15 @@ func setAsideServer(recorded *recordedSetAside) http.Handler {
 		case "GET /boxes/3/groups/42.json":
 			w.Header().Set("X-Total-Count", "2")
 			if r.URL.Query().Get("page") == "group-page-2" {
-				_, _ = io.WriteString(w, `{"id":42,"box_id":3,"postings":[
+				_, _ = io.WriteString(w, servedFrom(r, `{"id":42,"box_id":3,"postings":[
 					{"id":103,"kind":"topic","summary":"Tile samples","box_group_id":42,"app_url":"https://app.hey.com/topics/503","creator":{"name":"Marta Novak"}}
-				]}`)
+				]}`))
 				return
 			}
 			w.Header().Set("Link", `<http://`+r.Host+`/boxes/3/groups/42.json?page=group-page-2>; rel="next"`)
-			_, _ = io.WriteString(w, `{"id":42,"box_id":3,"postings":[
+			_, _ = io.WriteString(w, servedFrom(r, `{"id":42,"box_id":3,"postings":[
 				{"id":101,"kind":"topic","summary":"Cabinet estimate","box_group_id":42,"app_url":"https://app.hey.com/topics/501","creator":{"name":"Jane Doe"}}
-			]}`)
+			]}`))
 		case "GET /boxes/3/groups/43.json":
 			w.Header().Set("X-Total-Count", "0")
 			_, _ = io.WriteString(w, `{"id":43,"box_id":3,"postings":[]}`)

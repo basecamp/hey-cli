@@ -30,7 +30,7 @@ func bundleUnseenHandler(t *testing.T, pages map[string]string, links map[string
 		if next, ok := links[cursor]; ok {
 			w.Header().Set("Link", fmt.Sprintf("<http://%s/postings/9/bundles/unseen.json?page=%s>; rel=\"next\"", r.Host, next))
 		}
-		_, _ = io.WriteString(w, body)
+		_, _ = io.WriteString(w, servedFrom(r, body))
 	}
 }
 
@@ -127,9 +127,9 @@ func TestContactThreadsListsEveryThread(t *testing.T) {
 			t.Errorf("cursor = %q, want cursor-2", cursor)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"id":5,"name":"GitHub","email_address":"noreply@example.com",
+		_, _ = io.WriteString(w, servedFrom(r, `{"id":5,"name":"GitHub","email_address":"noreply@example.com",
 			"entries_title":"All threads with GitHub",
-			"postings":[{"id":401,"summary":"CI failed","app_url":"https://app.hey.com/topics/881"}]}`)
+			"postings":[{"id":401,"summary":"CI failed","app_url":"https://app.hey.com/topics/881"}]}`))
 	}), "contact", "threads", "5", "--page", "cursor-2")
 	if err != nil {
 		t.Fatalf("execute contact threads: %v", err)

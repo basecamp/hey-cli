@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/basecamp/hey-sdk/go/pkg/generated"
@@ -18,8 +19,10 @@ func TestList(t *testing.T) {
 			http.NotFound(w, r)
 			return
 		}
+		// HEY serves navigation URLs absolute, on the origin it answered from.
+		origin := "http://" + r.Host
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"items":[{"title":"Etiquetas","icon":{"name":"folders"},"menu_items":[{"title":"All Labels","app_url":"/folders"},{"title":"Receipts","app_url":"https://app.hey.com/folders/12"},{"title":"Travel","app_url":"/folders/34?from=navigation"}]},{"title":"Collections","menu_items":[{"title":"Planning","app_url":"/collections/56"}]}]}`)
+		_, _ = io.WriteString(w, strings.ReplaceAll(`{"items":[{"title":"Etiquetas","icon":{"name":"folders"},"menu_items":[{"title":"All Labels","app_url":"ORIGIN/folders"},{"title":"Receipts","app_url":"ORIGIN/folders/12"},{"title":"Travel","app_url":"ORIGIN/folders/34?from=navigation"},{"title":"Elsewhere","app_url":"https://app.hey.com.evil.example/folders/78"}]},{"title":"Collections","menu_items":[{"title":"Planning","app_url":"ORIGIN/collections/56"}]}]}`, "ORIGIN", origin))
 	}))
 	t.Cleanup(server.Close)
 
@@ -31,7 +34,7 @@ func TestList(t *testing.T) {
 	if len(folders) != 2 {
 		t.Fatalf("folders = %+v, want two", folders)
 	}
-	if folders[0].ID != 12 || folders[0].Name != "Receipts" || folders[0].AppURL != "https://app.hey.com/folders/12" {
+	if folders[0].ID != 12 || folders[0].Name != "Receipts" || folders[0].AppURL != server.URL+"/folders/12" {
 		t.Errorf("first folder = %+v", folders[0])
 	}
 	if folders[1].ID != 34 || folders[1].Name != "Travel" {
@@ -40,18 +43,21 @@ func TestList(t *testing.T) {
 }
 
 func TestFromNavigationHandlesEmptyAndMalformedItems(t *testing.T) {
-	if folders := FromNavigation(nil); folders != nil {
+	client := hey.NewClient(&hey.Config{BaseURL: "https://app.hey.com"}, nil, hey.WithAuthStrategy(hey.NoCredentials{}))
+	if folders := FromNavigation(client, nil); folders != nil {
 		t.Errorf("nil navigation returned %+v", folders)
 	}
 
 	navigation := &generated.NavigationResponse{Items: []generated.NavigationItem{{
 		Title: navigationTitle,
 		MenuItems: []generated.NavigationItem{
-			{Title: "All Labels", AppUrl: "/folders"},
-			{Title: "Missing ID", AppUrl: "/folders/not-an-id"},
+			{Title: "All Labels", AppUrl: "https://app.hey.com/folders"},
+			{Title: "Missing ID", AppUrl: "https://app.hey.com/folders/not-an-id"},
+			{Title: "Relative", AppUrl: "/folders/12"},
+			{Title: "A page of a label", AppUrl: "https://app.hey.com/folders/12/edit"},
 		},
 	}}}
-	if folders := FromNavigation(navigation); len(folders) != 0 {
+	if folders := FromNavigation(client, navigation); len(folders) != 0 {
 		t.Errorf("malformed navigation returned %+v", folders)
 	}
 }
