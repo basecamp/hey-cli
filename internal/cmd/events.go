@@ -842,10 +842,6 @@ func (f *eventFields) registerFlags(cmd *cobra.Command) {
 	flags.StringArrayVar(&f.reminders, "remind", nil, "Notice before the event, e.g. 10m, 1h, 1d (repeatable)")
 }
 
-// calendarKindNormal is the kind of an ordinary calendar. The other kind HEY has is "maybe",
-// the tentative calendar every account is given right after the personal one.
-const calendarKindNormal = "normal"
-
 // resolveCalendar is which calendar a new event is filed on. Without --calendar it is the one
 // HEY itself files on when no calendar is named — `owned_calendars.internal.normal.first!` —
 // which the TUI's form opens on as well.
@@ -873,7 +869,7 @@ func (f *eventFields) resolveCalendar(ctx context.Context) (int64, error) {
 // The personal calendar is in the list and answers 404 when filed on, and a subscription —
 // external, the other side of HEY's `internal` — cannot take an event either.
 func isDefaultEventCalendar(calendar generated.Calendar) bool {
-	return calendar.Owned && !calendar.Personal && !calendar.External && calendar.Kind == calendarKindNormal
+	return calendar.Owned && !calendar.Personal && !calendar.External && calendar.Kind == generated.CalendarKindNormal
 }
 
 // eventSchedule is when an event happens, in the shape HEY writes it: dates, clock times and

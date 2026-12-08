@@ -129,7 +129,7 @@ func printContactDetails(cmd *cobra.Command, result contactShowResult) {
 		fmt.Fprintf(w, "Aliases: %s\n", strings.Join(aliases, ", "))
 	}
 	if result.Clearance.Status != "" {
-		fmt.Fprintf(w, "Screening: %s\n", terminal.SanitizeLine(result.Clearance.Status))
+		fmt.Fprintf(w, "Screening: %s\n", terminal.SanitizeLine(string(result.Clearance.Status)))
 	}
 	fmt.Fprintln(w, "\nPrivate note:")
 	fmt.Fprintln(w, renderedNote(result.Note, result.NoteHTML))
