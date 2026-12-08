@@ -13,7 +13,7 @@ const boxSelectCols = `id, account_id, kind, name, next_history_url, next_increm
 const postingSelectCols = `id, account_id, box_id, box_kind, topic_id, kind, subject, summary,
 	sender_name, sender_email, sender_contact_id, sender_avatar_url,
 	sender_avatar_color, sender_avatar_path, seen, bubbled_up, active_at,
-	created_at, entry_count, has_attachments, blocked_trackers, app_url, hydrated`
+	created_at, entry_count, has_attachments, blocked_trackers, app_url, hydrated, bundled`
 
 func (s *Store) Boxes(ctx context.Context, accountID int64) ([]BoxRecord, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+boxSelectCols+` FROM boxes WHERE (? = 0 OR account_id = ?) ORDER BY id ASC`, accountID, accountID)
@@ -59,7 +59,7 @@ func (s *Store) PostingByTopicID(ctx context.Context, topicID int64) (PostingRec
 	if topicID == 0 {
 		return PostingRecord{}, false, nil
 	}
-	p, err := scanPosting(s.db.QueryRowContext(ctx, `SELECT `+postingSelectCols+` FROM postings WHERE topic_id = ? LIMIT 1`, topicID))
+	p, err := scanPosting(s.db.QueryRowContext(ctx, `SELECT `+postingSelectCols+` FROM postings WHERE topic_id = ? ORDER BY kind = 'bundle' LIMIT 1`, topicID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return PostingRecord{}, false, nil
 	}
@@ -281,12 +281,12 @@ func scanBox(row interface{ Scan(...any) error }) (BoxRecord, error) {
 
 func scanPosting(row interface{ Scan(...any) error }) (PostingRecord, error) {
 	var p PostingRecord
-	var seen, bubbled, hasAtt, blocked, hydrated int
+	var seen, bubbled, hasAtt, blocked, hydrated, bundled int
 	err := row.Scan(
 		&p.ID, &p.AccountID, &p.BoxID, &p.BoxKind, &p.TopicID, &p.Kind, &p.Subject, &p.Summary,
 		&p.SenderName, &p.SenderEmail, &p.SenderContactID, &p.SenderAvatarURL,
 		&p.SenderAvatarColor, &p.SenderAvatarPath, &seen, &bubbled, &p.ActiveAt,
-		&p.CreatedAt, &p.EntryCount, &hasAtt, &blocked, &p.AppURL, &hydrated,
+		&p.CreatedAt, &p.EntryCount, &hasAtt, &blocked, &p.AppURL, &hydrated, &bundled,
 	)
 	if err != nil {
 		return PostingRecord{}, err
@@ -295,6 +295,7 @@ func scanPosting(row interface{ Scan(...any) error }) (PostingRecord, error) {
 	p.BubbledUp = bubbled != 0
 	p.HasAttachments = hasAtt != 0
 	p.BlockedTrackers = blocked != 0
+	p.Bundled = bundled != 0
 	p.Hydrated = hydrated != 0
 	return p, nil
 }

@@ -3,7 +3,7 @@ package store
 import "errors"
 
 // CurrentSchemaVersion is stored in PRAGMA user_version (and meta.schema_version).
-const CurrentSchemaVersion = 6
+const CurrentSchemaVersion = 7
 
 // ErrIdentityMismatch is returned when binding a store whose existing
 // (origin, user_id) differs from the active identity, or when a populated DB
@@ -54,6 +54,7 @@ type PostingRecord struct {
 	BlockedTrackers   bool
 	AppURL            string
 	Hydrated          bool
+	Bundled           bool
 }
 
 // EntryRecord represents a row in the entries table.

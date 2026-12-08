@@ -167,8 +167,8 @@ func upsertPostingsTx(ctx context.Context, tx *sql.Tx, postings []PostingRecord,
 			id, account_id, box_id, box_kind, topic_id, kind, subject, summary,
 			sender_name, sender_email, sender_contact_id, sender_avatar_url,
 			sender_avatar_color, sender_avatar_path, seen, bubbled_up, active_at,
-			created_at, entry_count, has_attachments, blocked_trackers, app_url, hydrated, resync_gen
-		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			created_at, entry_count, has_attachments, blocked_trackers, app_url, hydrated, resync_gen, bundled
+		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			account_id = excluded.account_id, box_id = excluded.box_id, box_kind = excluded.box_kind,
 			topic_id = excluded.topic_id, kind = excluded.kind, subject = excluded.subject, summary = excluded.summary,
@@ -184,7 +184,8 @@ func upsertPostingsTx(ctx context.Context, tx *sql.Tx, postings []PostingRecord,
 			created_at = excluded.created_at, entry_count = excluded.entry_count,
 			has_attachments = excluded.has_attachments, blocked_trackers = excluded.blocked_trackers, app_url = excluded.app_url,
 			hydrated = CASE WHEN excluded.entry_count > postings.entry_count OR excluded.active_at > postings.active_at THEN 0 ELSE MAX(postings.hydrated, excluded.hydrated) END,
-			resync_gen = MAX(postings.resync_gen, excluded.resync_gen)
+			resync_gen = MAX(postings.resync_gen, excluded.resync_gen),
+			bundled = excluded.bundled
 		WHERE postings.account_id <> excluded.account_id
 			OR postings.box_id <> excluded.box_id
 			OR postings.box_kind <> excluded.box_kind
@@ -208,6 +209,7 @@ func upsertPostingsTx(ctx context.Context, tx *sql.Tx, postings []PostingRecord,
 			OR postings.app_url <> excluded.app_url
 			OR (excluded.hydrated = 1 AND postings.hydrated = 0)
 			OR excluded.resync_gen > postings.resync_gen
+			OR postings.bundled <> excluded.bundled
 	`)
 	if err != nil {
 		return nil, err
@@ -238,6 +240,7 @@ func upsertPostingsTx(ctx context.Context, tx *sql.Tx, postings []PostingRecord,
 			p.SenderName, p.SenderEmail, p.SenderContactID, p.SenderAvatarURL, p.SenderAvatarColor, p.SenderAvatarPath,
 			boolToInt(p.Seen), boolToInt(p.BubbledUp), p.ActiveAt, p.CreatedAt, p.EntryCount,
 			boolToInt(p.HasAttachments), boolToInt(p.BlockedTrackers), p.AppURL, boolToInt(p.Hydrated), syncGen,
+			boolToInt(p.Bundled),
 		); execErr != nil {
 			return nil, fmt.Errorf("upsert posting %d: %w", p.ID, execErr)
 		}
@@ -472,7 +475,7 @@ func rebuildFTSForTopicTx(ctx context.Context, tx *sql.Tx, topicID int64) error 
 		return nil
 	}
 	var subject, senderName, senderEmail, summary string
-	if err := tx.QueryRowContext(ctx, `SELECT subject, sender_name, sender_email, summary FROM postings WHERE topic_id = ? LIMIT 1`, topicID).Scan(&subject, &senderName, &senderEmail, &summary); err != nil && !errors.Is(err, sql.ErrNoRows) {
+	if err := tx.QueryRowContext(ctx, `SELECT subject, sender_name, sender_email, summary FROM postings WHERE topic_id = ? AND kind <> 'bundle' LIMIT 1`, topicID).Scan(&subject, &senderName, &senderEmail, &summary); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
 
@@ -550,7 +553,7 @@ func (s *Store) MarkUnseen(ctx context.Context, ids []int64) error {
 func (s *Store) MovePostings(ctx context.Context, ids []int64, targetBoxID int64, targetBoxKind string) error {
 	return s.execForEachID(ctx, `
 		UPDATE postings SET box_id = CASE WHEN ? > 0 THEN ? ELSE box_id END, box_kind = ?,
-			seen = CASE WHEN ? <> 'imbox' THEN 1 ELSE seen END WHERE id = ?
+			seen = CASE WHEN ? <> 'imbox' THEN 1 ELSE seen END, bundled = 0 WHERE id = ?
 	`, ids, func(id int64) []any { return []any{targetBoxID, targetBoxID, targetBoxKind, targetBoxKind, id} })
 }
 
@@ -601,7 +604,7 @@ func deletePostingsTx(ctx context.Context, tx *sql.Tx, ids []int64) error {
 func pruneOrphanedFTSTx(ctx context.Context, tx *sql.Tx, topicIDs []int64) error {
 	for _, tid := range topicIDs {
 		var remaining int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM postings WHERE topic_id = ?`, tid).Scan(&remaining); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM postings WHERE topic_id = ? AND kind <> 'bundle'`, tid).Scan(&remaining); err != nil {
 			return err
 		}
 		if remaining == 0 {
@@ -617,9 +620,10 @@ func (s *Store) SetBubble(ctx context.Context, ids []int64, bubbledUp bool) erro
 	val := boolToInt(bubbledUp)
 	return s.execForEachID(ctx, `
 		UPDATE postings SET bubbled_up = ?, seen = CASE WHEN ? = 0 THEN 1 ELSE seen END, box_kind = 'imbox',
+			bundled = CASE WHEN ? = 1 THEN 0 ELSE bundled END,
 			box_id = COALESCE((SELECT b.id FROM boxes b WHERE b.account_id = postings.account_id AND b.kind = 'imbox' ORDER BY b.id ASC LIMIT 1), box_id)
 		WHERE id = ?
-	`, ids, func(id int64) []any { return []any{val, val, id} })
+	`, ids, func(id int64) []any { return []any{val, val, val, id} })
 }
 
 func (s *Store) DeleteClearances(ctx context.Context, ids []int64) error {
@@ -635,7 +639,7 @@ func (s *Store) InvalidateTopic(ctx context.Context, topicID int64, newSubject s
 			return err
 		}
 		if newSubject != "" {
-			if _, err := tx.ExecContext(ctx, `UPDATE postings SET subject = ? WHERE topic_id = ?`, newSubject, topicID); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE postings SET subject = ? WHERE topic_id = ? AND kind <> 'bundle'`, newSubject, topicID); err != nil {
 				return err
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE entries SET subject = ? WHERE topic_id = ?`, newSubject, topicID); err != nil {

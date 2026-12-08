@@ -3,6 +3,7 @@ package cmd
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/basecamp/hey-cli/internal/store"
 )
 
 // testCmdSyncEnv isolates a command test's config, data, cache and credentials.
@@ -187,7 +190,7 @@ func TestRPCPersistentWorkerSyncsQueuesOfflineChangesAndShutsDown(t *testing.T) 
 
 	// 1. Ping & auth status.
 	pingResp := callRPC("1", "ping", nil)
-	if !pingResp.OK || !strings.Contains(string(pingResp.Result), `"schema_version":6`) {
+	if !pingResp.OK || !strings.Contains(string(pingResp.Result), fmt.Sprintf(`"schema_version":%d`, store.CurrentSchemaVersion)) {
 		t.Fatalf("unexpected ping response: %+v raw=%s", pingResp, string(pingResp.Result))
 	}
 	authResp := callRPC("2", "auth.status", nil)
