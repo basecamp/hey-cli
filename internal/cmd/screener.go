@@ -14,6 +14,7 @@ import (
 
 	"github.com/basecamp/hey-cli/internal/apierr"
 	"github.com/basecamp/hey-cli/internal/output"
+	"github.com/basecamp/hey-cli/internal/store"
 )
 
 type screenerCommand struct {
@@ -189,6 +190,9 @@ func screenSenders(cmd *cobra.Command, ids []int64, status string, opts hey.Scre
 		if err != nil {
 			return apierr.FromSDK(err)
 		}
+		writeThroughStore(cmd.Context(), func(s *store.Store) {
+			_ = s.DeleteClearances(cmd.Context(), ids)
+		})
 		return reportScreened(cmd, []generated.Clearance{*clearance}, status, reverse)
 	}
 
@@ -196,6 +200,9 @@ func screenSenders(cmd *cobra.Command, ids []int64, status string, opts hey.Scre
 	if err != nil {
 		return apierr.FromSDK(err)
 	}
+	writeThroughStore(cmd.Context(), func(s *store.Store) {
+		_ = s.DeleteClearances(cmd.Context(), ids)
+	})
 	return reportScreened(cmd, clearances, status, reverse)
 }
 

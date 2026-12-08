@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/basecamp/hey-cli/internal/apierr"
+	"github.com/basecamp/hey-cli/internal/store"
 )
 
 // threadNameMaxBytes is where HEY cuts a thread's name: haystack's Topic::Named
@@ -64,6 +65,9 @@ func (c *threadUpdateCommand) run(cmd *cobra.Command, args []string) error {
 	if err := sdk.Topics().Rename(cmd.Context(), threadID, name); err != nil {
 		return threadRenameError(err, threadID)
 	}
+	writeThroughStore(cmd.Context(), func(s *store.Store) {
+		_ = s.InvalidateTopic(cmd.Context(), threadID, name)
+	})
 	return writeMutation(cmd, fmt.Sprintf("Thread %d renamed to %q", threadID, name), nil)
 }
 

@@ -13,6 +13,7 @@ import (
 	internalfolders "github.com/basecamp/hey-cli/internal/folders"
 	"github.com/basecamp/hey-cli/internal/mail"
 	"github.com/basecamp/hey-cli/internal/output"
+	"github.com/basecamp/hey-cli/internal/store"
 	"github.com/basecamp/hey-cli/internal/terminal"
 )
 
@@ -227,6 +228,9 @@ func (c *labelAddCommand) run(cmd *cobra.Command, args []string) error {
 	if err := sdk.Postings().File(cmd.Context(), folderID, postingIDs...); err != nil {
 		return apierr.FromSDK(err)
 	}
+	writeThroughStore(cmd.Context(), func(s *store.Store) {
+		_ = s.AddPostingFolder(cmd.Context(), postingIDs, folderID)
+	})
 
 	summary := fmt.Sprintf("Label %d added to %d %s", folderID, len(postingIDs), threadNoun(len(postingIDs)))
 	return writeLabelMutation(cmd, summary)
@@ -267,6 +271,25 @@ func (c *labelCreateCommand) run(cmd *cobra.Command, args []string) error {
 	}
 	if err := sdk.Postings().CreateFolder(cmd.Context(), name, postingIDs...); err != nil {
 		return apierr.FromSDK(err)
+	}
+	if s, ok := openLocalStoreForWrite(cmd.Context()); ok {
+		_ = s.Close()
+		if listed, listErr := internalfolders.List(cmd.Context(), sdk); listErr == nil && len(listed) > 0 {
+			records := make([]store.FolderRecord, 0, len(listed))
+			var createdID int64
+			for _, f := range listed {
+				records = append(records, store.FolderRecord{ID: f.ID, Name: f.Name})
+				if strings.EqualFold(f.Name, name) {
+					createdID = f.ID
+				}
+			}
+			writeThroughStore(cmd.Context(), func(st *store.Store) {
+				_ = st.UpsertFolders(cmd.Context(), records)
+				if createdID > 0 {
+					_ = st.AddPostingFolder(cmd.Context(), postingIDs, createdID)
+				}
+			})
+		}
 	}
 
 	summary := fmt.Sprintf("Label %q created and added to %d %s", name, len(postingIDs), threadNoun(len(postingIDs)))
@@ -316,6 +339,9 @@ func (c *labelRemoveCommand) run(cmd *cobra.Command, args []string) error {
 	if err := sdk.Postings().Unfile(cmd.Context(), folderID, postingIDs...); err != nil {
 		return apierr.FromSDK(err)
 	}
+	writeThroughStore(cmd.Context(), func(s *store.Store) {
+		_ = s.RemovePostingFolder(cmd.Context(), postingIDs, folderID)
+	})
 
 	summary := fmt.Sprintf("Label %d removed from %d %s", folderID, len(postingIDs), threadNoun(len(postingIDs)))
 	if folderID == 0 {
