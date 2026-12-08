@@ -742,7 +742,7 @@ func (a *Agent) runPostingsFirstFTS(ctx context.Context, ftsExpr, extraWhere str
 		SELECT p.id, p.topic_id, p.box_kind, p.subject, p.summary,
 			p.sender_name, p.sender_email, p.seen, p.bubbled_up, p.active_at, p.has_attachments
 		FROM postings p
-		WHERE p.topic_id > 0` + extraWhere + `
+		WHERE p.topic_id > 0 AND p.kind <> 'bundle'` + extraWhere + `
 		ORDER BY p.active_at DESC, p.id DESC
 		LIMIT ?`
 	pArgs := make([]any, 0, len(extraArgs)+1)

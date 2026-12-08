@@ -78,6 +78,9 @@ func TestBundledPostingsFollowTheServerAndNeverShadowTheirTopic(t *testing.T) {
 	if _, ok, _ := s.PostingByID(ctx, 21); !ok {
 		t.Fatal("reconcile pruned the bundle the box listing returned")
 	}
+	if p, ok, _ := s.PostingByTopicID(ctx, 900); ok {
+		t.Fatalf("PostingByTopicID(900) = %+v once only the bundle row is left; want no posting", p)
+	}
 }
 
 func TestV6StoreResyncsTheBoxesHeyBundlesOnce(t *testing.T) {
