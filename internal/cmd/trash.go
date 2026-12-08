@@ -6,6 +6,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/basecamp/hey-cli/internal/apierr"
+	"github.com/basecamp/hey-cli/internal/store"
 )
 
 type trashCommand struct {
@@ -43,6 +44,9 @@ func (c *trashCommand) run(cmd *cobra.Command, args []string) error {
 	if err := sdk.Postings().MoveToTrash(cmd.Context(), ids...); err != nil {
 		return apierr.FromSDK(err)
 	}
+	writeThroughStore(cmd.Context(), func(s *store.Store) {
+		_ = s.DeletePostings(cmd.Context(), ids)
+	})
 
 	return writeMutation(cmd, fmt.Sprintf("%d %s moved to Trash", len(ids), threadNoun(len(ids))), nil)
 }
