@@ -13427,16 +13427,19 @@
             "type": "string"
           },
           "status": {
-            "type": "string"
+            "$ref": "#/components/schemas/AccountStatus"
           },
           "purpose": {
-            "type": "string"
+            "$ref": "#/components/schemas/AccountPurpose",
+            "description": "HEY writes \"work\" for an account on its own domain (the model's \"domains\"), until\nthe apps read \"domains\" (app/views/accounts/_account.json.jbuilder)."
           },
           "trial": {
             "type": "boolean"
           },
           "trial_ends_on": {
             "type": "string",
+            "description": "The day a trial account's renewal falls on; null for an account not in trial.",
+            "format": "date",
             "x-go-type": "types.Date",
             "x-go-type-import": {
               "path": "github.com/basecamp/hey-sdk/go/pkg/types"
@@ -13453,6 +13456,41 @@
         "required": [
           "id"
         ]
+      },
+      "AccountPurpose": {
+        "description": "What an account is for (haystack app/models/account.rb, `enum :purpose`). HEY\nwrites \"work\" for a \"domains\" account until the apps read \"domains\"\n(app/views/accounts/_account.json.jbuilder), so all three can arrive.",
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "home",
+              "work",
+              "domains"
+            ]
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "x-hey-open-enum": true
+      },
+      "AccountStatus": {
+        "description": "An account's state (haystack app/models/account.rb, `enum :status`).",
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "active",
+              "inactive",
+              "canceled",
+              "purged"
+            ]
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "x-hey-open-enum": true
       },
       "AddPostingsToBoxGroupRequestContent": {
         "type": "object",
@@ -13596,7 +13634,7 @@
             "type": "string"
           },
           "status": {
-            "type": "string"
+            "$ref": "#/components/schemas/AttendanceStatus"
           },
           "name": {
             "type": "string"
@@ -13605,6 +13643,25 @@
         "required": [
           "id"
         ]
+      },
+      "AttendanceStatus": {
+        "description": "An attendee's answer to an event invitation, RFC 5545 PARTSTAT in lower snake case\n(haystack app/models/calendar/event/attendance.rb, `enum :status`).",
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "needs_action",
+              "accepted",
+              "declined",
+              "tentative",
+              "delegated"
+            ]
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "x-hey-open-enum": true
       },
       "BadRequestErrorResponseContent": {
         "type": "object",
@@ -13911,7 +13968,7 @@
             "type": "string"
           },
           "kind": {
-            "type": "string"
+            "$ref": "#/components/schemas/CalendarKind"
           },
           "created_at": {
             "type": "string",
@@ -13975,6 +14032,22 @@
         "required": [
           "days"
         ]
+      },
+      "CalendarKind": {
+        "description": "A calendar's kind (haystack app/models/calendar.rb, `enum :kind`).",
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "normal",
+              "maybe"
+            ]
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "x-hey-open-enum": true
       },
       "CalendarListPayload": {
         "type": "object",
@@ -14074,10 +14147,11 @@
           },
           "starts_at": {
             "type": "string",
-            "description": "Date string (YYYY-MM-DD). The day the to-do is filed on.",
-            "x-go-type": "time.Time",
+            "description": "The day the to-do is filed on.",
+            "format": "date",
+            "x-go-type": "types.Date",
             "x-go-type-import": {
-              "path": "time"
+              "path": "github.com/basecamp/hey-sdk/go/pkg/types"
             },
             "x-go-type-skip-optional-pointer": false,
             "x-omitzero": true
@@ -14096,10 +14170,11 @@
           },
           "starts_at": {
             "type": "string",
-            "description": "Date string (YYYY-MM-DD). Defaults to today if omitted.",
-            "x-go-type": "time.Time",
+            "description": "The day the to-do is filed on. Defaults to today if omitted.",
+            "format": "date",
+            "x-go-type": "types.Date",
             "x-go-type-import": {
-              "path": "time"
+              "path": "github.com/basecamp/hey-sdk/go/pkg/types"
             },
             "x-go-type-skip-optional-pointer": false,
             "x-omitzero": true
@@ -14219,7 +14294,7 @@
             "format": "int64"
           },
           "status": {
-            "type": "string"
+            "$ref": "#/components/schemas/ClearanceStatus"
           },
           "created_at": {
             "type": "string",
@@ -14263,6 +14338,25 @@
             }
           }
         }
+      },
+      "ClearanceStatus": {
+        "description": "Where a first-time sender stands in the Screener (haystack app/models/clearance.rb,\n`enum :status`).",
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "denied",
+              "unexamined",
+              "punting"
+            ]
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "x-hey-open-enum": true
       },
       "ClearanceSummary": {
         "type": "object",
@@ -15590,7 +15684,7 @@
             "format": "int32"
           },
           "time_format": {
-            "type": "string"
+            "$ref": "#/components/schemas/TimeFormat"
           },
           "primary_contact": {
             "$ref": "#/components/schemas/Contact"
@@ -16617,7 +16711,8 @@
             "type": "boolean"
           },
           "attendance_status": {
-            "type": "string"
+            "$ref": "#/components/schemas/AttendanceStatus",
+            "description": "The signed-in identity's own answer to the invitation; absent when it is not invited."
           },
           "organizer": {
             "$ref": "#/components/schemas/Organizer"
@@ -17253,12 +17348,28 @@
           "sticky"
         ]
       },
+      "TimeFormat": {
+        "description": "How an identity reads clock times (haystack\napp/models/identity/preference/time_formats.rb, `enum :time_format`).",
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "twelve_hour",
+              "twenty_four_hour"
+            ]
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "x-hey-open-enum": true
+      },
       "TimeFormatPreference": {
         "type": "object",
         "properties": {
           "time_format": {
-            "type": "string",
-            "description": "\"twelve_hour\" or \"twenty_four_hour\", as GetIdentity serves it."
+            "$ref": "#/components/schemas/TimeFormat",
+            "description": "As GetIdentity serves it."
           }
         },
         "required": [
@@ -17305,6 +17416,8 @@
         "properties": {
           "starts_at": {
             "type": "string",
+            "description": "ISO 8601 date-time timestamp (overrides restJson1 epoch-seconds default)",
+            "format": "date-time",
             "x-go-type": "time.Time",
             "x-go-type-import": {
               "path": "time"
@@ -17313,6 +17426,8 @@
           },
           "ends_at": {
             "type": "string",
+            "description": "ISO 8601 date-time timestamp (overrides restJson1 epoch-seconds default)",
+            "format": "date-time",
             "x-go-type": "time.Time",
             "x-go-type-import": {
               "path": "time"

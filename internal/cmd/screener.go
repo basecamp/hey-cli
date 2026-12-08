@@ -174,7 +174,7 @@ type screenedResult struct {
 func screenedResultFor(clearance generated.Clearance) screenedResult {
 	return screenedResult{
 		ID:     clearance.Id,
-		Status: clearance.Status,
+		Status: string(clearance.Status),
 		Name:   clearance.Petitioner.Name,
 		Email:  clearance.Petitioner.EmailAddress,
 	}

@@ -201,8 +201,8 @@ func linkedAccountList(identity *generated.Identity, selected string) []accountL
 			ID:      id,
 			Name:    account.Name,
 			Email:   linkedAccountEmail(identity.AllUsers, account.Id),
-			Purpose: account.Purpose,
-			Status:  account.Status,
+			Purpose: string(account.Purpose),
+			Status:  string(account.Status),
 			Active:  selected == id,
 		})
 	}

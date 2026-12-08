@@ -813,7 +813,7 @@ func pendingScreenerRow(clearance generated.Clearance) screenerRow {
 // screenedScreenerRow is a one-line row: the label already carries the address,
 // so unlike a pending row there is no subject line under it.
 func screenedScreenerRow(clearance generated.Clearance) screenerRow {
-	verdict := screenedLabel(clearance.Status)
+	verdict := screenedLabel(string(clearance.Status))
 	trailing := verdict
 	if decided := formatDisplayDate(clearance.UpdatedAt); decided != "" {
 		trailing += " · " + decided

@@ -41,11 +41,8 @@ type Calendar struct {
 	Owned bool
 	// Kind is "normal" or "maybe". Every account has a Maybe calendar, made right after the
 	// personal one, so it comes before the ordinary calendar in the order HEY lists them.
-	Kind string
+	Kind generated.CalendarKind
 }
-
-// calendarKindNormal is the kind of every calendar but Maybe.
-const calendarKindNormal = "normal"
 
 // listed is whether the picker offers this calendar at all. The personal calendar is
 // never offered: it holds the reader's own habits and todos, it is on in every client,
@@ -72,7 +69,7 @@ func (c Calendar) fileable() bool {
 // `owned_calendars.internal.normal.first!`. Maybe is fileable but never the default, and it
 // is listed before the calendar that is, so the first fileable calendar is the wrong answer.
 func (c Calendar) defaultForEvents() bool {
-	return c.fileable() && c.Owned && c.Kind == calendarKindNormal
+	return c.fileable() && c.Owned && c.Kind == generated.CalendarKindNormal
 }
 
 // CalendarYear is a year as HEY draws one: a grid of days, and the events that span more
@@ -2576,7 +2573,7 @@ func (v *calendarView) fetchIdentity() tea.Cmd {
 		return identityLoadedMsg{
 			read:         read,
 			firstWeekDay: time.Weekday(wd),
-			use24Hour:    identity.TimeFormat == string(hey.TimeFormatTwentyFourHour),
+			use24Hour:    identity.TimeFormat == generated.TimeFormatTwentyFourHour,
 			timeZone:     identity.TimeZone,
 		}
 	}
