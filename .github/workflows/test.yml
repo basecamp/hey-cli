@@ -267,8 +267,8 @@ jobs:
             echo "expected the curl guard to fail without curl on PATH" >&2
             exit 1
           fi
-          printf '%s\n' "$out" | grep -q 'curl is required but not installed'
-          if printf '%s\n' "$out" | grep -q 'unbound variable'; then
+          grep -q 'curl is required but not installed' <<< "$out"
+          if grep -q 'unbound variable' <<< "$out"; then
             echo "installer emitted an unbound variable error under Bash 3.2" >&2
             exit 1
           fi
@@ -338,9 +338,9 @@ jobs:
             echo "offline install failed under Bash 3.2 (exit $status)" >&2
             exit 1
           fi
-          printf '%s\n' "$out" | grep -q 'Installed hey to'
-          printf '%s\n' "$out" | grep -q 'version 9.9.9 installed'
-          if printf '%s\n' "$out" | grep -q 'unbound variable'; then
+          grep -q 'Installed hey to' <<< "$out"
+          grep -q 'version 9.9.9 installed' <<< "$out"
+          if grep -q 'unbound variable' <<< "$out"; then
             echo "installer emitted an unbound variable error under Bash 3.2" >&2
             exit 1
           fi

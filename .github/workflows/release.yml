@@ -453,7 +453,7 @@ jobs:
         run: |
           FLAGS=$(codesign -dv --verbose=4 /tmp/verify/hey 2>&1 | grep 'flags=' | head -1)
           echo "Flags (${{ matrix.arch }}): $FLAGS"
-          if ! echo "$FLAGS" | grep -q 'runtime'; then
+          if ! grep -q 'runtime' <<< "$FLAGS"; then
             echo "::error::Hardened runtime flag not set (${{ matrix.arch }}): $FLAGS"
             exit 1
           fi
