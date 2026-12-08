@@ -72,6 +72,8 @@ type PostingDTO struct {
 	SenderInitials    string `json:"sender_initials"`
 	Seen              bool   `json:"seen"`
 	BubbledUp         bool   `json:"bubbled_up"`
+	BubbleUpAt        string `json:"bubble_up_at,omitempty"`
+	BubbleUpSurprise  bool   `json:"bubble_up_surprise,omitempty"`
 	ActiveAt          string `json:"active_at"`
 	CreatedAt         string `json:"created_at"`
 	EntryCount        int    `json:"entry_count"`

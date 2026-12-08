@@ -2220,3 +2220,189 @@ func TestFinalGate2ReAuditFixes(t *testing.T) {
 		t.Fatalf("expected non-unread box 12 to trigger 1 read, got %d", readCalls)
 	}
 }
+
+func TestBubbleUpAtSlotSyncListAndOutbox(t *testing.T) {
+	tue := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
+	sat := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
+	sun := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
+	mon := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
+
+	slotCases := []struct {
+		now          time.Time
+		slot         string
+		onDate       string
+		firstWeekDay time.Weekday
+		want         string
+	}{
+		{tue, "now", "", time.Monday, ""},
+		{tue, "later_today", "", time.Monday, "2026-12-08T18:00:00Z"},
+		{tue, "tomorrow", "", time.Monday, "2026-12-09T08:00:00Z"},
+		{tue, "weekend", "", time.Monday, "2026-12-12T08:00:00Z"},
+		{sat, "weekend", "", time.Monday, "2026-12-19T08:00:00Z"},
+		{tue, "next_week", "", time.Monday, "2026-12-14T08:00:00Z"},
+		{tue, "next_week", "", time.Sunday, "2026-12-13T08:00:00Z"},
+		{mon, "next_week", "", time.Monday, "2026-12-21T08:00:00Z"},
+		{sun, "next_week", "", time.Monday, "2026-12-14T08:00:00Z"},
+		{sun, "next_week", "", time.Sunday, "2026-12-20T08:00:00Z"},
+		{tue, "on_date", "2026-12-08", time.Monday, "2026-12-08T18:00:00Z"},
+		{tue, "on_date", "2026-12-20", time.Monday, "2026-12-20T08:00:00Z"},
+	}
+	for _, tc := range slotCases {
+		got, err := bubbleUpAtForSlot(tc.now, tc.slot, tc.onDate, tc.firstWeekDay)
+		if err != nil || got != tc.want {
+			t.Fatalf("bubbleUpAtForSlot(%s, %q, %q, %v) = %q, err=%v; want %q", tc.now.Format("2006-01-02"), tc.slot, tc.onDate, tc.firstWeekDay, got, err, tc.want)
+		}
+	}
+
+	sdkPosting := generated.Posting{
+		Id: 501,
+		BubbleUpSchedule: generated.BubbleUpSchedule{
+			BubbleUpAt: time.Date(2026, 12, 9, 8, 0, 0, 0, time.UTC),
+			SurpriseMe: true,
+		},
+	}
+	if rec := PostingToStoreRecord(sdkPosting, 16, "bubblebox", 1); rec.BubbleUpAt != "2026-12-09T08:00:00Z" || !rec.BubbleUpSurprise {
+		t.Fatalf("PostingToStoreRecord BubbleUp = %+v", rec)
+	}
+
+	var (
+		recordedSlot string
+		recordedDate string
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/identity.json":
+			_, _ = w.Write([]byte(`{"id":10,"name":"Ada","primary_contact":{"id":100,"name":"Ada","email_address":"ada@example.com"},"accounts":[{"id":1,"name":"Personal","purpose":"personal","status":"active"}]}`))
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/postings/bubble_up.json"):
+			var body struct {
+				Slot string `json:"slot"`
+				Date string `json:"date"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			recordedSlot = body.Slot
+			recordedDate = body.Date
+			w.WriteHeader(http.StatusCreated)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	t.Setenv("HEY_TOKEN", "test-token")
+	ctx := t.Context()
+	tmp := t.TempDir()
+	eng, err := Open(ctx, Config{
+		BaseURL:  srv.URL,
+		FilesDir: tmp + "/files",
+		CacheDir: tmp + "/cache",
+	}, nil)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = eng.Close() }()
+	eng.identityVerified.Store(true)
+
+	if err := eng.store.UpsertBoxes(ctx, []store.BoxRecord{
+		{ID: 11, AccountID: 0, Kind: "imbox", Name: "Imbox"},
+		{ID: 16, AccountID: 0, Kind: "bubblebox", Name: "Bubble Up"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := eng.store.CommitBoxPage(ctx, store.BoxPageCommit{
+		BoxID: 11,
+		Postings: []store.PostingRecord{
+			{ID: 1001, AccountID: 1, BoxID: 11, BoxKind: "imbox", TopicID: 5001, Kind: "topic", Subject: "Now item", BubbledUp: true, ActiveAt: "2026-12-08T09:00:00Z", EntryCount: 1},
+			{ID: 1002, AccountID: 1, BoxID: 11, BoxKind: "imbox", TopicID: 5002, Kind: "topic", Subject: "Will schedule", Seen: false, ActiveAt: "2026-12-08T08:00:00Z", EntryCount: 1},
+			{ID: 1006, AccountID: 1, BoxID: 11, BoxKind: "imbox", TopicID: 0, Kind: "bundle", Subject: "Bundle item", Seen: false, ActiveAt: "2026-12-08T07:00:00Z", EntryCount: 2},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := eng.store.CommitBoxPage(ctx, store.BoxPageCommit{
+		BoxID: 16,
+		Postings: []store.PostingRecord{
+			{ID: 1005, AccountID: 1, BoxID: 16, BoxKind: "bubblebox", TopicID: 5005, Kind: "topic", Subject: "Surprise item", ActiveAt: "2026-12-08T12:00:00Z", BubbleUpAt: "2026-12-09T08:00:00Z", BubbleUpSurprise: true, EntryCount: 1},
+			{ID: 1003, AccountID: 1, BoxID: 16, BoxKind: "bubblebox", TopicID: 5003, Kind: "topic", Subject: "Later scheduled", ActiveAt: "2026-12-08T11:00:00Z", BubbleUpAt: "2026-12-14T08:00:00Z", EntryCount: 1},
+			{ID: 1004, AccountID: 1, BoxID: 16, BoxKind: "bubblebox", TopicID: 5004, Kind: "topic", Subject: "Sooner scheduled", ActiveAt: "2026-12-01T11:00:00Z", BubbleUpAt: "2026-12-09T08:00:00Z", EntryCount: 1},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	dto1004, err := eng.PostingByID(ctx, 1004)
+	if err != nil || dto1004.BubbleUpAt != "2026-12-09T08:00:00Z" || dto1004.BubbleUpSurprise {
+		t.Fatalf("PostingByID(1004): err=%v dto=%+v", err, dto1004)
+	}
+	dto1005, err := eng.PostingByID(ctx, 1005)
+	if err != nil || dto1005.BubbleUpAt != "2026-12-09T08:00:00Z" || !dto1005.BubbleUpSurprise {
+		t.Fatalf("PostingByID(1005): err=%v dto=%+v", err, dto1005)
+	}
+
+	nowUTC := time.Now().UTC()
+	futureDate := nowUTC.AddDate(0, 0, 10).Format("2006-01-02")
+	wantFutureAt := futureDate + "T08:00:00Z"
+
+	if _, err := eng.EnqueueAndApplyMutation(ctx, MutationRequest{
+		Kind:       "bubble_up",
+		PostingIDs: []int64{1002, 1006},
+		Slot:       "on_date",
+		OnDate:     futureDate,
+	}); err == nil {
+		t.Fatal("expected bundle selection to be rejected for scheduled bubble_up")
+	}
+
+	if _, err := eng.EnqueueAndApplyMutation(ctx, MutationRequest{
+		Kind:       "bubble_up",
+		PostingIDs: []int64{1002},
+		Slot:       "on_date",
+		OnDate:     futureDate,
+	}); err != nil {
+		t.Fatalf("EnqueueAndApplyMutation(bubble_up): %v", err)
+	}
+	p1002, ok, err := eng.store.PostingByID(ctx, 1002)
+	if err != nil || !ok || p1002.BoxID != 16 || p1002.BoxKind != "bubblebox" || p1002.BubbledUp || !p1002.Seen || p1002.BubbleUpAt != wantFutureAt {
+		t.Fatalf("optimistic scheduled bubble_up: ok=%v err=%v p=%+v", ok, err, p1002)
+	}
+
+	if _, err := eng.EnqueueAndApplyMutation(ctx, MutationRequest{
+		Kind:       "pop_bubble",
+		PostingIDs: []int64{1002},
+	}); err != nil {
+		t.Fatalf("EnqueueAndApplyMutation(pop_bubble): %v", err)
+	}
+	p1002, ok, err = eng.store.PostingByID(ctx, 1002)
+	if err != nil || !ok || p1002.BoxID != 11 || p1002.BoxKind != "imbox" || p1002.BubbledUp || p1002.BubbleUpAt != "" {
+		t.Fatalf("optimistic pop_bubble: ok=%v err=%v p=%+v", ok, err, p1002)
+	}
+
+	staleCreated := nowUTC.AddDate(0, 0, -2)
+	staleTargetDate := nowUTC.AddDate(0, 0, -1).Format("2006-01-02")
+	stalePayload := store.OutboxPayload{
+		PostingIDs: []int64{1002},
+		Slot:       "tomorrow",
+		BubbleUpAt: staleTargetDate + "T08:00:00Z",
+		CreatedAt:  staleCreated.Format(time.RFC3339),
+	}
+	if err := eng.executeOutboxNonSend(ctx, store.PendingMutationRecord{Kind: "bubble_up"}, stalePayload); err != nil {
+		t.Fatalf("executeOutboxNonSend stale relative bubble_up: %v", err)
+	}
+	if recordedSlot != "custom" || recordedDate != staleTargetDate {
+		t.Fatalf("stale relative replay sent slot=%q date=%q, want custom %s", recordedSlot, recordedDate, staleTargetDate)
+	}
+
+	todayDate := nowUTC.Format("2006-01-02")
+	explicitPayload := store.OutboxPayload{
+		PostingIDs: []int64{1002},
+		Slot:       "on_date",
+		OnDate:     todayDate,
+		BubbleUpAt: todayDate + "T08:00:00Z",
+		CreatedAt:  nowUTC.AddDate(0, 0, -1).Format(time.RFC3339),
+	}
+	if err := eng.executeOutboxNonSend(ctx, store.PendingMutationRecord{Kind: "bubble_up"}, explicitPayload); err != nil {
+		t.Fatalf("executeOutboxNonSend explicit on_date replay: %v", err)
+	}
+	if recordedSlot != "custom" || recordedDate != todayDate {
+		t.Fatalf("explicit on_date replay sent slot=%q date=%q, want custom %s", recordedSlot, recordedDate, todayDate)
+	}
+}

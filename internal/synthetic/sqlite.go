@@ -201,10 +201,10 @@ func ExportDatasetSQLite(ctx context.Context, ds *Dataset, dbPath, avatarsDir st
 			INSERT OR REPLACE INTO postings(
 				id, account_id, box_id, box_kind, topic_id, kind, subject, summary,
 				sender_name, sender_email, sender_contact_id, sender_avatar_url,
-				sender_avatar_color, sender_avatar_path, seen, bubbled_up, active_at,
+				sender_avatar_color, sender_avatar_path, seen, bubbled_up, bubble_up_at, bubble_up_surprise, active_at,
 				created_at, entry_count, has_attachments, blocked_trackers, app_url,
 				hydrated, resync_gen, posting_json, muted, updated_at
-			) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+			) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
 		`)
 		if err != nil {
 			return err
@@ -248,7 +248,7 @@ func ExportDatasetSQLite(ctx context.Context, ds *Dataset, dbPath, avatarsDir st
 			if _, execErr := postingStmt.ExecContext(ctx,
 				p.ID, p.AccountID, p.BoxID, p.BoxKind, p.TopicID, p.Kind, p.Subject, p.Summary,
 				p.SenderName, p.SenderEmail, p.SenderContactID, p.SenderAvatarURL,
-				p.SenderAvatarColor, p.SenderAvatarPath, boolInt(p.Seen), boolInt(p.BubbledUp),
+				p.SenderAvatarColor, p.SenderAvatarPath, boolInt(p.Seen), boolInt(p.BubbledUp), p.BubbleUpAt, boolInt(p.BubbleUpSurprise),
 				p.ActiveAt, p.CreatedAt, p.EntryCount, boolInt(p.HasAttachments),
 				boolInt(p.BlockedTrackers), p.AppURL, hydratedInt, postingJSON, mutedInt, p.ActiveAt,
 			); execErr != nil {
