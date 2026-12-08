@@ -439,6 +439,8 @@ func TestValidateBaseURL(t *testing.T) {
 		{"http://insecure.example.com", true},
 		{"app.hey.com", true},        // bare path, no scheme
 		{"http://[::1]:3000", false}, // IPv6 loopback
+		{"ftp://localhost", true},    // the SDK serves no other scheme, even on loopback
+		{"ws://127.0.0.1:3000", true},
 	}
 
 	for _, tt := range tests {

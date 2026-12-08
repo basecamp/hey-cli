@@ -764,6 +764,11 @@ func validateServerURL(name, value string) error {
 	if u.Scheme == "" || u.Host == "" {
 		return apierr.ErrUsage(fmt.Sprintf("%s must be an absolute URL with scheme and host (got %q)", name, value))
 	}
+	// Only http and https are served, and the SDK refuses any other scheme when it builds
+	// its client, by panicking: ftp://localhost must be refused here, as a usage error.
+	if scheme := strings.ToLower(u.Scheme); scheme != "https" && scheme != "http" {
+		return apierr.ErrUsage(fmt.Sprintf("%s must use HTTPS (got %q)", name, value))
+	}
 	// Enforce HTTPS for non-localhost
 	host := u.Hostname()
 	if u.Scheme != "https" && host != "localhost" && host != "127.0.0.1" && host != "::1" && !strings.HasSuffix(host, ".localhost") {
