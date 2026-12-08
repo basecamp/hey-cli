@@ -452,7 +452,7 @@ func (s *ProtocolServer) serializePosting(p store.PostingRecord) map[string]any 
 	if fids == nil {
 		fids = []int64{}
 	}
-	return map[string]any{
+	out := map[string]any{
 		"id":                   p.ID,
 		"account_id":           p.AccountID,
 		"box_id":               p.BoxID,
@@ -474,6 +474,19 @@ func (s *ProtocolServer) serializePosting(p store.PostingRecord) map[string]any 
 		"folder_ids":           fids,
 		"creator":              s.serializeContact(c),
 	}
+	if p.BubbleUpAt != "" || p.BubbleUpSurprise {
+		if p.BubbleUpAt != "" {
+			out["bubble_up_at"] = p.BubbleUpAt
+		}
+		if p.BubbleUpSurprise {
+			out["bubble_up_surprise"] = true
+		}
+		out["bubble_up_schedule"] = map[string]any{
+			"bubble_up_at": p.BubbleUpAt,
+			"surprise_me":  p.BubbleUpSurprise,
+		}
+	}
+	return out
 }
 
 func (s *ProtocolServer) serializeClearance(cm ClearanceMeta) map[string]any {

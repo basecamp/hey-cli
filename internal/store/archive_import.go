@@ -82,26 +82,34 @@ type archiveClearanceLine struct {
 	MostRecentEntry *archiveClearanceEntry `json:"most_recent_entry"`
 }
 
+type archiveBubbleUpSchedule struct {
+	BubbleUpAt string `json:"bubble_up_at"`
+	SurpriseMe bool   `json:"surprise_me"`
+}
+
 type archivePostingLine struct {
-	ID                    int64           `json:"id"`
-	AccountID             int64           `json:"account_id"`
-	BoxID                 int64           `json:"box_id"`
-	BoxKind               string          `json:"box_kind"`
-	TopicID               *int64          `json:"topic_id"`
-	Kind                  string          `json:"kind"`
-	Name                  string          `json:"name"`
-	Summary               string          `json:"summary"`
-	Seen                  bool            `json:"seen"`
-	BubbledUp             bool            `json:"bubbled_up"`
-	ActiveAt              string          `json:"active_at"`
-	CreatedAt             string          `json:"created_at"`
-	VisibleEntryCount     int             `json:"visible_entry_count"`
-	IncludesAttachments   bool            `json:"includes_attachments"`
-	BlockedTrackers       bool            `json:"blocked_trackers"`
-	AppURL                string          `json:"app_url"`
-	FolderIDs             []int64         `json:"folder_ids"`
-	Creator               *archiveContact `json:"creator"`
-	AlternativeSenderName string          `json:"alternative_sender_name"`
+	ID                    int64                    `json:"id"`
+	AccountID             int64                    `json:"account_id"`
+	BoxID                 int64                    `json:"box_id"`
+	BoxKind               string                   `json:"box_kind"`
+	TopicID               *int64                   `json:"topic_id"`
+	Kind                  string                   `json:"kind"`
+	Name                  string                   `json:"name"`
+	Summary               string                   `json:"summary"`
+	Seen                  bool                     `json:"seen"`
+	BubbledUp             bool                     `json:"bubbled_up"`
+	BubbleUpAt            string                   `json:"bubble_up_at"`
+	BubbleUpSurprise      bool                     `json:"bubble_up_surprise"`
+	BubbleUpSchedule      *archiveBubbleUpSchedule `json:"bubble_up_schedule"`
+	ActiveAt              string                   `json:"active_at"`
+	CreatedAt             string                   `json:"created_at"`
+	VisibleEntryCount     int                      `json:"visible_entry_count"`
+	IncludesAttachments   bool                     `json:"includes_attachments"`
+	BlockedTrackers       bool                     `json:"blocked_trackers"`
+	AppURL                string                   `json:"app_url"`
+	FolderIDs             []int64                  `json:"folder_ids"`
+	Creator               *archiveContact          `json:"creator"`
+	AlternativeSenderName string                   `json:"alternative_sender_name"`
 }
 
 type archiveAddressed struct {
@@ -303,9 +311,9 @@ func (s *Store) ImportArchive(ctx context.Context, r io.Reader) (ArchiveImportRe
 			INSERT INTO postings(
 				id, account_id, box_id, box_kind, topic_id, kind, subject, summary,
 				sender_name, sender_email, sender_contact_id, sender_avatar_url,
-				sender_avatar_color, sender_avatar_path, seen, bubbled_up, active_at,
+				sender_avatar_color, sender_avatar_path, seen, bubbled_up, bubble_up_at, bubble_up_surprise, active_at,
 				created_at, entry_count, has_attachments, blocked_trackers, app_url, hydrated, resync_gen
-			) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, 0, 0)
+			) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0)
 			ON CONFLICT(id) DO NOTHING
 		`)
 		if err != nil {
@@ -386,7 +394,7 @@ func (s *Store) ImportArchive(ctx context.Context, r io.Reader) (ArchiveImportRe
 						res, execErr := postingStmt.ExecContext(ctx,
 							p.ID, p.AccountID, p.BoxID, p.BoxKind, p.TopicID, p.Kind, p.Subject, p.Summary,
 							p.SenderName, p.SenderEmail, p.SenderContactID, p.SenderAvatarURL, p.SenderAvatarColor,
-							boolToInt(p.Seen), boolToInt(p.BubbledUp), p.ActiveAt, p.CreatedAt, p.EntryCount,
+							boolToInt(p.Seen), boolToInt(p.BubbledUp), p.BubbleUpAt, boolToInt(p.BubbleUpSurprise), p.ActiveAt, p.CreatedAt, p.EntryCount,
 							boolToInt(p.HasAttachments), boolToInt(p.BlockedTrackers), p.AppURL,
 						)
 						if execErr != nil {
@@ -658,18 +666,28 @@ func decodeArchiveLine(raw []byte) (archiveItem, error) {
 		if activeAt == "" {
 			activeAt = createdAt
 		}
+		rawBubbleUpAt := p.BubbleUpAt
+		bubbleSurprise := p.BubbleUpSurprise
+		if p.BubbleUpSchedule != nil {
+			if rawBubbleUpAt == "" {
+				rawBubbleUpAt = p.BubbleUpSchedule.BubbleUpAt
+			}
+			bubbleSurprise = bubbleSurprise || p.BubbleUpSchedule.SurpriseMe
+		}
 		rec := PostingRecord{
-			ID:              p.ID,
-			AccountID:       p.AccountID,
-			BoxID:           p.BoxID,
-			BoxKind:         p.BoxKind,
-			TopicID:         topicID,
-			Kind:            kind,
-			Subject:         p.Name,
-			Summary:         p.Summary,
-			Seen:            p.Seen,
-			BubbledUp:       p.BubbledUp,
-			ActiveAt:        activeAt,
+			ID:               p.ID,
+			AccountID:        p.AccountID,
+			BoxID:            p.BoxID,
+			BoxKind:          p.BoxKind,
+			TopicID:          topicID,
+			Kind:             kind,
+			Subject:          p.Name,
+			Summary:          p.Summary,
+			Seen:             p.Seen,
+			BubbledUp:        p.BubbledUp,
+			BubbleUpAt:       normalizeArchiveTimestamp(rawBubbleUpAt),
+			BubbleUpSurprise: bubbleSurprise,
+			ActiveAt:         activeAt,
 			CreatedAt:       createdAt,
 			EntryCount:      max(p.VisibleEntryCount, 1),
 			HasAttachments:  p.IncludesAttachments,

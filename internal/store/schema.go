@@ -57,6 +57,8 @@ var schemaDDL = []string{
 		sender_avatar_path TEXT NOT NULL DEFAULT '',
 		seen INTEGER NOT NULL DEFAULT 0,
 		bubbled_up INTEGER NOT NULL DEFAULT 0,
+		bubble_up_at TEXT NOT NULL DEFAULT '',
+		bubble_up_surprise INTEGER NOT NULL DEFAULT 0,
 		active_at TEXT NOT NULL DEFAULT '',
 		created_at TEXT NOT NULL DEFAULT '',
 		entry_count INTEGER NOT NULL DEFAULT 1,
@@ -247,6 +249,8 @@ var additiveColumns = []columnSpec{
 	{"postings", "muted", "INTEGER NOT NULL DEFAULT 0"},
 	{"postings", "box_group_id", "INTEGER NOT NULL DEFAULT 0"},
 	{"postings", "updated_at", "TEXT NOT NULL DEFAULT ''"},
+	{"postings", "bubble_up_at", "TEXT NOT NULL DEFAULT ''"},
+	{"postings", "bubble_up_surprise", "INTEGER NOT NULL DEFAULT 0"},
 	{"entries", "sender_avatar_color", "TEXT NOT NULL DEFAULT ''"},
 	{"entries", "sender_avatar_path", "TEXT NOT NULL DEFAULT ''"},
 	{"entries", "sender_contact_id", "INTEGER NOT NULL DEFAULT 0"},
@@ -302,6 +306,40 @@ func (s *Store) hasAllIncrementalIndexes(ctx context.Context) bool {
 		   OR (type = 'table' AND name IN ('folders', 'posting_folders', 'contacts', 'pending_mutations'))
 	`).Scan(&count)
 	return err == nil && count == len(incrementalIndexDDL)+4
+}
+
+func (s *Store) hasAllAdditiveColumns(ctx context.Context) bool {
+	checked := make(map[string]map[string]bool)
+	for _, spec := range additiveColumns {
+		cols, ok := checked[spec.table]
+		if !ok {
+			rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`PRAGMA table_info(%s)`, spec.table))
+			if err != nil {
+				return false
+			}
+			cols = make(map[string]bool)
+			for rows.Next() {
+				var cid, notNull, pk int
+				var name, ctype string
+				var dflt sql.NullString
+				if err := rows.Scan(&cid, &name, &ctype, &notNull, &dflt, &pk); err != nil {
+					_ = rows.Close()
+					return false
+				}
+				cols[name] = true
+			}
+			err = rows.Err()
+			_ = rows.Close()
+			if err != nil {
+				return false
+			}
+			checked[spec.table] = cols
+		}
+		if !cols[spec.col] {
+			return false
+		}
+	}
+	return true
 }
 
 func hasTableTx(ctx context.Context, tx *sql.Tx, table string) (bool, error) {
@@ -377,7 +415,7 @@ func (s *Store) initSchema(ctx context.Context) error {
 	if ver > CurrentSchemaVersion {
 		return fmt.Errorf("%w: database is v%d, supported up to v%d", ErrSchemaVersionTooNew, ver, CurrentSchemaVersion)
 	}
-	if ver == CurrentSchemaVersion && s.hasAllIncrementalIndexes(ctx) {
+	if ver == CurrentSchemaVersion && s.hasAllIncrementalIndexes(ctx) && s.hasAllAdditiveColumns(ctx) {
 		return nil
 	}
 

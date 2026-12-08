@@ -47,6 +47,8 @@ type PostingRecord struct {
 	SenderAvatarPath  string
 	Seen              bool
 	BubbledUp         bool
+	BubbleUpAt        string
+	BubbleUpSurprise  bool
 	ActiveAt          string
 	CreatedAt         string
 	EntryCount        int

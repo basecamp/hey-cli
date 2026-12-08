@@ -166,9 +166,9 @@ func upsertPostingsTx(ctx context.Context, tx *sql.Tx, postings []PostingRecord,
 		INSERT INTO postings(
 			id, account_id, box_id, box_kind, topic_id, kind, subject, summary,
 			sender_name, sender_email, sender_contact_id, sender_avatar_url,
-			sender_avatar_color, sender_avatar_path, seen, bubbled_up, active_at,
+			sender_avatar_color, sender_avatar_path, seen, bubbled_up, bubble_up_at, bubble_up_surprise, active_at,
 			created_at, entry_count, has_attachments, blocked_trackers, app_url, hydrated, resync_gen
-		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			account_id = excluded.account_id, box_id = excluded.box_id, box_kind = excluded.box_kind,
 			topic_id = excluded.topic_id, kind = excluded.kind, subject = excluded.subject, summary = excluded.summary,
@@ -180,7 +180,8 @@ func upsertPostingsTx(ctx context.Context, tx *sql.Tx, postings []PostingRecord,
 				WHEN excluded.sender_avatar_url <> '' AND excluded.sender_avatar_url <> postings.sender_avatar_url THEN ''
 				ELSE postings.sender_avatar_path
 			END,
-			seen = excluded.seen, bubbled_up = excluded.bubbled_up, active_at = excluded.active_at,
+			seen = excluded.seen, bubbled_up = excluded.bubbled_up, bubble_up_at = excluded.bubble_up_at,
+			bubble_up_surprise = excluded.bubble_up_surprise, active_at = excluded.active_at,
 			created_at = excluded.created_at, entry_count = excluded.entry_count,
 			has_attachments = excluded.has_attachments, blocked_trackers = excluded.blocked_trackers, app_url = excluded.app_url,
 			hydrated = CASE WHEN excluded.entry_count > postings.entry_count OR excluded.active_at > postings.active_at THEN 0 ELSE MAX(postings.hydrated, excluded.hydrated) END,
@@ -200,6 +201,8 @@ func upsertPostingsTx(ctx context.Context, tx *sql.Tx, postings []PostingRecord,
 			OR (excluded.sender_avatar_path <> '' AND postings.sender_avatar_path <> excluded.sender_avatar_path)
 			OR postings.seen <> excluded.seen
 			OR postings.bubbled_up <> excluded.bubbled_up
+			OR postings.bubble_up_at <> excluded.bubble_up_at
+			OR postings.bubble_up_surprise <> excluded.bubble_up_surprise
 			OR postings.active_at <> excluded.active_at
 			OR postings.created_at <> excluded.created_at
 			OR postings.entry_count <> excluded.entry_count
@@ -236,7 +239,7 @@ func upsertPostingsTx(ctx context.Context, tx *sql.Tx, postings []PostingRecord,
 		if _, execErr := stmt.ExecContext(ctx,
 			p.ID, p.AccountID, p.BoxID, p.BoxKind, p.TopicID, p.Kind, p.Subject, p.Summary,
 			p.SenderName, p.SenderEmail, p.SenderContactID, p.SenderAvatarURL, p.SenderAvatarColor, p.SenderAvatarPath,
-			boolToInt(p.Seen), boolToInt(p.BubbledUp), p.ActiveAt, p.CreatedAt, p.EntryCount,
+			boolToInt(p.Seen), boolToInt(p.BubbledUp), p.BubbleUpAt, boolToInt(p.BubbleUpSurprise), p.ActiveAt, p.CreatedAt, p.EntryCount,
 			boolToInt(p.HasAttachments), boolToInt(p.BlockedTrackers), p.AppURL, boolToInt(p.Hydrated), syncGen,
 		); execErr != nil {
 			return nil, fmt.Errorf("upsert posting %d: %w", p.ID, execErr)
@@ -550,8 +553,12 @@ func (s *Store) MarkUnseen(ctx context.Context, ids []int64) error {
 func (s *Store) MovePostings(ctx context.Context, ids []int64, targetBoxID int64, targetBoxKind string) error {
 	return s.execForEachID(ctx, `
 		UPDATE postings SET box_id = CASE WHEN ? > 0 THEN ? ELSE box_id END, box_kind = ?,
-			seen = CASE WHEN ? <> 'imbox' THEN 1 ELSE seen END WHERE id = ?
-	`, ids, func(id int64) []any { return []any{targetBoxID, targetBoxID, targetBoxKind, targetBoxKind, id} })
+			seen = CASE WHEN ? <> 'imbox' THEN 1 ELSE seen END,
+			bubbled_up = CASE WHEN ? <> 'imbox' THEN 0 ELSE bubbled_up END,
+			bubble_up_at = CASE WHEN ? <> 'bubblebox' THEN '' ELSE bubble_up_at END,
+			bubble_up_surprise = CASE WHEN ? <> 'bubblebox' THEN 0 ELSE bubble_up_surprise END
+		WHERE id = ?
+	`, ids, func(id int64) []any { return []any{targetBoxID, targetBoxID, targetBoxKind, targetBoxKind, targetBoxKind, targetBoxKind, targetBoxKind, id} })
 }
 
 func (s *Store) DeletePostings(ctx context.Context, ids []int64) error {
@@ -616,10 +623,18 @@ func pruneOrphanedFTSTx(ctx context.Context, tx *sql.Tx, topicIDs []int64) error
 func (s *Store) SetBubble(ctx context.Context, ids []int64, bubbledUp bool) error {
 	val := boolToInt(bubbledUp)
 	return s.execForEachID(ctx, `
-		UPDATE postings SET bubbled_up = ?, seen = CASE WHEN ? = 0 THEN 1 ELSE seen END, box_kind = 'imbox',
-			box_id = COALESCE((SELECT b.id FROM boxes b WHERE b.account_id = postings.account_id AND b.kind = 'imbox' ORDER BY b.id ASC LIMIT 1), box_id)
+		UPDATE postings SET bubbled_up = ?, bubble_up_at = '', bubble_up_surprise = 0, seen = CASE WHEN ? = 0 THEN 1 ELSE seen END, box_kind = 'imbox',
+			box_id = COALESCE((SELECT b.id FROM boxes b WHERE b.kind = 'imbox' AND (b.account_id = postings.account_id OR b.account_id = 0) ORDER BY CASE WHEN b.account_id = postings.account_id THEN 0 ELSE 1 END, b.id ASC LIMIT 1), box_id)
 		WHERE id = ?
 	`, ids, func(id int64) []any { return []any{val, val, id} })
+}
+
+func (s *Store) ScheduleBubble(ctx context.Context, ids []int64, bubbleUpAt string) error {
+	return s.execForEachID(ctx, `
+		UPDATE postings SET bubbled_up = 0, bubble_up_at = ?, bubble_up_surprise = 0, seen = 1, box_kind = 'bubblebox',
+			box_id = COALESCE((SELECT b.id FROM boxes b WHERE b.kind = 'bubblebox' AND (b.account_id = postings.account_id OR b.account_id = 0) ORDER BY CASE WHEN b.account_id = postings.account_id THEN 0 ELSE 1 END, b.id ASC LIMIT 1), box_id)
+		WHERE id = ?
+	`, ids, func(id int64) []any { return []any{bubbleUpAt, id} })
 }
 
 func (s *Store) DeleteClearances(ctx context.Context, ids []int64) error {

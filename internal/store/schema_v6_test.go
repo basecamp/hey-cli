@@ -349,3 +349,96 @@ func TestImportArchiveRejectsTruncatedAndCorruptStreams(t *testing.T) {
 		})
 	}
 }
+
+func TestBubbleUpAtMigrationAndPersistence(t *testing.T) {
+	ctx := t.Context()
+	dbPath := filepath.Join(t.TempDir(), "mail.db")
+	s, err := Open(ctx, Options{DBPath: dbPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpsertBoxes(ctx, []BoxRecord{
+		{ID: 11, AccountID: 1, Kind: "imbox", Name: "Imbox", FullySynced: true, FeedSince: "2026-12-08T10:00:00Z"},
+		{ID: 16, AccountID: 1, Kind: "bubblebox", Name: "Bubble Up", FullySynced: true, FeedSince: "2026-12-08T10:00:00Z"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE boxes SET fully_synced = 1, feed_since = '2026-12-08T10:00:00Z'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CommitBoxPage(ctx, BoxPageCommit{
+		BoxID: 16,
+		Postings: []PostingRecord{
+			{ID: 201, AccountID: 1, BoxID: 16, BoxKind: "bubblebox", TopicID: 601, Kind: "topic", Subject: "Follow up", ActiveAt: "2026-12-07T10:00:00Z", BubbleUpAt: "2026-12-09T08:00:00Z", EntryCount: 1},
+		},
+		FullySynced: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `ALTER TABLE postings DROP COLUMN bubble_up_at`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `ALTER TABLE postings DROP COLUMN bubble_up_surprise`); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
+
+	reopened, err := Open(ctx, Options{DBPath: dbPath})
+	if err != nil {
+		t.Fatalf("reopen v6 DB without bubble_up_at: %v", err)
+	}
+	defer func() { _ = reopened.Close() }()
+
+	if err := reopened.ScheduleBubble(ctx, []int64{201}, "2026-12-10T08:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	p, ok, err := reopened.PostingByID(ctx, 201)
+	if err != nil || !ok || p.BoxKind != "bubblebox" || p.BubbledUp || !p.Seen || p.BubbleUpSurprise || p.BubbleUpAt != "2026-12-10T08:00:00Z" {
+		t.Fatalf("after ScheduleBubble: ok=%v err=%v p=%+v", ok, err, p)
+	}
+
+	if err := reopened.SetBubble(ctx, []int64{201}, true); err != nil {
+		t.Fatal(err)
+	}
+	p, ok, err = reopened.PostingByID(ctx, 201)
+	if err != nil || !ok || p.BoxKind != "imbox" || !p.BubbledUp || p.BubbleUpAt != "" || p.BubbleUpSurprise {
+		t.Fatalf("after SetBubble(true): ok=%v err=%v p=%+v", ok, err, p)
+	}
+
+	if err := reopened.ScheduleBubble(ctx, []int64{201}, "2026-12-11T08:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	if err := reopened.MovePostings(ctx, []int64{201}, 11, "imbox"); err != nil {
+		t.Fatal(err)
+	}
+	p, ok, err = reopened.PostingByID(ctx, 201)
+	if err != nil || !ok || p.BoxKind != "imbox" || p.BubbleUpAt != "" || p.BubbleUpSurprise {
+		t.Fatalf("after MovePostings out of bubblebox: ok=%v err=%v p=%+v", ok, err, p)
+	}
+
+	archiveData := gzipNDJSON(t, []any{
+		map[string]any{"t": "header", "v": 1, "server_time": "2026-12-08T12:00:00Z", "changes_since": "2026-12-08T12:00:00Z", "changes_version": 1},
+		map[string]any{
+			"t": "posting", "id": 301, "account_id": 1, "box_id": 16, "box_kind": "bubblebox", "topic_id": 701,
+			"kind": "topic", "name": "Nested schedule", "active_at": "2026-12-07T09:00:00Z", "created_at": "2026-12-07T09:00:00Z",
+			"bubble_up_schedule": map[string]any{"bubble_up_at": "2026-12-12T08:00:00Z", "surprise_me": true},
+		},
+		map[string]any{
+			"t": "posting", "id": 302, "account_id": 1, "box_id": 16, "box_kind": "bubblebox", "topic_id": 702,
+			"kind": "topic", "name": "Flat schedule", "active_at": "2026-12-07T09:00:00Z", "created_at": "2026-12-07T09:00:00Z",
+			"bubble_up_at": "2026-12-13T08:00:00Z",
+		},
+		map[string]any{"t": "footer", "posting_count": 2, "entry_count": 0},
+	})
+	if _, err := reopened.ImportArchive(ctx, bytes.NewReader(archiveData)); err != nil {
+		t.Fatalf("ImportArchive: %v", err)
+	}
+	p301, ok, err := reopened.PostingByID(ctx, 301)
+	if err != nil || !ok || p301.BubbleUpAt != "2026-12-12T08:00:00Z" || !p301.BubbleUpSurprise {
+		t.Fatalf("archive nested bubble_up_at: ok=%v err=%v p=%+v", ok, err, p301)
+	}
+	p302, ok, err := reopened.PostingByID(ctx, 302)
+	if err != nil || !ok || p302.BubbleUpAt != "2026-12-13T08:00:00Z" || p302.BubbleUpSurprise {
+		t.Fatalf("archive flat bubble_up_at: ok=%v err=%v p=%+v", ok, err, p302)
+	}
+}

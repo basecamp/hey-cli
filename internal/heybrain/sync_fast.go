@@ -121,26 +121,34 @@ type syncClearanceJSON struct {
 	MostRecentEntry *syncClearanceEntryJSON `json:"most_recent_entry"`
 }
 
+type syncBubbleUpScheduleJSON struct {
+	BubbleUpAt string `json:"bubble_up_at"`
+	SurpriseMe bool   `json:"surprise_me"`
+}
+
 type syncPostingJSON struct {
-	ID                    int64            `json:"id"`
-	AccountID             int64            `json:"account_id"`
-	BoxID                 int64            `json:"box_id"`
-	BoxKind               string           `json:"box_kind"`
-	TopicID               *int64           `json:"topic_id"`
-	Kind                  string           `json:"kind"`
-	Name                  string           `json:"name"`
-	Summary               string           `json:"summary"`
-	Seen                  bool             `json:"seen"`
-	BubbledUp             bool             `json:"bubbled_up"`
-	ActiveAt              string           `json:"active_at"`
-	CreatedAt             string           `json:"created_at"`
-	VisibleEntryCount     int              `json:"visible_entry_count"`
-	IncludesAttachments   bool             `json:"includes_attachments"`
-	BlockedTrackers       bool             `json:"blocked_trackers"`
-	AppURL                string           `json:"app_url"`
-	FolderIDs             []int64          `json:"folder_ids"`
-	Creator               *syncContactJSON `json:"creator"`
-	AlternativeSenderName string           `json:"alternative_sender_name"`
+	ID                    int64                     `json:"id"`
+	AccountID             int64                     `json:"account_id"`
+	BoxID                 int64                     `json:"box_id"`
+	BoxKind               string                    `json:"box_kind"`
+	TopicID               *int64                    `json:"topic_id"`
+	Kind                  string                    `json:"kind"`
+	Name                  string                    `json:"name"`
+	Summary               string                    `json:"summary"`
+	Seen                  bool                      `json:"seen"`
+	BubbledUp             bool                      `json:"bubbled_up"`
+	BubbleUpAt            string                    `json:"bubble_up_at"`
+	BubbleUpSurprise      bool                      `json:"bubble_up_surprise"`
+	BubbleUpSchedule      *syncBubbleUpScheduleJSON `json:"bubble_up_schedule"`
+	ActiveAt              string                    `json:"active_at"`
+	CreatedAt             string                    `json:"created_at"`
+	VisibleEntryCount     int                       `json:"visible_entry_count"`
+	IncludesAttachments   bool                      `json:"includes_attachments"`
+	BlockedTrackers       bool                      `json:"blocked_trackers"`
+	AppURL                string                    `json:"app_url"`
+	FolderIDs             []int64                   `json:"folder_ids"`
+	Creator               *syncContactJSON          `json:"creator"`
+	AlternativeSenderName string                    `json:"alternative_sender_name"`
 }
 
 type syncSnapshotResponse struct {
@@ -151,6 +159,7 @@ type syncSnapshotResponse struct {
 	Identity       struct {
 		ID             int64            `json:"id"`
 		Name           string           `json:"name"`
+		FirstWeekDay   *int32           `json:"first_week_day"`
 		PrimaryContact *syncContactJSON `json:"primary_contact"`
 	} `json:"identity"`
 	Accounts   []syncAccountJSON `json:"accounts"`
@@ -1098,13 +1107,17 @@ func (s *Syncer) bindSnapshotIdentity(ctx context.Context, snap *syncSnapshotRes
 		avatarColor = snap.Identity.PrimaryContact.AvatarBackgroundColor
 		initials = snap.Identity.PrimaryContact.Initials
 	}
-	return s.Store.BindIdentity(ctx, NormalizedBaseURL(s.BaseURL), snap.Identity.ID, map[string]string{
+	meta := map[string]string{
 		"user_name":         name,
 		"user_email":        email,
 		"user_avatar_url":   avatarURL,
 		"user_avatar_color": avatarColor,
 		"user_initials":     initials,
-	})
+	}
+	if snap.Identity.FirstWeekDay != nil {
+		meta["user_first_week_day"] = strconv.Itoa(int(*snap.Identity.FirstWeekDay))
+	}
+	return s.Store.BindIdentity(ctx, NormalizedBaseURL(s.BaseURL), snap.Identity.ID, meta)
 }
 
 func (s *Syncer) syncGetJSON(ctx context.Context, rawURL string, dst any) error {
@@ -1309,18 +1322,28 @@ func syncPostingToRecord(p syncPostingJSON, fallbackBoxID int64, fallbackBoxKind
 	if activeAt == "" {
 		activeAt = createdAt
 	}
+	rawBubbleUpAt := p.BubbleUpAt
+	bubbleSurprise := p.BubbleUpSurprise
+	if p.BubbleUpSchedule != nil {
+		if rawBubbleUpAt == "" {
+			rawBubbleUpAt = p.BubbleUpSchedule.BubbleUpAt
+		}
+		bubbleSurprise = bubbleSurprise || p.BubbleUpSchedule.SurpriseMe
+	}
 	rec := store.PostingRecord{
-		ID:              p.ID,
-		AccountID:       accID,
-		BoxID:           boxID,
-		BoxKind:         boxKind,
-		TopicID:         topicID,
-		Kind:            kind,
-		Subject:         p.Name,
-		Summary:         p.Summary,
-		Seen:            p.Seen,
-		BubbledUp:       p.BubbledUp,
-		ActiveAt:        activeAt,
+		ID:               p.ID,
+		AccountID:        accID,
+		BoxID:            boxID,
+		BoxKind:          boxKind,
+		TopicID:          topicID,
+		Kind:             kind,
+		Subject:          p.Name,
+		Summary:          p.Summary,
+		Seen:             p.Seen,
+		BubbledUp:        p.BubbledUp,
+		BubbleUpAt:       normalizeSyncTimestamp(rawBubbleUpAt),
+		BubbleUpSurprise: bubbleSurprise,
+		ActiveAt:         activeAt,
 		CreatedAt:       createdAt,
 		EntryCount:      max(p.VisibleEntryCount, 1),
 		HasAttachments:  p.IncludesAttachments,

@@ -22,7 +22,7 @@ import (
 const postingSelectCols = `
 	id, account_id, box_id, box_kind, topic_id, kind, subject, summary,
 	sender_name, sender_email, sender_contact_id, sender_avatar_url,
-	sender_avatar_color, sender_avatar_path, seen, bubbled_up, active_at,
+	sender_avatar_color, sender_avatar_path, seen, bubbled_up, bubble_up_at, bubble_up_surprise, active_at,
 	created_at, entry_count, has_attachments, blocked_trackers, app_url, hydrated
 `
 
@@ -90,7 +90,7 @@ func (e *Engine) ListBox(ctx context.Context, boxKind string, limit, offset int)
 		if err := e.readDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM postings WHERE `+where, acct...).Scan(&out.TotalCount); err != nil {
 			return out, err
 		}
-		items, err := e.queryPostings(ctx, `SELECT `+postingSelectCols+` FROM postings WHERE `+where+` ORDER BY active_at DESC, id DESC LIMIT ? OFFSET ?`, append(acct, limit, offset)...)
+		items, err := e.queryPostings(ctx, `SELECT `+postingSelectCols+` FROM postings WHERE `+where+` ORDER BY bubbled_up DESC, bubble_up_surprise ASC, CASE WHEN bubbled_up = 0 AND bubble_up_at = '' THEN 1 ELSE 0 END ASC, CASE WHEN bubbled_up = 0 THEN bubble_up_at ELSE '' END ASC, CASE WHEN bubbled_up = 1 THEN active_at ELSE '' END DESC, CASE WHEN bubbled_up = 0 THEN id ELSE -id END ASC LIMIT ? OFFSET ?`, append(acct, limit, offset)...)
 		if err != nil {
 			return out, err
 		}
@@ -147,7 +147,7 @@ func (e *Engine) Search(ctx context.Context, query string, limit int) ([]Posting
 		items, err := e.queryPostings(ctx, `
 			SELECT p.id, p.account_id, p.box_id, p.box_kind, p.topic_id, p.kind, p.subject, p.summary,
 				p.sender_name, p.sender_email, p.sender_contact_id, p.sender_avatar_url,
-				p.sender_avatar_color, p.sender_avatar_path, p.seen, p.bubbled_up, p.active_at,
+				p.sender_avatar_color, p.sender_avatar_path, p.seen, p.bubbled_up, p.bubble_up_at, p.bubble_up_surprise, p.active_at,
 				p.created_at, p.entry_count, p.has_attachments, p.blocked_trackers, p.app_url, p.hydrated
 			FROM mail_fts
 			JOIN postings p ON p.topic_id = mail_fts.topic_id
@@ -529,7 +529,7 @@ func (e *Engine) ListLabelPostings(ctx context.Context, folderID int64, limit, o
 	items, err := e.queryPostings(ctx, `
 		SELECT p.id, p.account_id, p.box_id, p.box_kind, p.topic_id, p.kind, p.subject, p.summary,
 			p.sender_name, p.sender_email, p.sender_contact_id, p.sender_avatar_url,
-			p.sender_avatar_color, p.sender_avatar_path, p.seen, p.bubbled_up, p.active_at,
+			p.sender_avatar_color, p.sender_avatar_path, p.seen, p.bubbled_up, p.bubble_up_at, p.bubble_up_surprise, p.active_at,
 			p.created_at, p.entry_count, p.has_attachments, p.blocked_trackers, p.app_url, p.hydrated
 		FROM posting_folders pf
 		JOIN postings p ON p.id = pf.posting_id
@@ -1197,17 +1197,18 @@ func (e *Engine) queryPostingRecords(ctx context.Context, query string, args ...
 	var out []store.PostingRecord
 	for rows.Next() {
 		var p store.PostingRecord
-		var seen, bubbled, hasAtt, blocked, hydrated int
+		var seen, bubbled, bubbleSurprise, hasAtt, blocked, hydrated int
 		if scanErr := rows.Scan(
 			&p.ID, &p.AccountID, &p.BoxID, &p.BoxKind, &p.TopicID, &p.Kind, &p.Subject, &p.Summary,
 			&p.SenderName, &p.SenderEmail, &p.SenderContactID, &p.SenderAvatarURL,
-			&p.SenderAvatarColor, &p.SenderAvatarPath, &seen, &bubbled, &p.ActiveAt,
+			&p.SenderAvatarColor, &p.SenderAvatarPath, &seen, &bubbled, &p.BubbleUpAt, &bubbleSurprise, &p.ActiveAt,
 			&p.CreatedAt, &p.EntryCount, &hasAtt, &blocked, &p.AppURL, &hydrated,
 		); scanErr != nil {
 			return nil, scanErr
 		}
 		p.Seen = seen != 0
 		p.BubbledUp = bubbled != 0
+		p.BubbleUpSurprise = bubbleSurprise != 0
 		p.HasAttachments = hasAtt != 0
 		p.BlockedTrackers = blocked != 0
 		p.Hydrated = hydrated != 0
@@ -1235,6 +1236,8 @@ func postingRecordToDTO(p store.PostingRecord) PostingDTO {
 		SenderInitials:    mailhtml.InitialsFor(p.SenderName, p.SenderEmail),
 		Seen:              p.Seen,
 		BubbledUp:         p.BubbledUp,
+		BubbleUpAt:        p.BubbleUpAt,
+		BubbleUpSurprise:  p.BubbleUpSurprise,
 		ActiveAt:          p.ActiveAt,
 		CreatedAt:         p.CreatedAt,
 		EntryCount:        p.EntryCount,
