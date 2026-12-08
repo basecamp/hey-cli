@@ -902,3 +902,16 @@ func TestScreenerShiftFTogglesEmphaticNo(t *testing.T) {
 		t.Errorf("Shift+F should toggle back to No: %q", view.screenQuestion())
 	}
 }
+
+func TestScreenedLabelNamesAStatusItDoesNotKnow(t *testing.T) {
+	for status, want := range map[string]string{
+		hey.ClearanceApproved: "Screened in",
+		hey.ClearanceDenied:   "Screened out",
+		"punting":             "punting",
+		"held\x1b[31m":        "held",
+	} {
+		if got := screenedLabel(status); got != want {
+			t.Errorf("screenedLabel(%q) = %q, want %q", status, got, want)
+		}
+	}
+}
