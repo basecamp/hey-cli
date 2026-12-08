@@ -802,13 +802,10 @@ func (v *mailView) saveDraft(f *composeForm) tea.Cmd {
 	}
 }
 
-// delivered is a send's error, or — when HEY answered but kept the message as a draft
-// instead of sending it — a mail.NotDeliveredError naming that draft.
-func delivered(ctx context.Context, sdk *hey.Client, sent *generated.SentMessage, err error) error {
-	if err != nil {
-		return err
-	}
-	return mail.ConfirmDelivered(ctx, sdk, sent)
+// delivered is a send's error, with a send HEY refused and kept as a draft read as a
+// mail.NotDeliveredError naming that draft.
+func delivered(err error) error {
+	return mail.NotDelivered(err)
 }
 
 // send submits the open form through the SDK.
@@ -824,18 +821,18 @@ func (v *mailView) send(f *composeForm) tea.Cmd {
 		entryID := f.entryID
 		actingSenderID := f.replyActingSenderID
 		return func() tea.Msg {
-			sent, err := sdk.Entries().CreateReply(ctx, entryID, actingSenderID, subject, body, to, cc, bcc)
-			return composeSentMsg{label: "Reply sent", err: delivered(ctx, sdk, sent, err)}
+			_, err := sdk.Entries().CreateReply(ctx, entryID, actingSenderID, subject, body, to, cc, bcc)
+			return composeSentMsg{label: "Reply sent", err: delivered(err)}
 		}
 	case composeForward:
 		return func() tea.Msg {
-			sent, err := sdk.Messages().Create(ctx, subject, body, to, cc, bcc)
-			return composeSentMsg{label: "Message forwarded", err: delivered(ctx, sdk, sent, err)}
+			_, err := sdk.Messages().Create(ctx, subject, body, to, cc, bcc)
+			return composeSentMsg{label: "Message forwarded", err: delivered(err)}
 		}
 	default:
 		return func() tea.Msg {
-			sent, err := sdk.Messages().Create(ctx, subject, body, to, cc, bcc)
-			return composeSentMsg{label: "Message sent", err: delivered(ctx, sdk, sent, err)}
+			_, err := sdk.Messages().Create(ctx, subject, body, to, cc, bcc)
+			return composeSentMsg{label: "Message sent", err: delivered(err)}
 		}
 	}
 }

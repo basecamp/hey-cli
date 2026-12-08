@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 
+	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
+
 	"github.com/basecamp/hey-cli/internal/apierr"
 	"github.com/basecamp/hey-cli/internal/terminal"
 )
@@ -764,14 +766,9 @@ func validateServerURL(name, value string) error {
 	if u.Scheme == "" || u.Host == "" {
 		return apierr.ErrUsage(fmt.Sprintf("%s must be an absolute URL with scheme and host (got %q)", name, value))
 	}
-	// Only http and https are served, and the SDK refuses any other scheme when it builds
-	// its client, by panicking: ftp://localhost must be refused here, as a usage error.
-	if scheme := strings.ToLower(u.Scheme); scheme != "https" && scheme != "http" {
-		return apierr.ErrUsage(fmt.Sprintf("%s must use HTTPS (got %q)", name, value))
-	}
-	// Enforce HTTPS for non-localhost
-	host := u.Hostname()
-	if u.Scheme != "https" && host != "localhost" && host != "127.0.0.1" && host != "::1" && !strings.HasSuffix(host, ".localhost") {
+	// The SDK's own rule for a base URL, held to every server the CLI sends credentials to:
+	// https, or plain http on this machine only. Any other scheme is refused, loopback's too.
+	if err := (&hey.Config{BaseURL: value}).Validate(); err != nil {
 		return apierr.ErrUsage(fmt.Sprintf("%s must use HTTPS (got %q)", name, value))
 	}
 	return nil
