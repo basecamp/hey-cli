@@ -18,6 +18,14 @@ hey account
 hey account list
 hey account senders
 hey account use
+hey agent
+hey agent --box
+hey agent --db
+hey agent --limit
+hey agent --local-llm-url
+hey agent --no-execute
+hey agent --posting
+hey agent --topic
 hey attachment
 hey attachment list
 hey attachment list --allow-partial

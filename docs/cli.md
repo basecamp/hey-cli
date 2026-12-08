@@ -544,6 +544,22 @@ change applies to the local store at once and waits in an outbox (`pending_mutat
 `outbox.flush` report on and send what is waiting, and a send that cannot go out ends up
 back in Drafts.
 
+## Fast agent
+
+```bash
+hey agent "unread from ledger-flow"            # answer from the local store
+hey agent "archive" --posting 1001             # triage the selected posting
+hey agent "add label Receipts" --no-execute    # return the actions without queuing them
+```
+
+`hey agent` answers a natural-language prompt about your mail from the local store, so
+run `hey sync` first. Tier 0 handles triage, Screener decisions and searches offline,
+in milliseconds. A prompt it cannot place goes to a local OpenAI-compatible model
+(`--local-llm-url`), Tier 1, and one that needs more comes back as an escalation with the
+matching mail attached, Tier 2. Changes it makes go through the same outbox as
+`hey rpc`'s; `--no-execute` returns them instead. `hey rpc` serves the same agent as
+`agent.turn`, `agent.search` and `agent.screen`.
+
 ## Calendars
 
 ```bash

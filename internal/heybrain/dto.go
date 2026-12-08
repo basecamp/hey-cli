@@ -1,6 +1,8 @@
 package heybrain
 
 import (
+	"encoding/json"
+
 	"github.com/basecamp/hey-cli/internal/mail"
 	"github.com/basecamp/hey-cli/internal/mailhtml"
 )
@@ -301,4 +303,12 @@ type OutboxFlushResult struct {
 type LabelDTO struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
+}
+
+// AgentHandler answers hey rpc's agent.turn, agent.search and agent.screen; the fast
+// agent (agent.go, internal/fastagent) registers one on the Engine.
+type AgentHandler interface {
+	Turn(ctx json.RawMessage) (any, error)
+	Search(query string, limit int) (any, error)
+	Screen(ctx json.RawMessage) (any, error)
 }
