@@ -92,6 +92,9 @@ type Engine struct {
 	bgAvatarWG     sync.WaitGroup
 	bgWG           sync.WaitGroup
 
+	agentMu      sync.RWMutex
+	agentHandler AgentHandler
+
 	cacheMu          sync.Mutex
 	cacheEpoch       uint64
 	labelsCache      []LabelDTO
@@ -338,6 +341,20 @@ func (e *Engine) Drafts() *DraftStore { return e.draftStore }
 
 // IsIdentityVerified reports whether the active store identity has been verified.
 func (e *Engine) IsIdentityVerified() bool { return e.identityVerified.Load() }
+
+// SetAgentHandler registers the fast agent's handler (see agent.go).
+func (e *Engine) SetAgentHandler(h AgentHandler) {
+	e.agentMu.Lock()
+	e.agentHandler = h
+	e.agentMu.Unlock()
+}
+
+// AgentHandler returns the registered AgentHandler, if any.
+func (e *Engine) AgentHandler() AgentHandler {
+	e.agentMu.RLock()
+	defer e.agentMu.RUnlock()
+	return e.agentHandler
+}
 
 // AuthManager returns the underlying auth manager.
 func (e *Engine) AuthManager() *auth.Manager { return e.authMgr }
