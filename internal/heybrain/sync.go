@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gofrs/flock"
@@ -85,8 +86,10 @@ type Syncer struct {
 	HydrateFn       func(ctx context.Context, client *hey.Client, topicID, accID int64, complete bool) (int, bool, error)
 	OnTopicsMutated func(topicIDs []int64)
 
-	boxLocksMu sync.Mutex
-	boxLocks   map[int64]*sync.Mutex
+	boxLocksMu       sync.Mutex
+	boxLocks         map[int64]*sync.Mutex
+	stepSeq          atomic.Uint64
+	historyBoxCursor atomic.Uint64
 }
 
 // NewSyncer creates a Syncer over s.
@@ -485,18 +488,45 @@ func (s *Syncer) commitBoxHeadPageLocked(ctx context.Context, client *hey.Client
 	return nil
 }
 
-// Step advances one history page or hydrates one batch of unhydrated topics.
+// Step interleaves box history pagination with thread hydration so recent/unread
+// threads are cached immediately instead of waiting for every box's full archive
+// to finish walking. Starts with history on step 0, then alternates history and
+// hydration, falling through immediately whenever the preferred phase has no work.
 func (s *Syncer) Step(ctx context.Context, accounts []int64, skipTopics map[int64]bool) (didWork, lockBusy bool, hydrated int, err error) {
+	preferHydrate := (s.stepSeq.Add(1)-1)%2 == 1
+	if preferHydrate {
+		hWorked, hCount, hErr := s.stepHydrateBatch(ctx, accounts, skipTopics)
+		if hWorked || hErr != nil {
+			return hWorked, false, hCount, hErr
+		}
+		pWorked, pBusy, pErr := s.stepNextHistoryPage(ctx, accounts)
+		return pWorked, pBusy, 0, pErr
+	}
+
+	pWorked, pBusy, pErr := s.stepNextHistoryPage(ctx, accounts)
+	if pWorked || pBusy || pErr != nil {
+		return pWorked, pBusy, 0, pErr
+	}
+	hWorked, hCount, hErr := s.stepHydrateBatch(ctx, accounts, skipTopics)
+	return hWorked, false, hCount, hErr
+}
+
+func (s *Syncer) stepNextHistoryPage(ctx context.Context, accounts []int64) (didWork, lockBusy bool, err error) {
 	// With linked accounts every box is read as the account discovery chose for its
 	// row (see boxWalk); 0 lists them all.
 	scopes := accounts
 	if len(accounts) > 1 {
 		scopes = []int64{0}
 	}
+	type pendingBox struct {
+		box    store.BoxRecord
+		walkAs int64
+	}
+	var pending []pendingBox
 	for _, accID := range scopes {
 		boxes, bErr := s.Store.Boxes(ctx, accID)
 		if bErr != nil {
-			return false, false, 0, bErr
+			return false, false, bErr
 		}
 		for _, b := range boxes {
 			if b.FullySynced || b.NextHistoryURL == "" {
@@ -506,25 +536,44 @@ func (s *Syncer) Step(ctx context.Context, accounts []int64, skipTopics map[int6
 			if len(accounts) > 1 {
 				walkAs = b.AccountID
 			}
-			client, cErr := s.boxClient(ctx, walkAs)
-			if cErr != nil {
-				return false, false, 0, cErr
-			}
-			locked, stepErr := s.StepBoxHistory(ctx, client, b.ID)
-			if !locked {
-				return false, true, 0, nil
-			}
-			return true, false, 0, stepErr
+			pending = append(pending, pendingBox{box: b, walkAs: walkAs})
 		}
 	}
+	if len(pending) == 0 {
+		return false, false, nil
+	}
+	prio := func(kind string) int {
+		if p, ok := boxPriorityOrder[kind]; ok {
+			return p
+		}
+		return 6
+	}
+	sort.SliceStable(pending, func(i, j int) bool {
+		if pi, pj := prio(pending[i].box.Kind), prio(pending[j].box.Kind); pi != pj {
+			return pi < pj
+		}
+		return pending[i].box.ID < pending[j].box.ID
+	})
+	chosen := pending[int(s.historyBoxCursor.Add(1)-1)%len(pending)]
+	client, cErr := s.boxClient(ctx, chosen.walkAs)
+	if cErr != nil {
+		return false, false, cErr
+	}
+	locked, stepErr := s.StepBoxHistory(ctx, client, chosen.box.ID)
+	if !locked {
+		return false, true, nil
+	}
+	return true, false, stepErr
+}
 
+func (s *Syncer) stepHydrateBatch(ctx context.Context, accounts []int64, skipTopics map[int64]bool) (didWork bool, hydrated int, err error) {
 	var scopeAcc int64
 	if len(accounts) == 1 && accounts[0] > 0 {
 		scopeAcc = accounts[0]
 	}
 	candidates, qErr := s.Store.NextUnhydratedTopics(ctx, scopeAcc, SyncHydrateBatchSize+len(skipTopics))
 	if qErr != nil {
-		return false, false, 0, qErr
+		return false, 0, qErr
 	}
 	type hydrateJob struct {
 		topicID int64
@@ -534,7 +583,7 @@ func (s *Syncer) Step(ctx context.Context, accounts []int64, skipTopics map[int6
 	jobs := make([]hydrateJob, 0, SyncHydrateBatchSize)
 	for _, tid := range candidates {
 		if ctx.Err() != nil {
-			return false, false, 0, ctx.Err()
+			return false, 0, ctx.Err()
 		}
 		if len(jobs) >= SyncHydrateBatchSize {
 			break
@@ -548,12 +597,12 @@ func (s *Syncer) Step(ctx context.Context, accounts []int64, skipTopics map[int6
 		}
 		client, cErr := s.ClientForAccount(ctx, accID)
 		if cErr != nil {
-			return false, false, 0, cErr
+			return false, 0, cErr
 		}
 		jobs = append(jobs, hydrateJob{topicID: tid, accID: accID, client: client})
 	}
 	if len(jobs) == 0 {
-		return false, false, 0, nil
+		return false, 0, nil
 	}
 
 	runHydrate := func(hCtx context.Context, j hydrateJob) (int, bool, error) {
@@ -609,12 +658,12 @@ func (s *Syncer) Step(ctx context.Context, accounts []int64, skipTopics map[int6
 		s.notifyCommitted(ChangeEvent{Kind: "hydrate"})
 	}
 	if systemicErr != nil {
-		return true, false, hydrated, systemicErr
+		return true, hydrated, systemicErr
 	}
 	if ctx.Err() != nil {
-		return true, false, hydrated, ctx.Err()
+		return true, hydrated, ctx.Err()
 	}
-	return true, false, hydrated, nil
+	return true, hydrated, nil
 }
 
 // StepBoxHistory advances one box history page under per-box + sync.lock serialization.

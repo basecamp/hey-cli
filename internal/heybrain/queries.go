@@ -73,7 +73,14 @@ func (e *Engine) GetThread(ctx context.Context, topicID int64) (ThreadDTO, error
 		}
 	}
 	if topicID > 0 && needHydrate && e.sdk() != nil {
-		if _, hErr := e.HydrateTopic(ctx, topicID, true); hErr == nil {
+		n, hErr := e.HydrateTopic(ctx, topicID, true)
+		// If a concurrent watch/sync update bumped topicGen mid-flight, HydrateTopic
+		// discards the stale snapshot and returns (0, nil). Retry once so on-demand
+		// thread reads still deliver the fresh post-update entries.
+		if hErr == nil && n == 0 && e.identityVerified.Load() {
+			_, hErr = e.HydrateTopic(ctx, topicID, true)
+		}
+		if hErr == nil {
 			if p2, ok2, pErr := e.store.PostingByTopicID(ctx, topicID); pErr == nil && ok2 {
 				posting, hasPosting = p2, true
 			}
