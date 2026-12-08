@@ -453,6 +453,36 @@ func (s *rpcServer) dispatch(ctx context.Context, method string, params json.Raw
 		}
 		return eng.DeleteDraft(ctx, p.DraftID)
 
+	case "agent_chat.get":
+		var p struct {
+			Key string `json:"key"`
+		}
+		if err := decodeRPCParams(params, &p); err != nil {
+			return nil, err
+		}
+		return eng.GetAgentChat(ctx, p.Key)
+
+	case "agent_chat.save":
+		var p struct {
+			Key       string          `json:"key"`
+			Payload   json.RawMessage `json:"payload"`
+			UpdatedAt string          `json:"updated_at"`
+		}
+		if err := decodeRPCParams(params, &p); err != nil {
+			return nil, err
+		}
+		return eng.SaveAgentChat(ctx, p.Key, p.Payload, p.UpdatedAt)
+
+	case "agent_chat.delete":
+		var p struct {
+			Key       string `json:"key"`
+			DeletedAt string `json:"deleted_at"`
+		}
+		if err := decodeRPCParams(params, &p); err != nil {
+			return nil, err
+		}
+		return eng.DeleteAgentChat(ctx, p.Key, p.DeletedAt)
+
 	case "thread.html":
 		var p heybrain.ThreadHTMLRequest
 		if err := decodeRPCParams(params, &p); err != nil {
