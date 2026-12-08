@@ -1113,6 +1113,14 @@ func (e *Engine) SyncOnceWithOptions(ctx context.Context, opts FastSyncOptions) 
 		if !opts.Full && (steps >= incrementalMaxSteps || time.Since(startedAt) >= incrementalMaxDuration) {
 			break
 		}
+		// Hydrate hot Imbox threads (New For You, Bubbled Up, top recent) before
+		// spending steps walking deep box history pages.
+		if prioWorked, hydrated, prioErr := e.syncer.HydratePriorityImboxBatch(syncCtx, accounts, skip); prioErr != nil {
+			return SyncResultDTO{}, prioErr
+		} else if prioWorked {
+			topicsHydrated += hydrated
+			continue
+		}
 		didWork, lockBusy, hydrated, stepErr := e.syncer.Step(syncCtx, accounts, skip)
 		topicsHydrated += hydrated
 		if stepErr != nil {

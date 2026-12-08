@@ -88,7 +88,8 @@ func (s *Store) TopicAccountID(ctx context.Context, topicID int64) (int64, error
 }
 
 // NextUnhydratedTopics returns up to limit topic IDs needing hydration:
-// imbox newest-first, then pending Screener clearances, then feedbox, then other boxes.
+// unread/bubbled-up imbox newest-first, then other imbox, then pending Screener clearances,
+// then feedbox, then other boxes.
 func (s *Store) NextUnhydratedTopics(ctx context.Context, accountID int64, limit int) ([]int64, error) {
 	sqlLimit := -1
 	if limit > 0 {
@@ -98,14 +99,15 @@ func (s *Store) NextUnhydratedTopics(ctx context.Context, accountID int64, limit
 		SELECT topic_id FROM (
 			SELECT topic_id,
 				CASE
-					WHEN box_kind = 'imbox' THEN 0
-					WHEN box_kind = 'feedbox' THEN 2
-					ELSE 3
+					WHEN box_kind = 'imbox' AND (bubbled_up = 1 OR seen = 0) THEN 0
+					WHEN box_kind = 'imbox' THEN 1
+					WHEN box_kind = 'feedbox' THEN 3
+					ELSE 4
 				END AS prio,
 				active_at AS sort_at
 			FROM postings WHERE topic_id > 0 AND kind <> 'bundle' AND hydrated = 0 AND (? = 0 OR account_id = ?)
 			UNION ALL
-			SELECT c.topic_id, 1 AS prio, c.created_at AS sort_at
+			SELECT c.topic_id, 2 AS prio, c.created_at AS sort_at
 			FROM clearances c
 			WHERE c.topic_id > 0 AND NOT EXISTS (SELECT 1 FROM entries e WHERE e.topic_id = c.topic_id AND e.has_body = 1)
 				AND (? = 0 OR c.account_id = ?)
@@ -113,6 +115,52 @@ func (s *Store) NextUnhydratedTopics(ctx context.Context, accountID int64, limit
 	`, accountID, accountID, accountID, accountID, sqlLimit)
 	if err != nil {
 		return nil, fmt.Errorf("query unhydrated topics: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []int64
+	for rows.Next() {
+		var tid int64
+		if scanErr := rows.Scan(&tid); scanErr != nil {
+			return nil, scanErr
+		}
+		out = append(out, tid)
+	}
+	return out, rows.Err()
+}
+
+// NextPriorityUnhydratedImboxTopics returns unhydrated Imbox topics that the user is
+// most likely to open immediately: all unread/bubbled-up ("New For You" & "Bubbled Up")
+// threads plus any unhydrated threads in the 50 most recent Imbox postings.
+func (s *Store) NextPriorityUnhydratedImboxTopics(ctx context.Context, accountID int64, limit int) ([]int64, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT topic_id FROM (
+			SELECT topic_id, 0 AS prio, active_at AS sort_at
+			FROM postings
+			WHERE box_kind = 'imbox' AND topic_id > 0 AND kind <> 'bundle'
+				AND hydrated = 0 AND (bubbled_up = 1 OR seen = 0)
+				AND (? = 0 OR account_id = ?)
+			UNION ALL
+			SELECT topic_id, 1 AS prio, active_at AS sort_at
+			FROM (
+				SELECT topic_id, active_at, hydrated
+				FROM postings
+				WHERE box_kind = 'imbox' AND topic_id > 0 AND kind <> 'bundle'
+					AND (? = 0 OR account_id = ?)
+				ORDER BY active_at DESC
+				LIMIT 50
+			)
+			WHERE hydrated = 0
+		)
+		GROUP BY topic_id
+		ORDER BY MIN(prio) ASC, MAX(sort_at) DESC
+		LIMIT ?
+	`, accountID, accountID, accountID, accountID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("query priority unhydrated imbox topics: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 

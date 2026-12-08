@@ -96,6 +96,12 @@ func (c *syncCommand) run(cmd *cobra.Command, _ []string) error {
 
 		skip := make(map[int64]bool)
 		for {
+			if prioWorked, hydrated, prioErr := engine.core.HydratePriorityImboxBatch(ctx, accounts, skip); prioErr != nil {
+				return prioErr
+			} else if prioWorked {
+				topicsHydrated += hydrated
+				continue
+			}
 			didWork, lockBusy, hydrated, stepErr := engine.step(ctx, accounts, skip)
 			topicsHydrated += hydrated
 			if stepErr != nil {

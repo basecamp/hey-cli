@@ -322,3 +322,29 @@ func TestReplaceClearancesPreservesAvatarPathAndIncrementalIndexes(t *testing.T)
 		t.Fatalf("clearance 70 avatar path after URL change = %q, want empty", path70)
 	}
 }
+
+func TestNextPriorityUnhydratedImboxTopics(t *testing.T) {
+	ctx := t.Context()
+	s := openTestStore(t)
+
+	if err := s.CommitBoxPage(ctx, BoxPageCommit{
+		Postings: []PostingRecord{
+			{ID: 1, AccountID: 1, BoxID: 1, BoxKind: "imbox", TopicID: 1001, Kind: "topic", Subject: "Seen newest", Seen: true, ActiveAt: "2026-12-08T14:00:00Z", EntryCount: 1},
+			{ID: 2, AccountID: 1, BoxID: 1, BoxKind: "imbox", TopicID: 1002, Kind: "topic", Subject: "Unread older", Seen: false, ActiveAt: "2026-12-08T12:00:00Z", EntryCount: 1},
+			{ID: 3, AccountID: 1, BoxID: 1, BoxKind: "imbox", TopicID: 1003, Kind: "topic", Subject: "Bubbled", Seen: true, BubbledUp: true, ActiveAt: "2026-12-08T13:00:00Z", EntryCount: 1},
+			{ID: 4, AccountID: 1, BoxID: 2, BoxKind: "feedbox", TopicID: 1004, Kind: "topic", Subject: "Feed", Seen: false, ActiveAt: "2026-12-08T15:00:00Z", EntryCount: 1},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := s.NextPriorityUnhydratedImboxTopics(ctx, 1, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Bubbled/unread imbox come first (1003 then 1002 by active_at DESC), then seen recent imbox (1001); feedbox excluded.
+	want := []int64{1003, 1002, 1001}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
+		t.Fatalf("NextPriorityUnhydratedImboxTopics = %v, want %v", got, want)
+	}
+}

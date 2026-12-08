@@ -183,10 +183,19 @@ func (ws *WatchSyncer) runMaintenanceLoop() {
 				didWork = true
 			}
 
-			stepWorked, lockBusy, _, _ = ws.Engine.Step(ws.ctx, ws.accounts, skipTopics)
-			if stepWorked {
+			// Hydrate New For You / Bubbled Up / top recent Imbox threads ahead of
+			// walking multi-year box history so opening or stepping through recent
+			// mail never waits for ancient history pages to finish.
+			if prioWorked, _, _ := ws.Engine.HydratePriorityImboxBatch(ws.ctx, ws.accounts, skipTopics); prioWorked {
 				ws.needAvatars.Store(true)
+				stepWorked = true
 				didWork = true
+			} else {
+				stepWorked, lockBusy, _, _ = ws.Engine.Step(ws.ctx, ws.accounts, skipTopics)
+				if stepWorked {
+					ws.needAvatars.Store(true)
+					didWork = true
+				}
 			}
 		}
 		if ws.needAvatars.Load() && (!stepWorked || time.Since(lastAvatarSync) >= watchAvatarInterval) {

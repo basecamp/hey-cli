@@ -524,6 +524,26 @@ func (s *Syncer) Step(ctx context.Context, accounts []int64, skipTopics map[int6
 	if qErr != nil {
 		return false, false, 0, qErr
 	}
+	didWork, hydrated, err = s.hydrateTopicCandidates(ctx, scopeAcc, candidates, skipTopics)
+	return didWork, false, hydrated, err
+}
+
+// HydratePriorityImboxBatch hydrates one concurrent batch of hot Imbox threads
+// (unread/bubbled-up plus top 50 recent Imbox) so they are ready locally before
+// historical box pages finish walking.
+func (s *Syncer) HydratePriorityImboxBatch(ctx context.Context, accounts []int64, skipTopics map[int64]bool) (didWork bool, hydrated int, err error) {
+	var scopeAcc int64
+	if len(accounts) == 1 && accounts[0] > 0 {
+		scopeAcc = accounts[0]
+	}
+	candidates, qErr := s.Store.NextPriorityUnhydratedImboxTopics(ctx, scopeAcc, SyncHydrateBatchSize+len(skipTopics))
+	if qErr != nil {
+		return false, 0, qErr
+	}
+	return s.hydrateTopicCandidates(ctx, scopeAcc, candidates, skipTopics)
+}
+
+func (s *Syncer) hydrateTopicCandidates(ctx context.Context, scopeAcc int64, candidates []int64, skipTopics map[int64]bool) (didWork bool, hydrated int, err error) {
 	type hydrateJob struct {
 		topicID int64
 		accID   int64
@@ -532,7 +552,7 @@ func (s *Syncer) Step(ctx context.Context, accounts []int64, skipTopics map[int6
 	jobs := make([]hydrateJob, 0, SyncHydrateBatchSize)
 	for _, tid := range candidates {
 		if ctx.Err() != nil {
-			return false, false, 0, ctx.Err()
+			return false, 0, ctx.Err()
 		}
 		if len(jobs) >= SyncHydrateBatchSize {
 			break
@@ -546,12 +566,12 @@ func (s *Syncer) Step(ctx context.Context, accounts []int64, skipTopics map[int6
 		}
 		client, cErr := s.ClientForAccount(ctx, accID)
 		if cErr != nil {
-			return false, false, 0, cErr
+			return false, 0, cErr
 		}
 		jobs = append(jobs, hydrateJob{topicID: tid, accID: accID, client: client})
 	}
 	if len(jobs) == 0 {
-		return false, false, 0, nil
+		return false, 0, nil
 	}
 
 	runHydrate := func(hCtx context.Context, j hydrateJob) (int, bool, error) {
@@ -607,12 +627,12 @@ func (s *Syncer) Step(ctx context.Context, accounts []int64, skipTopics map[int6
 		s.notifyCommitted(ChangeEvent{Kind: "hydrate"})
 	}
 	if systemicErr != nil {
-		return true, false, hydrated, systemicErr
+		return true, hydrated, systemicErr
 	}
 	if ctx.Err() != nil {
-		return true, false, hydrated, ctx.Err()
+		return true, hydrated, ctx.Err()
 	}
-	return true, false, hydrated, nil
+	return true, hydrated, nil
 }
 
 // StepBoxHistory advances one box history page under per-box + sync.lock serialization.
