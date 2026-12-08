@@ -1228,10 +1228,9 @@ func TestWatchDoesNotSayReadyOnItsWayOut(t *testing.T) {
 	if err := watch.catchUp(context.Background()); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	var added watchEvent
-	if len(lines) != 1 || json.Unmarshal([]byte(lines[0]), &added) != nil ||
-		added.Change != "added" || added.PostingID != 9001 || added.ThreadID != 5511 {
+	// Read by key, not into watchEvent, so the published field names are what's checked.
+	if lines := watchLines(t, out); len(lines) != 1 || lines[0]["change"] != "added" ||
+		lines[0]["posting_id"] != float64(9001) || lines[0]["thread_id"] != float64(5511) {
 		t.Errorf("wrote %q, want only the added posting 9001 on thread 5511, and no ready from a watch that is exiting", out.String())
 	}
 
