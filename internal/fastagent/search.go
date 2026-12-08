@@ -317,7 +317,7 @@ func (a *Agent) runFilteredSearch(ctx context.Context, f parsedSearchFilter, lim
 		if f.BoxKind == "bubblebox" {
 			clauses = append(clauses, fmt.Sprintf("(%s.box_kind = 'bubblebox' OR %s.bubbled_up = 1)", alias, alias))
 		} else if f.BoxKind != "" {
-			clauses = append(clauses, fmt.Sprintf("%s.box_kind = ?", alias))
+			clauses = append(clauses, fmt.Sprintf("%s.box_kind = ? AND %s.bundled = 0", alias, alias))
 			args = append(args, f.BoxKind)
 		}
 		if f.UnreadOnly {
@@ -408,7 +408,7 @@ func (a *Agent) executeQueryPlan(ctx context.Context, plan ConceptualPlan, limit
 		if bk == "bubblebox" {
 			baseClauses = append(baseClauses, "(p.box_kind = 'bubblebox' OR p.bubbled_up = 1)")
 		} else {
-			baseClauses = append(baseClauses, "p.box_kind = ?")
+			baseClauses = append(baseClauses, "p.box_kind = ? AND p.bundled = 0")
 			baseArgs = append(baseArgs, bk)
 		}
 	}
@@ -656,7 +656,7 @@ func (a *Agent) runBoundedFTS(ctx context.Context, ftsExpr, extraWhere string, e
 		SELECT p.id, p.topic_id, p.box_kind, p.subject, p.summary,
 			p.sender_name, p.sender_email, p.seen, p.bubbled_up, p.active_at, p.has_attachments
 		FROM fts_cands c
-		JOIN postings p ON p.topic_id = c.topic_id
+		JOIN postings p ON p.topic_id = c.topic_id AND p.kind <> 'bundle'
 		WHERE 1=1` + extraWhere + `
 		ORDER BY c.score, p.active_at DESC, p.id DESC
 		LIMIT ?`
@@ -675,7 +675,7 @@ func (a *Agent) runBoundedFTS(ctx context.Context, ftsExpr, extraWhere string, e
 		SELECT p.id, p.topic_id, p.box_kind, p.subject, p.summary,
 			p.sender_name, p.sender_email, p.seen, p.bubbled_up, p.active_at, p.has_attachments
 		FROM mail_fts
-		JOIN postings p ON p.topic_id = mail_fts.rowid
+		JOIN postings p ON p.topic_id = mail_fts.rowid AND p.kind <> 'bundle'
 		WHERE mail_fts MATCH ?` + extraWhere + `
 		ORDER BY mail_fts.rowid DESC
 		LIMIT ?`

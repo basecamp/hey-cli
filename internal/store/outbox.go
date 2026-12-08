@@ -244,7 +244,8 @@ func ApplyOutboxOverlayTx(ctx context.Context, tx *sql.Tx, m PendingMutationReco
 					box_id = CASE WHEN ? > 0 THEN ? ELSE box_id END,
 					box_kind = ?,
 					seen = CASE WHEN ? <> 'imbox' THEN 1 ELSE seen END,
-					bubbled_up = CASE WHEN ? <> 'imbox' THEN 0 ELSE bubbled_up END
+					bubbled_up = CASE WHEN ? <> 'imbox' THEN 0 ELSE bubbled_up END,
+					bundled = 0
 				WHERE id = ?
 			`, p.TargetBoxID, p.TargetBoxID, p.TargetBoxKind, p.TargetBoxKind, p.TargetBoxKind, pid); err != nil {
 				return err
@@ -272,7 +273,7 @@ func ApplyOutboxOverlayTx(ctx context.Context, tx *sql.Tx, m PendingMutationReco
 		if strings.EqualFold(strings.TrimSpace(p.Slot), "now") {
 			for _, pid := range pids {
 				if _, err := tx.ExecContext(ctx, `
-					UPDATE postings SET bubbled_up = 1, box_kind = 'imbox',
+					UPDATE postings SET bubbled_up = 1, box_kind = 'imbox', bundled = 0,
 						box_id = COALESCE((SELECT b.id FROM boxes b WHERE b.account_id = postings.account_id AND b.kind = 'imbox' ORDER BY b.id ASC LIMIT 1), box_id)
 					WHERE id = ?
 				`, pid); err != nil {
@@ -365,7 +366,7 @@ func ApplyOutboxOverlayTx(ctx context.Context, tx *sql.Tx, m PendingMutationReco
 			tid = p.TopicID
 		}
 		if tid != 0 && strings.TrimSpace(p.Name) != "" {
-			if _, err := tx.ExecContext(ctx, `UPDATE postings SET subject = ? WHERE topic_id = ?`, p.Name, tid); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE postings SET subject = ? WHERE topic_id = ? AND kind <> 'bundle'`, p.Name, tid); err != nil {
 				return err
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE entries SET subject = ? WHERE topic_id = ?`, p.Name, tid); err != nil {
@@ -438,7 +439,7 @@ func ApplyOutboxOverlayTx(ctx context.Context, tx *sql.Tx, m PendingMutationReco
 					UPDATE postings SET
 						entry_count = entry_count + 1,
 						active_at = CASE WHEN ? > active_at THEN ? ELSE active_at END
-					WHERE topic_id = ?
+					WHERE topic_id = ? AND kind <> 'bundle'
 				`, p.CreatedAt, p.CreatedAt, tid); err != nil {
 					return err
 				}
@@ -626,7 +627,7 @@ func (s *Store) RevertOptimisticSend(ctx context.Context, outboxID int64, p Outb
 				return err
 			}
 			if p.TopicID > 0 {
-				if _, err := tx.ExecContext(ctx, `UPDATE postings SET entry_count = MAX(1, entry_count - 1) WHERE topic_id = ?`, p.TopicID); err != nil {
+				if _, err := tx.ExecContext(ctx, `UPDATE postings SET entry_count = MAX(1, entry_count - 1) WHERE topic_id = ? AND kind <> 'bundle'`, p.TopicID); err != nil {
 					return err
 				}
 				if err := rebuildFTSForTopicTx(ctx, tx, p.TopicID); err != nil {

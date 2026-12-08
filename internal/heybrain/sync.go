@@ -1268,6 +1268,7 @@ func PostingToStoreRecord(p generated.Posting, boxID int64, boxKind string, acco
 		HasAttachments:    p.IncludesAttachments,
 		BlockedTrackers:   p.BlockedTrackers,
 		AppURL:            p.AppUrl,
+		Bundled:           p.Bundled,
 	}
 }
 

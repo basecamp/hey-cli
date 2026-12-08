@@ -44,8 +44,8 @@ func TestV4AndV5AndMailStoreToV6MigrationPreservesData(t *testing.T) {
 		defer func() { _ = upgraded.Close() }()
 
 		var ver int
-		if err := upgraded.db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&ver); err != nil || ver != 6 {
-			t.Fatalf("user_version = %d err=%v, want 6", ver, err)
+		if err := upgraded.db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&ver); err != nil || ver != CurrentSchemaVersion {
+			t.Fatalf("user_version = %d err=%v, want %d", ver, err, CurrentSchemaVersion)
 		}
 		p, ok, err := upgraded.PostingByTopicID(ctx, 5001)
 		if err != nil || !ok || p.Subject != "Keep v4 posting" {
@@ -96,8 +96,8 @@ func TestV4AndV5AndMailStoreToV6MigrationPreservesData(t *testing.T) {
 		defer func() { _ = upgraded.Close() }()
 
 		var ver int
-		if err := upgraded.db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&ver); err != nil || ver != 6 {
-			t.Fatalf("user_version = %d err=%v, want 6", ver, err)
+		if err := upgraded.db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&ver); err != nil || ver != CurrentSchemaVersion {
+			t.Fatalf("user_version = %d err=%v, want %d", ver, err, CurrentSchemaVersion)
 		}
 		p, ok, err := upgraded.PostingByTopicID(ctx, 6001)
 		if err != nil || !ok || p.Subject != "Keep v5 posting" {
