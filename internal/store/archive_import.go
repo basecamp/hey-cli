@@ -97,6 +97,7 @@ type archivePostingLine struct {
 	Name                  string                   `json:"name"`
 	Summary               string                   `json:"summary"`
 	Seen                  bool                     `json:"seen"`
+	Bundled               bool                     `json:"bundled"`
 	BubbledUp             bool                     `json:"bubbled_up"`
 	BubbleUpAt            string                   `json:"bubble_up_at"`
 	BubbleUpSurprise      bool                     `json:"bubble_up_surprise"`
@@ -311,9 +312,9 @@ func (s *Store) ImportArchive(ctx context.Context, r io.Reader) (ArchiveImportRe
 			INSERT INTO postings(
 				id, account_id, box_id, box_kind, topic_id, kind, subject, summary,
 				sender_name, sender_email, sender_contact_id, sender_avatar_url,
-				sender_avatar_color, sender_avatar_path, seen, bubbled_up, bubble_up_at, bubble_up_surprise, active_at,
+				sender_avatar_color, sender_avatar_path, seen, bundled, bubbled_up, bubble_up_at, bubble_up_surprise, active_at,
 				created_at, entry_count, has_attachments, blocked_trackers, app_url, hydrated, resync_gen
-			) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0)
+			) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0)
 			ON CONFLICT(id) DO NOTHING
 		`)
 		if err != nil {
@@ -394,7 +395,7 @@ func (s *Store) ImportArchive(ctx context.Context, r io.Reader) (ArchiveImportRe
 						res, execErr := postingStmt.ExecContext(ctx,
 							p.ID, p.AccountID, p.BoxID, p.BoxKind, p.TopicID, p.Kind, p.Subject, p.Summary,
 							p.SenderName, p.SenderEmail, p.SenderContactID, p.SenderAvatarURL, p.SenderAvatarColor,
-							boolToInt(p.Seen), boolToInt(p.BubbledUp), p.BubbleUpAt, boolToInt(p.BubbleUpSurprise), p.ActiveAt, p.CreatedAt, p.EntryCount,
+							boolToInt(p.Seen), boolToInt(p.Bundled), boolToInt(p.BubbledUp), p.BubbleUpAt, boolToInt(p.BubbleUpSurprise), p.ActiveAt, p.CreatedAt, p.EntryCount,
 							boolToInt(p.HasAttachments), boolToInt(p.BlockedTrackers), p.AppURL,
 						)
 						if execErr != nil {
@@ -684,6 +685,7 @@ func decodeArchiveLine(raw []byte) (archiveItem, error) {
 			Subject:          p.Name,
 			Summary:          p.Summary,
 			Seen:             p.Seen,
+			Bundled:          p.Bundled,
 			BubbledUp:        p.BubbledUp,
 			BubbleUpAt:       normalizeArchiveTimestamp(rawBubbleUpAt),
 			BubbleUpSurprise: bubbleSurprise,

@@ -46,6 +46,7 @@ type PostingRecord struct {
 	SenderAvatarColor string
 	SenderAvatarPath  string
 	Seen              bool
+	Bundled           bool
 	BubbledUp         bool
 	BubbleUpAt        string
 	BubbleUpSurprise  bool

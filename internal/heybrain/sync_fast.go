@@ -136,6 +136,7 @@ type syncPostingJSON struct {
 	Name                  string                    `json:"name"`
 	Summary               string                    `json:"summary"`
 	Seen                  bool                      `json:"seen"`
+	Bundled               bool                      `json:"bundled"`
 	BubbledUp             bool                      `json:"bubbled_up"`
 	BubbleUpAt            string                    `json:"bubble_up_at"`
 	BubbleUpSurprise      bool                      `json:"bubble_up_surprise"`
@@ -1340,6 +1341,7 @@ func syncPostingToRecord(p syncPostingJSON, fallbackBoxID int64, fallbackBoxKind
 		Subject:          p.Name,
 		Summary:          p.Summary,
 		Seen:             p.Seen,
+		Bundled:          p.Bundled,
 		BubbledUp:        p.BubbledUp,
 		BubbleUpAt:       normalizeSyncTimestamp(rawBubbleUpAt),
 		BubbleUpSurprise: bubbleSurprise,

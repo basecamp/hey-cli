@@ -1241,6 +1241,7 @@ func PostingToStoreRecord(p generated.Posting, boxID int64, boxKind string, acco
 		SenderAvatarURL:   p.Creator.AvatarUrl,
 		SenderAvatarColor: p.Creator.AvatarBackgroundColor,
 		Seen:              p.Seen,
+		Bundled:           p.Bundled,
 		BubbledUp:         p.BubbledUp,
 		BubbleUpAt:        formatRFC3339OrEmpty(p.BubbleUpSchedule.BubbleUpAt.UTC()),
 		BubbleUpSurprise:  p.BubbleUpSchedule.SurpriseMe,

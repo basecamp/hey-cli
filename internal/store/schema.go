@@ -58,6 +58,7 @@ var schemaDDL = []string{
 		sender_avatar_color TEXT NOT NULL DEFAULT '',
 		sender_avatar_path TEXT NOT NULL DEFAULT '',
 		seen INTEGER NOT NULL DEFAULT 0,
+		bundled INTEGER NOT NULL DEFAULT 0,
 		bubbled_up INTEGER NOT NULL DEFAULT 0,
 		bubble_up_at TEXT NOT NULL DEFAULT '',
 		bubble_up_surprise INTEGER NOT NULL DEFAULT 0,
@@ -305,6 +306,7 @@ var additiveColumns = []columnSpec{
 	{"postings", "updated_at", "TEXT NOT NULL DEFAULT ''"},
 	{"postings", "bubble_up_at", "TEXT NOT NULL DEFAULT ''"},
 	{"postings", "bubble_up_surprise", "INTEGER NOT NULL DEFAULT 0"},
+	{"postings", "bundled", "INTEGER NOT NULL DEFAULT 0"},
 	{"entries", "sender_avatar_color", "TEXT NOT NULL DEFAULT ''"},
 	{"entries", "sender_avatar_path", "TEXT NOT NULL DEFAULT ''"},
 	{"entries", "sender_contact_id", "INTEGER NOT NULL DEFAULT 0"},
@@ -450,6 +452,34 @@ func ensureAdditiveSchemaTx(ctx context.Context, tx *sql.Tx) error {
 				return fmt.Errorf("add column %s.%s: %w", spec.table, spec.col, err)
 			}
 			cols[spec.col] = true
+			if spec.table == "postings" && spec.col == "bundled" {
+				// Backfill bundled=1 for non-bundle postings belonging to a sender
+				// that already has a bundle row in the same box/account (or whose
+				// cached posting_json carries bundled=true) so Imbox/Paper Trail
+				// immediately collapse bundled senders without waiting for a full resync.
+				if _, bErr := tx.ExecContext(ctx, `
+					UPDATE postings
+					SET bundled = 1
+					WHERE kind <> 'bundle'
+					  AND bundled = 0
+					  AND box_kind IN ('imbox', 'trailbox')
+					  AND (
+					    (posting_json <> '' AND json_valid(posting_json) AND json_extract(posting_json, '$.bundled') = 1)
+					    OR EXISTS (
+					      SELECT 1 FROM postings b
+					      WHERE b.kind = 'bundle'
+					        AND b.box_kind = postings.box_kind
+					        AND b.account_id = postings.account_id
+					        AND (
+					          (b.sender_contact_id > 0 AND b.sender_contact_id = postings.sender_contact_id)
+					          OR (b.sender_email <> '' AND lower(b.sender_email) = lower(postings.sender_email))
+					        )
+					    )
+					  )
+				`); bErr != nil {
+					return fmt.Errorf("backfill postings.bundled: %w", bErr)
+				}
+			}
 		}
 	}
 	return nil

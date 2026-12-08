@@ -166,9 +166,9 @@ func upsertPostingsTx(ctx context.Context, tx *sql.Tx, postings []PostingRecord,
 		INSERT INTO postings(
 			id, account_id, box_id, box_kind, topic_id, kind, subject, summary,
 			sender_name, sender_email, sender_contact_id, sender_avatar_url,
-			sender_avatar_color, sender_avatar_path, seen, bubbled_up, bubble_up_at, bubble_up_surprise, active_at,
+			sender_avatar_color, sender_avatar_path, seen, bundled, bubbled_up, bubble_up_at, bubble_up_surprise, active_at,
 			created_at, entry_count, has_attachments, blocked_trackers, app_url, hydrated, resync_gen
-		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			account_id = excluded.account_id, box_id = excluded.box_id, box_kind = excluded.box_kind,
 			topic_id = excluded.topic_id, kind = excluded.kind, subject = excluded.subject, summary = excluded.summary,
@@ -180,7 +180,7 @@ func upsertPostingsTx(ctx context.Context, tx *sql.Tx, postings []PostingRecord,
 				WHEN excluded.sender_avatar_url <> '' AND excluded.sender_avatar_url <> postings.sender_avatar_url THEN ''
 				ELSE postings.sender_avatar_path
 			END,
-			seen = excluded.seen, bubbled_up = excluded.bubbled_up, bubble_up_at = excluded.bubble_up_at,
+			seen = excluded.seen, bundled = excluded.bundled, bubbled_up = excluded.bubbled_up, bubble_up_at = excluded.bubble_up_at,
 			bubble_up_surprise = excluded.bubble_up_surprise, active_at = excluded.active_at,
 			created_at = excluded.created_at, entry_count = excluded.entry_count,
 			has_attachments = excluded.has_attachments, blocked_trackers = excluded.blocked_trackers, app_url = excluded.app_url,
@@ -200,6 +200,7 @@ func upsertPostingsTx(ctx context.Context, tx *sql.Tx, postings []PostingRecord,
 			OR postings.sender_avatar_color <> excluded.sender_avatar_color
 			OR (excluded.sender_avatar_path <> '' AND postings.sender_avatar_path <> excluded.sender_avatar_path)
 			OR postings.seen <> excluded.seen
+			OR postings.bundled <> excluded.bundled
 			OR postings.bubbled_up <> excluded.bubbled_up
 			OR postings.bubble_up_at <> excluded.bubble_up_at
 			OR postings.bubble_up_surprise <> excluded.bubble_up_surprise
@@ -239,7 +240,7 @@ func upsertPostingsTx(ctx context.Context, tx *sql.Tx, postings []PostingRecord,
 		if _, execErr := stmt.ExecContext(ctx,
 			p.ID, p.AccountID, p.BoxID, p.BoxKind, p.TopicID, p.Kind, p.Subject, p.Summary,
 			p.SenderName, p.SenderEmail, p.SenderContactID, p.SenderAvatarURL, p.SenderAvatarColor, p.SenderAvatarPath,
-			boolToInt(p.Seen), boolToInt(p.BubbledUp), p.BubbleUpAt, boolToInt(p.BubbleUpSurprise), p.ActiveAt, p.CreatedAt, p.EntryCount,
+			boolToInt(p.Seen), boolToInt(p.Bundled), boolToInt(p.BubbledUp), p.BubbleUpAt, boolToInt(p.BubbleUpSurprise), p.ActiveAt, p.CreatedAt, p.EntryCount,
 			boolToInt(p.HasAttachments), boolToInt(p.BlockedTrackers), p.AppURL, boolToInt(p.Hydrated), syncGen,
 		); execErr != nil {
 			return nil, fmt.Errorf("upsert posting %d: %w", p.ID, execErr)

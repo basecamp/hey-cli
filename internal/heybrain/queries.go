@@ -52,10 +52,10 @@ func (e *Engine) GetImboxState(ctx context.Context) (ImboxStateDTO, error) {
 	if out.BubbledUp, err = e.queryPostings(ctx, `SELECT `+postingSelectCols+` FROM postings WHERE box_kind = 'imbox' AND bubbled_up = 1 AND `+matchAccount+` ORDER BY active_at DESC, id DESC LIMIT 100`, acct...); err != nil {
 		return out, err
 	}
-	if out.NewForYou, err = e.queryPostings(ctx, `SELECT `+postingSelectCols+` FROM postings WHERE box_kind = 'imbox' AND bubbled_up = 0 AND seen = 0 AND `+matchAccount+` ORDER BY active_at DESC, id DESC LIMIT 200`, acct...); err != nil {
+	if out.NewForYou, err = e.queryPostings(ctx, `SELECT `+postingSelectCols+` FROM postings WHERE box_kind = 'imbox' AND bundled = 0 AND bubbled_up = 0 AND seen = 0 AND `+matchAccount+` ORDER BY active_at DESC, id DESC LIMIT 200`, acct...); err != nil {
 		return out, err
 	}
-	if out.PreviouslySeen, err = e.queryPostings(ctx, `SELECT `+postingSelectCols+` FROM postings WHERE box_kind = 'imbox' AND bubbled_up = 0 AND seen = 1 AND `+matchAccount+` ORDER BY active_at DESC, id DESC LIMIT 100`, acct...); err != nil {
+	if out.PreviouslySeen, err = e.queryPostings(ctx, `SELECT `+postingSelectCols+` FROM postings WHERE box_kind = 'imbox' AND bundled = 0 AND bubbled_up = 0 AND seen = 1 AND `+matchAccount+` ORDER BY active_at DESC, id DESC LIMIT 100`, acct...); err != nil {
 		return out, err
 	}
 	if out.ReplyLater, err = e.queryPostings(ctx, `SELECT `+postingSelectCols+` FROM postings WHERE box_kind = 'laterbox' AND `+matchAccount+` ORDER BY active_at DESC, id DESC LIMIT 50`, acct...); err != nil {
@@ -99,6 +99,9 @@ func (e *Engine) ListBox(ctx context.Context, boxKind string, limit, offset int)
 	}
 
 	where := `box_kind = ? AND ` + matchAccount
+	if canonical == "imbox" || canonical == "trailbox" {
+		where = `box_kind = ? AND (bundled = 0 OR bubbled_up = 1) AND ` + matchAccount
+	}
 	if err := e.readDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM postings WHERE `+where, append([]any{canonical}, acct...)...).Scan(&out.TotalCount); err != nil {
 		return out, err
 	}
