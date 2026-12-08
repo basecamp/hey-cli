@@ -412,7 +412,7 @@ func (c *habitCompleteCommand) run(cmd *cobra.Command, args []string) error {
 	}
 
 	return writeMutationLine(cmd,
-		fmt.Sprintf("Habit %s completed for %s.%s", args[0], date, extractMutationInfoFromResult(result)),
+		fmt.Sprintf("Habit %s completed for %s.%s", args[0], date, recordingMutationInfo(result)),
 		fmt.Sprintf("Habit %s completed for %s", args[0], date),
 		result)
 }
@@ -466,7 +466,7 @@ func (c *habitUncompleteCommand) run(cmd *cobra.Command, args []string) error {
 	}
 
 	return writeMutationLine(cmd,
-		fmt.Sprintf("Habit %s uncompleted for %s.%s", args[0], date, extractMutationInfoFromResult(result)),
+		fmt.Sprintf("Habit %s uncompleted for %s.%s", args[0], date, recordingMutationInfo(result)),
 		fmt.Sprintf("Habit %s uncompleted for %s", args[0], date),
 		result)
 }
