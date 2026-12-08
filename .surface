@@ -29,6 +29,7 @@ hey agent --topic
 hey attachment
 hey attachment list
 hey attachment list --allow-partial
+hey attachment read
 hey attachment save
 hey attachment save --force
 hey attachment save --output
@@ -159,6 +160,10 @@ hey contact update
 hey contact update --alias
 hey contact update --email
 hey contact update --name
+hey db
+hey db query
+hey db query --db
+hey db query --limit
 hey doctor
 hey draft
 hey draft delete

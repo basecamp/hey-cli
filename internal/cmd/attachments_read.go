@@ -4,6 +4,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/xml"
 	"fmt"
 	"io"
@@ -59,16 +61,63 @@ func newAttachmentsReadCommand() *cobra.Command {
 	return cmd
 }
 
+func ensurePrivateDir(dir string) error {
+	if fi, err := os.Lstat(dir); err == nil {
+		if fi.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("refusing symlinked cache directory %q", dir)
+		}
+		if !fi.IsDir() {
+			return fmt.Errorf("cache path %q is not a directory", dir)
+		}
+		if fi.Mode().Perm()&0o077 != 0 {
+			if err := os.Chmod(dir, 0o700); err != nil {
+				return fmt.Errorf("tighten cache directory permissions on %q: %w", dir, err)
+			}
+		}
+		return nil
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	fi, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
+		return fmt.Errorf("cache path %q is not a private directory", dir)
+	}
+	return nil
+}
+
 func attachmentCacheDir() (string, error) {
 	base, err := os.UserCacheDir()
 	if err != nil || strings.TrimSpace(base) == "" {
-		base = os.TempDir()
+		return "", fmt.Errorf("cannot resolve private user cache directory: %w", err)
 	}
-	dir := filepath.Join(base, "hey-qt", "attachments")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	parent := filepath.Join(base, "hey-qt")
+	if err := ensurePrivateDir(parent); err != nil {
+		return "", err
+	}
+	dir := filepath.Join(parent, "attachments")
+	if err := ensurePrivateDir(dir); err != nil {
 		return "", err
 	}
 	return dir, nil
+}
+
+func attachmentBlobCacheKey(origin string, messageID int64, selector, rawURL, safeName string) string {
+	h := sha256.New()
+	_, _ = io.WriteString(h, strings.TrimRight(strings.TrimSpace(origin), "/"))
+	_, _ = io.WriteString(h, "\x00")
+	_, _ = io.WriteString(h, strconv.FormatInt(messageID, 10))
+	_, _ = io.WriteString(h, "\x00")
+	_, _ = io.WriteString(h, selector)
+	_, _ = io.WriteString(h, "\x00")
+	_, _ = io.WriteString(h, strings.TrimSpace(rawURL))
+	sum := hex.EncodeToString(h.Sum(nil))[:16]
+	return sum + "-" + safeName
 }
 
 func runAttachmentsRead(cmd *cobra.Command, args []string) error {
@@ -97,17 +146,22 @@ func runAttachmentsRead(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	msgDir := filepath.Join(cacheRoot, strconv.FormatInt(messageID, 10))
-	if err := os.MkdirAll(msgDir, 0o700); err != nil {
+	if err := ensurePrivateDir(msgDir); err != nil {
 		return err
 	}
 	safeName, err := attachmentfiles.PortableFilename(attachment.Filename)
 	if err != nil || safeName == "" {
 		safeName = fmt.Sprintf("attachment-%s", selector)
 	}
-	dest := filepath.Join(msgDir, safeName)
+	origin := ""
+	if cfg != nil {
+		origin = cfg.BaseURL
+	}
+	cacheFile := attachmentBlobCacheKey(origin, messageID, selector, attachment.URL, safeName)
+	dest := filepath.Join(msgDir, cacheFile)
 
 	var byteSize int64
-	if info, statErr := os.Stat(dest); statErr == nil && info.Mode().IsRegular() && info.Size() > 0 {
+	if info, statErr := os.Lstat(dest); statErr == nil && info.Mode().IsRegular() && info.Size() > 0 {
 		byteSize = info.Size()
 	} else {
 		byteSize, err = downloadAttachmentFile(cmd.Context(), dest, attachment.URL, true)
@@ -143,25 +197,35 @@ func extractAttachmentForAgent(ctx context.Context, id, filename, contentType, p
 	var (
 		rawText   string
 		hasHidden bool
+		truncated bool
+		note      string
 		err       error
 	)
 	switch {
 	case ext == ".docx":
-		rawText, hasHidden, err = extractDOCXText(path)
+		rawText, hasHidden, truncated, err = extractDOCXText(path)
 	case ext == ".xlsx":
-		rawText, hasHidden, err = extractXLSXText(path)
+		rawText, hasHidden, truncated, err = extractXLSXText(path)
 	case ext == ".pdf" || ct == "application/pdf":
-		rawText, hasHidden, err = extractPDFText(ctx, path)
+		rawText, hasHidden, truncated, note, err = extractPDFText(ctx, path)
 	case ext == ".html" || ext == ".htm" || strings.HasPrefix(ct, "text/html"):
-		data, rErr := readFileLimited(path, 2*1024*1024)
+		data, hitCap, rErr := readFileLimited(path, 2*1024*1024)
 		err = rErr
 		if err == nil {
+			if hitCap {
+				data = trimTrailingPartialUTF8(data)
+				truncated = true
+			}
 			rawText, hasHidden = htmlutil.ToTextInspect(string(data))
 		}
 	default:
-		data, rErr := readFileLimited(path, 512*1024)
+		data, hitCap, rErr := readFileLimited(path, 512*1024)
 		err = rErr
 		if err == nil {
+			if hitCap {
+				data = trimTrailingPartialUTF8(data)
+				truncated = true
+			}
 			if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
 				res.Note = "Binary file; text extraction unsupported."
 				return res
@@ -180,46 +244,81 @@ func extractAttachmentForAgent(ctx context.Context, id, filename, contentType, p
 	}
 	cleaned = strings.TrimSpace(cleaned)
 	if len(cleaned) > attachmentReadMaxTextBytes {
-		cleaned = strings.TrimSpace(cleaned[:attachmentReadMaxTextBytes])
-		res.Truncated = true
+		cleaned = strings.TrimSpace(trimUTF8Prefix(cleaned, attachmentReadMaxTextBytes))
+		truncated = true
 	}
 	res.Text = cleaned
+	res.Truncated = truncated
 	res.HasHiddenContent = hasHidden
+	if note != "" {
+		res.Note = note
+	}
 	return res
 }
 
-func readFileLimited(path string, maxBytes int64) ([]byte, error) {
+func readFileLimited(path string, maxBytes int64) ([]byte, bool, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer func() { _ = f.Close() }()
-	return io.ReadAll(io.LimitReader(f, maxBytes))
+	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	if err != nil {
+		return nil, false, err
+	}
+	if int64(len(data)) > maxBytes {
+		return data[:maxBytes], true, nil
+	}
+	return data, false, nil
 }
 
-func extractPDFText(ctx context.Context, path string) (string, bool, error) {
+// trimTrailingPartialUTF8 drops up to 3 trailing bytes if a byte-limited read
+// sliced through a multi-byte UTF-8 sequence.
+func trimTrailingPartialUTF8(b []byte) []byte {
+	n := len(b)
+	for drop := 0; drop < 4 && drop < n; drop++ {
+		if utf8.Valid(b[:n-drop]) {
+			return b[:n-drop]
+		}
+	}
+	return b
+}
+
+func extractPDFText(ctx context.Context, path string) (string, bool, bool, string, error) {
 	bin, err := exec.LookPath("pdftotext")
 	if err != nil {
-		return "", false, fmt.Errorf("pdftotext not installed")
+		return "", false, false, "", fmt.Errorf("pdftotext not installed")
 	}
 	tctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(tctx, bin, "-layout", "--", path, "-")
 	var stdout bytes.Buffer
-	cmd.Stdout = &limitedWriter{w: &stdout, max: attachmentReadMaxTextBytes * 2}
-	if err := cmd.Run(); err != nil && stdout.Len() == 0 {
-		return "", false, err
+	lw := &limitedWriter{w: &stdout, max: attachmentReadMaxTextBytes * 2}
+	cmd.Stdout = lw
+	runErr := cmd.Run()
+	if runErr != nil && stdout.Len() == 0 {
+		return "", false, false, "", runErr
 	}
-	text, susp := htmlutil.StripInvisibleUnicode(stdout.String())
-	return text, susp, nil
+	truncated := lw.truncated
+	note := ""
+	if runErr != nil {
+		truncated = true
+		note = fmt.Sprintf("Partial PDF extraction (%v).", runErr)
+	}
+	data := stdout.Bytes()
+	if truncated {
+		data = trimTrailingPartialUTF8(data)
+	}
+	text, susp := htmlutil.StripInvisibleUnicode(string(data))
+	return text, susp, truncated, note, nil
 }
 
 // extractDOCXText extracts visible paragraphs from word/document.xml, skipping
 // runs marked with <w:vanish/> or <w:webHidden/> (hidden text in Word docs).
-func extractDOCXText(path string) (string, bool, error) {
+func extractDOCXText(path string) (string, bool, bool, error) {
 	zr, err := zip.OpenReader(path)
 	if err != nil {
-		return "", false, err
+		return "", false, false, err
 	}
 	defer func() { _ = zr.Close() }()
 
@@ -231,11 +330,11 @@ func extractDOCXText(path string) (string, bool, error) {
 		}
 	}
 	if docFile == nil {
-		return "", false, fmt.Errorf("word/document.xml not found")
+		return "", false, false, fmt.Errorf("word/document.xml not found")
 	}
 	rc, err := docFile.Open()
 	if err != nil {
-		return "", false, err
+		return "", false, false, err
 	}
 	defer func() { _ = rc.Close() }()
 
@@ -246,6 +345,7 @@ func extractDOCXText(path string) (string, bool, error) {
 		runHidden   bool
 		runText     strings.Builder
 		hasHidden   bool
+		truncated   bool
 		inTextElem  bool
 		paraHasText bool
 	)
@@ -255,7 +355,7 @@ func extractDOCXText(path string) (string, bool, error) {
 			break
 		}
 		if tErr != nil {
-			return "", hasHidden, tErr
+			return "", hasHidden, truncated, tErr
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
@@ -310,24 +410,124 @@ func extractDOCXText(path string) (string, bool, error) {
 			}
 		}
 		if out.Len() >= attachmentReadMaxTextBytes*2 {
+			truncated = true
 			break
 		}
 	}
 	cleaned, susp := htmlutil.StripInvisibleUnicode(out.String())
-	return cleaned, hasHidden || susp, nil
+	return cleaned, hasHidden || susp, truncated, nil
 }
 
-// extractXLSXText extracts visible sheet cells from an XLSX workbook.
-func extractXLSXText(path string) (string, bool, error) {
+type xlsxHiddenColRange struct {
+	min int
+	max int
+}
+
+func xlsxColHidden(col int, ranges []xlsxHiddenColRange) bool {
+	if col <= 0 || len(ranges) == 0 {
+		return false
+	}
+	for _, r := range ranges {
+		if col >= r.min && col <= r.max {
+			return true
+		}
+	}
+	return false
+}
+
+func parseXLSXCellCol(ref string) int {
+	col := 0
+	for i := 0; i < len(ref); i++ {
+		c := ref[i]
+		if c >= 'A' && c <= 'Z' {
+			col = col*26 + int(c-'A'+1)
+		} else if c >= 'a' && c <= 'z' {
+			col = col*26 + int(c-'a'+1)
+		} else {
+			break
+		}
+	}
+	return col
+}
+
+// collectXLSXHiddenSheets parses xl/workbook.xml and xl/_rels/workbook.xml.rels
+// to return the zip paths (e.g. "xl/worksheets/sheet2.xml") of hidden / veryHidden sheets.
+func collectXLSXHiddenSheets(files map[string]*zip.File) map[string]bool {
+	rels := make(map[string]string)
+	if rf, ok := files["xl/_rels/workbook.xml.rels"]; ok {
+		if rc, err := rf.Open(); err == nil {
+			dec := xml.NewDecoder(io.LimitReader(rc, attachmentReadMaxZipBytes))
+			for {
+				tok, err := dec.Token()
+				if err != nil {
+					break
+				}
+				if se, ok := tok.(xml.StartElement); ok && se.Name.Local == "Relationship" {
+					var id, target string
+					for _, a := range se.Attr {
+						switch a.Name.Local {
+						case "Id":
+							id = a.Value
+						case "Target":
+							target = a.Value
+						}
+					}
+					if id != "" && target != "" {
+						clean := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(filepath.Join("xl", target))), "/")
+						rels[id] = clean
+					}
+				}
+			}
+			_ = rc.Close()
+		}
+	}
+	hidden := make(map[string]bool)
+	if wf, ok := files["xl/workbook.xml"]; ok {
+		if rc, err := wf.Open(); err == nil {
+			dec := xml.NewDecoder(io.LimitReader(rc, attachmentReadMaxZipBytes))
+			for {
+				tok, err := dec.Token()
+				if err != nil {
+					break
+				}
+				if se, ok := tok.(xml.StartElement); ok && se.Name.Local == "sheet" {
+					var state, rid string
+					for _, a := range se.Attr {
+						switch a.Name.Local {
+						case "state":
+							state = strings.ToLower(strings.TrimSpace(a.Value))
+						case "id":
+							rid = a.Value
+						}
+					}
+					if (state == "hidden" || state == "veryhidden") && rid != "" {
+						if target, ok := rels[rid]; ok {
+							hidden[target] = true
+						}
+					}
+				}
+			}
+			_ = rc.Close()
+		}
+	}
+	return hidden
+}
+
+// extractXLSXText extracts visible sheet cells from an XLSX workbook, skipping
+// hidden/veryHidden sheets, hidden columns, and hidden rows while streaming output
+// strictly within the byte budget.
+func extractXLSXText(path string) (string, bool, bool, error) {
 	zr, err := zip.OpenReader(path)
 	if err != nil {
-		return "", false, err
+		return "", false, false, err
 	}
 	defer func() { _ = zr.Close() }()
 
+	fileMap := make(map[string]*zip.File, len(zr.File))
 	var shared []string
 	var sheetFiles []*zip.File
 	for _, f := range zr.File {
+		fileMap[f.Name] = f
 		if f.Name == "xl/sharedStrings.xml" {
 			if rc, oErr := f.Open(); oErr == nil {
 				shared = parseXLSXSharedStrings(io.LimitReader(rc, attachmentReadMaxZipBytes))
@@ -337,22 +537,51 @@ func extractXLSXText(path string) (string, bool, error) {
 			sheetFiles = append(sheetFiles, f)
 		}
 	}
+	hiddenSheets := collectXLSXHiddenSheets(fileMap)
 	sort.Slice(sheetFiles, func(i, j int) bool { return sheetFiles[i].Name < sheetFiles[j].Name })
 
+	const maxOut = attachmentReadMaxTextBytes * 2
 	var out strings.Builder
+	hasHidden := false
+	truncated := false
+	writeBounded := func(s string) bool {
+		rem := maxOut - out.Len()
+		if rem <= 0 {
+			truncated = true
+			return false
+		}
+		if len(s) > rem {
+			out.WriteString(trimUTF8Prefix(s, rem))
+			truncated = true
+			return false
+		}
+		out.WriteString(s)
+		return true
+	}
+
 	for _, sf := range sheetFiles {
+		if hiddenSheets[sf.Name] {
+			hasHidden = true
+			continue
+		}
 		rc, oErr := sf.Open()
 		if oErr != nil {
 			continue
 		}
-		fmt.Fprintf(&out, "--- %s ---\n", filepath.Base(sf.Name))
+		if !writeBounded(fmt.Sprintf("--- %s ---\n", filepath.Base(sf.Name))) {
+			_ = rc.Close()
+			break
+		}
 		dec := xml.NewDecoder(io.LimitReader(rc, attachmentReadMaxZipBytes))
 		var (
-			rowVals []string
-			cellTyp string
-			inVal   bool
-			valBuf  strings.Builder
-			hidden  bool
+			hiddenCols  []xlsxHiddenColRange
+			rowHidden   bool
+			rowCellIdx  int
+			rowWroteAny bool
+			cellTyp     string
+			cellCol     int
+			inVal       bool
+			valBuf      strings.Builder
 		)
 		for {
 			tok, tErr := dec.Token()
@@ -362,19 +591,46 @@ func extractXLSXText(path string) (string, bool, error) {
 			switch t := tok.(type) {
 			case xml.StartElement:
 				switch t.Name.Local {
+				case "col":
+					var minC, maxC int
+					isHid := false
+					for _, a := range t.Attr {
+						switch a.Name.Local {
+						case "min":
+							minC, _ = strconv.Atoi(a.Value)
+						case "max":
+							maxC, _ = strconv.Atoi(a.Value)
+						case "hidden":
+							isHid = a.Value == "1" || strings.EqualFold(a.Value, "true")
+						}
+					}
+					if isHid && minC > 0 {
+						if maxC < minC {
+							maxC = minC
+						}
+						hiddenCols = append(hiddenCols, xlsxHiddenColRange{min: minC, max: maxC})
+					}
 				case "row":
-					rowVals = rowVals[:0]
-					hidden = false
+					rowHidden = false
+					rowCellIdx = 0
+					rowWroteAny = false
 					for _, a := range t.Attr {
 						if a.Name.Local == "hidden" && (a.Value == "1" || strings.EqualFold(a.Value, "true")) {
-							hidden = true
+							rowHidden = true
 						}
 					}
 				case "c":
+					rowCellIdx++
 					cellTyp = ""
+					cellCol = rowCellIdx
 					for _, a := range t.Attr {
-						if a.Name.Local == "t" {
+						switch a.Name.Local {
+						case "t":
 							cellTyp = a.Value
+						case "r":
+							if c := parseXLSXCellCol(a.Value); c > 0 {
+								cellCol = c
+							}
 						}
 					}
 				case "v", "t":
@@ -382,7 +638,7 @@ func extractXLSXText(path string) (string, bool, error) {
 					valBuf.Reset()
 				}
 			case xml.CharData:
-				if inVal {
+				if inVal && valBuf.Len() < maxOut {
 					valBuf.Write(t)
 				}
 			case xml.EndElement:
@@ -395,27 +651,39 @@ func extractXLSXText(path string) (string, bool, error) {
 							v = shared[idx]
 						}
 					}
-					if v != "" {
-						rowVals = append(rowVals, v)
+					if v == "" {
+						continue
 					}
+					if rowHidden || xlsxColHidden(cellCol, hiddenCols) {
+						hasHidden = true
+						continue
+					}
+					if rowWroteAny {
+						if !writeBounded("\t") {
+							break
+						}
+					}
+					if !writeBounded(v) {
+						break
+					}
+					rowWroteAny = true
 				case "row":
-					if !hidden && len(rowVals) > 0 {
-						out.WriteString(strings.Join(rowVals, "\t"))
-						out.WriteByte('\n')
+					if rowWroteAny {
+						_ = writeBounded("\n")
 					}
 				}
 			}
-			if out.Len() >= attachmentReadMaxTextBytes*2 {
+			if truncated {
 				break
 			}
 		}
 		_ = rc.Close()
-		if out.Len() >= attachmentReadMaxTextBytes*2 {
+		if truncated {
 			break
 		}
 	}
 	cleaned, susp := htmlutil.StripInvisibleUnicode(out.String())
-	return cleaned, susp, nil
+	return cleaned, hasHidden || susp, truncated, nil
 }
 
 func parseXLSXSharedStrings(r io.Reader) []string {
@@ -453,18 +721,21 @@ func parseXLSXSharedStrings(r io.Reader) []string {
 }
 
 type limitedWriter struct {
-	w   io.Writer
-	max int
-	n   int
+	w         io.Writer
+	max       int
+	n         int
+	truncated bool
 }
 
 func (l *limitedWriter) Write(p []byte) (int, error) {
 	if l.n >= l.max {
+		l.truncated = true
 		return len(p), nil
 	}
 	rem := l.max - l.n
 	if len(p) > rem {
 		p = p[:rem]
+		l.truncated = true
 	}
 	n, err := l.w.Write(p)
 	l.n += n

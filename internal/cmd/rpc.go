@@ -663,7 +663,7 @@ func (s *rpcServer) dispatch(ctx context.Context, method string, params json.Raw
 		if err := decodeRPCParams(params, &req); err != nil {
 			return nil, err
 		}
-		writeCtx, cancelWrite := context.WithTimeout(context.WithoutCancel(ctx), 500*time.Millisecond)
+		writeCtx, cancelWrite := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer cancelWrite()
 		res, err := eng.EnqueueAndApplyMutation(writeCtx, req)
 		if err != nil {
@@ -715,7 +715,7 @@ func (s *rpcServer) dispatch(ctx context.Context, method string, params json.Raw
 			}
 		}
 		mutKind := "send_" + kind
-		writeCtx, cancelWrite := context.WithTimeout(context.WithoutCancel(ctx), 500*time.Millisecond)
+		writeCtx, cancelWrite := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer cancelWrite()
 		res, err := eng.EnqueueAndApplyMutation(writeCtx, heybrain.MutationRequest{
 			Kind:            mutKind,
@@ -822,7 +822,7 @@ func (s *rpcServer) enqueueWithKind(ctx context.Context, kind string, params jso
 		return nil, err
 	}
 	req.Kind = kind
-	writeCtx, cancelWrite := context.WithTimeout(context.WithoutCancel(ctx), 500*time.Millisecond)
+	writeCtx, cancelWrite := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 	defer cancelWrite()
 	res, err := s.eng.EnqueueAndApplyMutation(writeCtx, req)
 	if err != nil {

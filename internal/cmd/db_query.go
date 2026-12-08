@@ -204,14 +204,26 @@ func runReadOnlyMailQuery(ctx context.Context, dbPath, rawSQL string, limit int)
 	if err != nil {
 		return dbQueryResult{}, err
 	}
+	// Disambiguate duplicate column names (e.g. JOIN selecting `id` from two tables)
+	// so values are never silently overwritten in the JSON row map.
+	uniqueCols := make([]string, len(cols))
+	colSeen := make(map[string]int, len(cols))
+	for i, c := range cols {
+		colSeen[c]++
+		if colSeen[c] == 1 {
+			uniqueCols[i] = c
+		} else {
+			uniqueCols[i] = fmt.Sprintf("%s_%d", c, colSeen[c])
+		}
+	}
 
 	res := dbQueryResult{
-		Columns: cols,
+		Columns: uniqueCols,
 		Rows:    make([]map[string]any, 0, min(limit, 32)),
 	}
 	totalBytes := 0
-	vals := make([]any, len(cols))
-	ptrs := make([]any, len(cols))
+	vals := make([]any, len(uniqueCols))
+	ptrs := make([]any, len(uniqueCols))
 	for i := range vals {
 		ptrs[i] = &vals[i]
 	}
@@ -224,22 +236,41 @@ func runReadOnlyMailQuery(ctx context.Context, dbPath, rawSQL string, limit int)
 		if err := rows.Scan(ptrs...); err != nil {
 			return dbQueryResult{}, err
 		}
-		rowMap := make(map[string]any, len(cols))
-		for i, col := range cols {
+		rowMap := make(map[string]any, len(uniqueCols))
+		rowBytes := 2 // "{}"
+		for i, col := range uniqueCols {
 			v := vals[i]
+			rowBytes += len(col) + 5
 			switch t := v.(type) {
 			case []byte:
 				clean, _ := htmlutil.StripInvisibleUnicode(string(t))
-				totalBytes += len(clean)
+				rowBytes += len(clean)
 				rowMap[col] = clean
 			case string:
 				clean, _ := htmlutil.StripInvisibleUnicode(t)
-				totalBytes += len(clean)
+				rowBytes += len(clean)
 				rowMap[col] = clean
 			default:
+				rowBytes += 16
 				rowMap[col] = t
 			}
 		}
+		if totalBytes+rowBytes > dbQueryMaxOutputSize {
+			if len(res.Rows) == 0 {
+				// Bound a single oversized row instead of returning empty or exceeding cap.
+				budget := max(1024, dbQueryMaxOutputSize-len(uniqueCols)*32)
+				perCol := max(256, budget/max(1, len(uniqueCols)))
+				for col, v := range rowMap {
+					if s, ok := v.(string); ok && len(s) > perCol {
+						rowMap[col] = trimUTF8Prefix(s, perCol)
+					}
+				}
+				res.Rows = append(res.Rows, rowMap)
+			}
+			res.Truncated = true
+			break
+		}
+		totalBytes += rowBytes
 		res.Rows = append(res.Rows, rowMap)
 	}
 	if err := rows.Err(); err != nil {
@@ -247,4 +278,15 @@ func runReadOnlyMailQuery(ctx context.Context, dbPath, rawSQL string, limit int)
 	}
 	res.RowCount = len(res.Rows)
 	return res, nil
+}
+
+func trimUTF8Prefix(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := maxBytes
+	for cut > 0 && (s[cut]&0xC0) == 0x80 {
+		cut--
+	}
+	return s[:cut]
 }

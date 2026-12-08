@@ -103,7 +103,7 @@ func collectHiddenClasses(doc *html.Node) map[string]bool {
 				if len(m) < 3 {
 					continue
 				}
-				if !styleDeclHidesText(m[2]) {
+				if !styleDeclHidesText(m[2], false) {
 					continue
 				}
 				for _, sel := range strings.Split(m[1], ",") {
@@ -151,11 +151,11 @@ func elementHidesPromptText(n *html.Node, hiddenClasses map[string]bool) bool {
 	if strings.EqualFold(strings.TrimSpace(getAttr(n, "aria-hidden")), "true") {
 		// Only treat aria-hidden as hidden when paired with visual hiding or zero sizing,
 		// to avoid dropping decorative badges/text that are visible to the human reader.
-		if styleDeclHidesText(getAttr(n, "style")) {
+		if styleDeclHidesText(getAttr(n, "style"), !ancestorHasDarkBackground(n)) {
 			return true
 		}
 	}
-	if styleDeclHidesText(getAttr(n, "style")) {
+	if styleDeclHidesText(getAttr(n, "style"), !ancestorHasDarkBackground(n)) {
 		return true
 	}
 	if len(hiddenClasses) > 0 {
@@ -168,9 +168,33 @@ func elementHidesPromptText(n *html.Node, hiddenClasses map[string]bool) bool {
 	return false
 }
 
+// ancestorHasDarkBackground reports whether an ancestor element sets an explicit
+// non-white background (via inline style or HTML bgcolor attribute), such as a
+// colored CTA button or dark header containing visible white text.
+func ancestorHasDarkBackground(n *html.Node) bool {
+	for cur := n.Parent; cur != nil; cur = cur.Parent {
+		if cur.Type != html.ElementNode {
+			continue
+		}
+		if bgVal, ok := inlineStyleProperty(getAttr(cur, "style"), "background-color", "background"); ok {
+			if br, bg, bb, ba, parsed := parseCSSColor(bgVal); parsed && ba >= 0.5 {
+				return br < 240 || bg < 240 || bb < 240
+			}
+		}
+		if bgAttr := strings.TrimSpace(getAttr(cur, "bgcolor")); bgAttr != "" {
+			if br, bg, bb, ba, parsed := parseCSSColor(bgAttr); parsed && ba >= 0.5 {
+				return br < 240 || bg < 240 || bb < 240
+			}
+		}
+	}
+	return false
+}
+
 // styleDeclHidesText detects common CSS hiding techniques used to smuggle
-// invisible prompt injections inside HTML emails.
-func styleDeclHidesText(style string) bool {
+// invisible prompt injections inside HTML emails. When assumeLightSurface is
+// true (element has no dark ancestor background), pure white text without a
+// contrasting background is also treated as hidden.
+func styleDeclHidesText(style string, assumeLightSurface bool) bool {
 	if strings.TrimSpace(style) == "" {
 		return false
 	}
@@ -241,8 +265,8 @@ func styleDeclHidesText(style string) bool {
 						return true
 					}
 				}
-			} else if r >= 250 && g >= 250 && b >= 250 {
-				// Pure white text with no dark background on the element itself (classic white-on-white email injection).
+			} else if assumeLightSurface && r >= 250 && g >= 250 && b >= 250 {
+				// Pure white text on a light/default email surface (classic white-on-white injection).
 				return true
 			}
 		}

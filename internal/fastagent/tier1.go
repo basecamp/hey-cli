@@ -53,6 +53,15 @@ func newLocalLLMClient(overrideURL string) *localLLMClient {
 		httpClient: &http.Client{
 			Transport: transport,
 			Timeout:   tier1RequestTimeout,
+			CheckRedirect: func(req *http.Request, via []*http.Request) error {
+				if len(via) >= 3 {
+					return fmt.Errorf("too many redirects")
+				}
+				if !isAllowedLocalLLMURL(req.URL.String()) {
+					return fmt.Errorf("blocked redirect to non-loopback local LLM host %q", req.URL.Hostname())
+				}
+				return nil
+			},
 		},
 		defaultOverrideURL: strings.TrimSpace(overrideURL),
 	}
@@ -118,8 +127,8 @@ func (c *localLLMClient) discoverEndpoint(ctx context.Context, reqOverride strin
 		}
 	}
 
-	// 2. ~/.local/state/omarchy/agent-local/status.json (cached).
-	if ep, model, ok := c.readOmarchyLocalStatus(); ok {
+	// 2. ~/.local/state/omarchy/agent-local/status.json (cached, loopback-checked).
+	if ep, model, ok := c.readOmarchyLocalStatus(); ok && isAllowedLocalLLMURL(ep) {
 		return discoveredEndpoint{ChatURL: normalizeChatCompletionsURL(ep), Model: model}, true
 	}
 
@@ -237,6 +246,9 @@ type chatCompletionResp struct {
 }
 
 func (c *localLLMClient) completeJSON(ctx context.Context, ep discoveredEndpoint, requestedModel, systemPrompt, userPrompt string) (string, error) {
+	if !isAllowedLocalLLMURL(ep.ChatURL) {
+		return "", fmt.Errorf("refusing non-loopback local LLM endpoint %q (set HEY_ALLOW_REMOTE_LLM=1 to override)", ep.ChatURL)
+	}
 	model := strings.TrimSpace(requestedModel)
 	if model == "" {
 		model = ep.Model

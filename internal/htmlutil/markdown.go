@@ -24,6 +24,7 @@ func toMarkdown(s string) string {
 	if err != nil {
 		m.writeText(s)
 	} else {
+		m.hiddenClasses = collectHiddenClasses(doc)
 		m.walk(doc)
 	}
 	return m.String()
@@ -45,7 +46,8 @@ type markdownizer struct {
 	// than one the author gave, keyed by the rendered line: only these may collapse
 	// into a neighbouring link. Two lines with the same bytes and the same
 	// destination are the same link, which is why keying on content is sound.
-	derivedLinks map[string]string
+	derivedLinks  map[string]string
+	hiddenClasses map[string]bool
 }
 
 // listLevel is one level of list nesting: its kind, its count so far, and the prefix
@@ -56,8 +58,8 @@ type listLevel struct {
 	prefix  string
 }
 
-func inlineMarkdown(n *html.Node) string {
-	m := &markdownizer{}
+func inlineMarkdown(n *html.Node, hiddenClasses map[string]bool) string {
+	m := &markdownizer{hiddenClasses: hiddenClasses}
 	m.children(n)
 	m.flushLine()
 	return strings.TrimSpace(strings.Join(m.lines, " "))
@@ -144,7 +146,7 @@ func (m *markdownizer) walk(n *html.Node) {
 	case html.TextNode:
 		m.writeText(stripTagSmuggling(n.Data))
 	case html.ElementNode:
-		if elementHidesPromptText(n, nil) {
+		if elementHidesPromptText(n, m.hiddenClasses) {
 			return
 		}
 		m.element(n)
@@ -366,7 +368,7 @@ func (m *markdownizer) table(n *html.Node) {
 	rows := make([][]string, len(cells))
 	for i, row := range cells {
 		for _, cell := range row {
-			rows[i] = append(rows[i], inlineMarkdown(cell))
+			rows[i] = append(rows[i], inlineMarkdown(cell, m.hiddenClasses))
 		}
 	}
 
@@ -649,7 +651,7 @@ func destinationFilename(dest string) string {
 // runs the element into the words either side of it.
 func (m *markdownizer) inline(n *html.Node, format func(inner string) string) {
 	leading, trailing := surroundingSpace(n)
-	formatted := format(inlineMarkdown(n))
+	formatted := format(inlineMarkdown(n, m.hiddenClasses))
 
 	if leading {
 		m.writeSpace()
