@@ -569,6 +569,9 @@ func (e *Engine) discoverWatchedBoxes(ctx context.Context) (map[int64]*WatchedBo
 		box    generated.Box
 		accID  int64
 		client *hey.Client
+		// walked is set when listBoxWalks chose accID, 0 included: a shared box stays
+		// unscoped rather than taking the account an older sync left on its row.
+		walked bool
 	}
 	sdk := e.sdk()
 	if sdk == nil {
@@ -576,20 +579,18 @@ func (e *Engine) discoverWatchedBoxes(ctx context.Context) (map[int64]*WatchedBo
 	}
 	var discovered []boxWithAccount
 	if identity, idErr := sdk.Identity().GetIdentity(ctx); idErr == nil && identity != nil {
-		for _, accID := range TargetAccounts(identity, e.cfg.AccountID) {
-			client, cErr := e.syncer.ClientForAccount(ctx, accID)
+		// A box every account shares is watched once, unscoped, so its changes cover
+		// all of them; keyed by box id, a per-account watch kept only the last one's.
+		walks, wErr := e.syncer.listBoxWalks(ctx, StoreAccounts(identity))
+		if wErr != nil {
+			return nil, wErr
+		}
+		for _, w := range walks {
+			client, cErr := e.syncer.boxClient(ctx, w.accountID)
 			if cErr != nil {
 				return nil, cErr
 			}
-			listed, lErr := client.Boxes().List(ctx)
-			if lErr != nil {
-				return nil, apierr.FromSDK(lErr)
-			}
-			if listed != nil {
-				for _, b := range *listed {
-					discovered = append(discovered, boxWithAccount{box: b, accID: accID, client: client})
-				}
-			}
+			discovered = append(discovered, boxWithAccount{box: w.box, accID: w.accountID, client: client, walked: true})
 		}
 	} else {
 		listed, err := sdk.Boxes().List(ctx)
@@ -644,7 +645,7 @@ func (e *Engine) discoverWatchedBoxes(ctx context.Context) (map[int64]*WatchedBo
 		}
 		accID := item.accID
 		db, ok := byID[b.Id]
-		if ok && accID == 0 {
+		if ok && accID == 0 && !item.walked {
 			accID = db.AccountID
 		}
 		headSynced := ok && (db.FullySynced || db.NextHistoryURL != "")
@@ -672,13 +673,10 @@ func (e *Engine) discoverWatchedBoxes(ctx context.Context) (map[int64]*WatchedBo
 }
 
 func (e *Engine) readWatchedBox(ctx context.Context, ws *WatchSyncer, box *WatchedBox) error {
+	// discoverWatchedBoxes settled the account: 0 is a box every account shares,
+	// read unscoped so its changes cover all of them.
 	accID := box.AccountID
-	if accID == 0 && e.store != nil {
-		if dbBox, ok, err := e.store.BoxByID(ctx, box.ID); err == nil && ok {
-			accID = dbBox.AccountID
-		}
-	}
-	client, err := e.syncer.ClientForAccount(ctx, accID)
+	client, err := e.syncer.boxClient(ctx, accID)
 	if err != nil {
 		return err
 	}

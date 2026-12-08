@@ -24,6 +24,7 @@ import (
 	"github.com/basecamp/hey-cli/internal/mailhtml"
 	"github.com/basecamp/hey-cli/internal/output"
 	"github.com/basecamp/hey-cli/internal/store"
+	"github.com/basecamp/hey-cli/internal/terminal"
 )
 
 const rpcMaxLineBytes = 16 << 20 // 16 MiB
@@ -39,7 +40,9 @@ func newRPCCommand() *rpcCommand {
 		Short: "Run a persistent JSON-RPC worker over stdin/stdout",
 		Long: "Start a persistent line-delimited JSON-RPC worker backed by a single heybrain.Engine instance. " +
 			"Consolidates fast sync, Action Cable watch doorbells, persistent offline outbox, local SQLite queries, " +
-			"thread/feed rendering, mutations, and fast agent routing into one long-lived process.",
+			"thread/feed rendering, mutations, and fast agent routing into one long-lived process. " +
+			"Local reads cover every linked account unless the CLI is set to one; a request's \"account_id\" " +
+			"(an account's id, or \"all\") chooses for that request, and accounts.list lists them.",
 		Example: "  hey rpc --json",
 		RunE:    rc.run,
 		Args:    cobra.NoArgs,
@@ -297,6 +300,10 @@ var registeredAgentHandler func(eng *heybrain.Engine) heybrain.AgentHandler
 
 func (s *rpcServer) dispatch(ctx context.Context, method string, params json.RawMessage) (any, error) {
 	eng := s.eng
+	ctx, err := withRPCAccount(ctx, params)
+	if err != nil {
+		return nil, err
+	}
 	switch method {
 	case "ping":
 		cnt, _ := eng.PendingOutboxCount(ctx)
@@ -309,6 +316,13 @@ func (s *rpcServer) dispatch(ctx context.Context, method string, params json.Raw
 
 	case "auth.status":
 		return eng.AuthStatus(ctx)
+
+	case "accounts.list":
+		items, err := eng.ListAccounts(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"items": items}, nil
 
 	case "sync.now":
 		var p struct {
@@ -888,6 +902,45 @@ func rpcAuditArgsForMutation(kind string, params json.RawMessage) []string {
 	default:
 		return []string{"hey", "rpc", kind}
 	}
+}
+
+// withRPCAccount narrows the local reads of one request to the account its params
+// name. A request without one reads the account the CLI is set to.
+func withRPCAccount(ctx context.Context, raw json.RawMessage) (context.Context, error) {
+	id, named, err := parseRPCAccount(raw)
+	if err != nil || !named {
+		return ctx, err
+	}
+	return heybrain.WithAccount(ctx, id), nil
+}
+
+// parseRPCAccount reads a request's "account_id": a linked account's id, as a number
+// or a string, or "all" (or 0) for every account. named is false when there is none.
+func parseRPCAccount(raw json.RawMessage) (id int64, named bool, err error) {
+	// Params that are not an object are left to the method's own decoding to refuse.
+	if !strings.HasPrefix(strings.TrimSpace(string(raw)), "{") || !json.Valid(raw) {
+		return 0, false, nil
+	}
+	var p struct {
+		AccountID json.RawMessage `json:"account_id"`
+	}
+	_ = json.Unmarshal(raw, &p)
+	if len(p.AccountID) == 0 || string(p.AccountID) == "null" {
+		return 0, false, nil
+	}
+	value := string(p.AccountID)
+	var text string
+	if json.Unmarshal(p.AccountID, &text) == nil {
+		if text == config.AllAccounts {
+			return 0, true, nil
+		}
+		value = text
+	}
+	id, parseErr := strconv.ParseInt(value, 10, 64)
+	if parseErr != nil || id < 0 {
+		return 0, false, apierr.ErrUsage(fmt.Sprintf("invalid account_id %s: use a linked account's id or %q", terminal.SanitizeLine(value), config.AllAccounts))
+	}
+	return id, true, nil
 }
 
 func decodeRPCParams(raw json.RawMessage, dst any) error {

@@ -40,6 +40,7 @@ func newSyncCommand() *syncCommand {
 		Short: "Sync mail to the local store",
 		Long: "Synchronize HEY mailboxes, Screener clearances, thread bodies, and contact avatars into the local SQLite store. " +
 			"Incremental by default; resumes incomplete box history and hydrates newest threads first. " +
+			"The store always holds every linked account; --account narrows what it reads back, not what is synced. " +
 			"Safe to run alongside `hey watch --sync`.",
 		Annotations: map[string]string{
 			"agent_notes": "Populates the local SQLite WAL + FTS5 mail store (~/.local/share/hey/mail.db). Use `--full` to re-walk full box history and reconcile membership.",

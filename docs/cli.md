@@ -533,6 +533,13 @@ organization mutations (`seen`, `unseen`, `move`, `trash`, `spam`, `bubble`, `sc
 `reply`, `compose`, `forward`, `thread comment`, `thread update`) write through to `mail.db`
 on success.
 
+The store holds every linked account, whichever account the CLI is set to: each posting
+keeps its own account, and a box all your accounts share is read once, across all of them.
+The account you choose (`--account`, `hey account use`) narrows what the store's reads
+return, never what is synced into it, so switching accounts never leaves one half read.
+Over `hey rpc`, any request can name `"account_id"` (an account's id, or `"all"`) to read
+one account or every one, and `accounts.list` lists the accounts with their local counts.
+
 Set `HEY_AUDIT_LOG=/path/to/cli-audit.jsonl` to opt into appending a JSON line per CLI
 invocation recording timestamp, arguments (with `--token` redacted), exit code, and duration.
 

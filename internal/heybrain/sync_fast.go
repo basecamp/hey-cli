@@ -1193,9 +1193,6 @@ func (s *Syncer) syncURL(path string, query url.Values) string {
 			q.Add(k, v)
 		}
 	}
-	if s.AccountID != "" && s.AccountID != config.AllAccounts && q.Get("filtered_account_id") == "" {
-		q.Set("filtered_account_id", s.AccountID)
-	}
 	if len(q) == 0 {
 		return base + path
 	}

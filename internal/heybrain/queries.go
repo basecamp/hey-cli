@@ -44,23 +44,24 @@ func (e *Engine) GetImboxState(ctx context.Context) (ImboxStateDTO, error) {
 		SetAside:       []PostingDTO{},
 	}
 
-	_ = e.readDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM postings`).Scan(&out.LocalCount)
-	_ = e.readDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM clearances`).Scan(&out.ScreenerPendingCount)
+	acct := e.accountArgs(ctx)
+	_ = e.readDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM postings WHERE `+matchAccount, acct...).Scan(&out.LocalCount)
+	_ = e.readDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM clearances WHERE `+matchAccount, acct...).Scan(&out.ScreenerPendingCount)
 
 	var err error
-	if out.BubbledUp, err = e.queryPostings(ctx, `SELECT `+postingSelectCols+` FROM postings WHERE box_kind = 'imbox' AND bubbled_up = 1 ORDER BY active_at DESC, id DESC LIMIT 100`); err != nil {
+	if out.BubbledUp, err = e.queryPostings(ctx, `SELECT `+postingSelectCols+` FROM postings WHERE box_kind = 'imbox' AND bubbled_up = 1 AND `+matchAccount+` ORDER BY active_at DESC, id DESC LIMIT 100`, acct...); err != nil {
 		return out, err
 	}
-	if out.NewForYou, err = e.queryPostings(ctx, `SELECT `+postingSelectCols+` FROM postings WHERE box_kind = 'imbox' AND bubbled_up = 0 AND seen = 0 ORDER BY active_at DESC, id DESC LIMIT 200`); err != nil {
+	if out.NewForYou, err = e.queryPostings(ctx, `SELECT `+postingSelectCols+` FROM postings WHERE box_kind = 'imbox' AND bubbled_up = 0 AND seen = 0 AND `+matchAccount+` ORDER BY active_at DESC, id DESC LIMIT 200`, acct...); err != nil {
 		return out, err
 	}
-	if out.PreviouslySeen, err = e.queryPostings(ctx, `SELECT `+postingSelectCols+` FROM postings WHERE box_kind = 'imbox' AND bubbled_up = 0 AND seen = 1 ORDER BY active_at DESC, id DESC LIMIT 100`); err != nil {
+	if out.PreviouslySeen, err = e.queryPostings(ctx, `SELECT `+postingSelectCols+` FROM postings WHERE box_kind = 'imbox' AND bubbled_up = 0 AND seen = 1 AND `+matchAccount+` ORDER BY active_at DESC, id DESC LIMIT 100`, acct...); err != nil {
 		return out, err
 	}
-	if out.ReplyLater, err = e.queryPostings(ctx, `SELECT `+postingSelectCols+` FROM postings WHERE box_kind = 'laterbox' ORDER BY active_at DESC, id DESC LIMIT 50`); err != nil {
+	if out.ReplyLater, err = e.queryPostings(ctx, `SELECT `+postingSelectCols+` FROM postings WHERE box_kind = 'laterbox' AND `+matchAccount+` ORDER BY active_at DESC, id DESC LIMIT 50`, acct...); err != nil {
 		return out, err
 	}
-	if out.SetAside, err = e.queryPostings(ctx, `SELECT `+postingSelectCols+` FROM postings WHERE box_kind = 'asidebox' ORDER BY active_at DESC, id DESC LIMIT 50`); err != nil {
+	if out.SetAside, err = e.queryPostings(ctx, `SELECT `+postingSelectCols+` FROM postings WHERE box_kind = 'asidebox' AND `+matchAccount+` ORDER BY active_at DESC, id DESC LIMIT 50`, acct...); err != nil {
 		return out, err
 	}
 	return out, nil
@@ -83,11 +84,13 @@ func (e *Engine) ListBox(ctx context.Context, boxKind string, limit, offset int)
 	}
 
 	out := BoxListDTO{BoxKind: canonical, Items: []PostingDTO{}}
+	acct := e.accountArgs(ctx)
 	if canonical == "bubblebox" {
-		if err := e.readDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM postings WHERE box_kind = 'bubblebox' OR bubbled_up = 1`).Scan(&out.TotalCount); err != nil {
+		where := `(box_kind = 'bubblebox' OR bubbled_up = 1) AND ` + matchAccount
+		if err := e.readDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM postings WHERE `+where, acct...).Scan(&out.TotalCount); err != nil {
 			return out, err
 		}
-		items, err := e.queryPostings(ctx, `SELECT `+postingSelectCols+` FROM postings WHERE box_kind = 'bubblebox' OR bubbled_up = 1 ORDER BY active_at DESC, id DESC LIMIT ? OFFSET ?`, limit, offset)
+		items, err := e.queryPostings(ctx, `SELECT `+postingSelectCols+` FROM postings WHERE `+where+` ORDER BY active_at DESC, id DESC LIMIT ? OFFSET ?`, append(acct, limit, offset)...)
 		if err != nil {
 			return out, err
 		}
@@ -95,10 +98,11 @@ func (e *Engine) ListBox(ctx context.Context, boxKind string, limit, offset int)
 		return out, nil
 	}
 
-	if err := e.readDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM postings WHERE box_kind = ?`, canonical).Scan(&out.TotalCount); err != nil {
+	where := `box_kind = ? AND ` + matchAccount
+	if err := e.readDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM postings WHERE `+where, append([]any{canonical}, acct...)...).Scan(&out.TotalCount); err != nil {
 		return out, err
 	}
-	items, err := e.queryPostings(ctx, `SELECT `+postingSelectCols+` FROM postings WHERE box_kind = ? ORDER BY active_at DESC, id DESC LIMIT ? OFFSET ?`, canonical, limit, offset)
+	items, err := e.queryPostings(ctx, `SELECT `+postingSelectCols+` FROM postings WHERE `+where+` ORDER BY active_at DESC, id DESC LIMIT ? OFFSET ?`, append([]any{canonical}, append(acct, limit, offset)...)...)
 	if err != nil {
 		return out, err
 	}
@@ -137,6 +141,7 @@ func (e *Engine) Search(ctx context.Context, query string, limit int) ([]Posting
 		return []PostingDTO{}, nil
 	}
 
+	acct := e.accountArgs(ctx)
 	fts := sanitizeFTSQuery(trimmed)
 	if fts != "" {
 		items, err := e.queryPostings(ctx, `
@@ -146,10 +151,10 @@ func (e *Engine) Search(ctx context.Context, query string, limit int) ([]Posting
 				p.created_at, p.entry_count, p.has_attachments, p.blocked_trackers, p.app_url, p.hydrated
 			FROM mail_fts
 			JOIN postings p ON p.topic_id = mail_fts.topic_id
-			WHERE mail_fts MATCH ?
+			WHERE mail_fts MATCH ? AND `+matchPostingAccount+`
 			ORDER BY bm25(mail_fts), p.active_at DESC, p.id DESC
 			LIMIT ?
-		`, fts, limit)
+		`, append([]any{fts}, append(acct, limit)...)...)
 		if err == nil && len(items) > 0 {
 			return items, nil
 		}
@@ -159,13 +164,14 @@ func (e *Engine) Search(ctx context.Context, query string, limit int) ([]Posting
 	return e.queryPostings(ctx, `
 		SELECT `+postingSelectCols+`
 		FROM postings
-		WHERE subject LIKE ? ESCAPE '\'
+		WHERE (subject LIKE ? ESCAPE '\'
 		   OR summary LIKE ? ESCAPE '\'
 		   OR sender_name LIKE ? ESCAPE '\'
-		   OR sender_email LIKE ? ESCAPE '\'
+		   OR sender_email LIKE ? ESCAPE '\')
+		  AND `+matchAccount+`
 		ORDER BY active_at DESC, id DESC
 		LIMIT ?
-	`, like, like, like, like, limit)
+	`, append([]any{like, like, like, like}, append(acct, limit)...)...)
 }
 
 // GetThread returns thread metadata, entries, labels, and extracted attachments.
@@ -305,9 +311,11 @@ func (e *Engine) RenderFeedHTML(ctx context.Context, palette mailhtml.ThemeToken
 		limit = 25
 	}
 	var totalCount int
-	_ = e.readDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM postings WHERE box_kind = 'feedbox'`).Scan(&totalCount)
+	acct := e.accountArgs(ctx)
+	feedWhere := `box_kind = 'feedbox' AND ` + matchAccount
+	_ = e.readDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM postings WHERE `+feedWhere, acct...).Scan(&totalCount)
 
-	postings, err := e.queryPostingRecords(ctx, `SELECT `+postingSelectCols+` FROM postings WHERE box_kind = 'feedbox' ORDER BY active_at DESC, id DESC LIMIT ?`, limit)
+	postings, err := e.queryPostingRecords(ctx, `SELECT `+postingSelectCols+` FROM postings WHERE `+feedWhere+` ORDER BY active_at DESC, id DESC LIMIT ?`, append(acct, limit)...)
 	if err != nil {
 		return mailhtml.RenderedDocument{}, err
 	}
@@ -354,9 +362,10 @@ func (e *Engine) ListScreener(ctx context.Context, limit int) ([]ClearanceDTO, e
 		SELECT id, account_id, topic_id, sender_name, sender_email, sender_avatar_url,
 			sender_avatar_color, sender_avatar_path, subject, summary, created_at
 		FROM clearances
+		WHERE `+matchAccount+`
 		ORDER BY created_at DESC, id DESC
 		LIMIT ?
-	`, limit)
+	`, append(e.accountArgs(ctx), limit)...)
 	if err != nil {
 		return nil, fmt.Errorf("query clearances: %w", err)
 	}
@@ -509,11 +518,12 @@ func (e *Engine) ListLabelPostings(ctx context.Context, folderID int64, limit, o
 		offset = 0
 	}
 	out := BoxListDTO{BoxKind: fmt.Sprintf("label:%d", folderID), Items: []PostingDTO{}}
+	acct := e.accountArgs(ctx)
 	if err := e.readDB.QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM posting_folders pf
 		JOIN postings p ON p.id = pf.posting_id
-		WHERE pf.folder_id = ?
-	`, folderID).Scan(&out.TotalCount); err != nil {
+		WHERE pf.folder_id = ? AND `+matchPostingAccount+`
+	`, append([]any{folderID}, acct...)...).Scan(&out.TotalCount); err != nil {
 		return out, err
 	}
 	items, err := e.queryPostings(ctx, `
@@ -523,10 +533,10 @@ func (e *Engine) ListLabelPostings(ctx context.Context, folderID int64, limit, o
 			p.created_at, p.entry_count, p.has_attachments, p.blocked_trackers, p.app_url, p.hydrated
 		FROM posting_folders pf
 		JOIN postings p ON p.id = pf.posting_id
-		WHERE pf.folder_id = ?
+		WHERE pf.folder_id = ? AND `+matchPostingAccount+`
 		ORDER BY p.active_at DESC, p.id DESC
 		LIMIT ? OFFSET ?
-	`, folderID, limit, offset)
+	`, append([]any{folderID}, append(acct, limit, offset)...)...)
 	if err != nil {
 		return out, err
 	}
@@ -1042,6 +1052,7 @@ func (e *Engine) SearchFiles(ctx context.Context, query string, limit int) ([]Fi
 		limit = 200
 	}
 	filter := strings.ToLower(strings.TrimSpace(query))
+	acct := e.accountArgs(ctx)
 	batchSize := max(limit, 100)
 	out := make([]FileItemDTO, 0)
 	var cursorCreated string
@@ -1056,11 +1067,12 @@ func (e *Engine) SearchFiles(ctx context.Context, query string, limit int) ([]Fi
 				SELECT e.id, e.topic_id, e.sender_name, e.sender_email, e.subject, e.body_html, e.created_at,
 					COALESCE((SELECT p.subject FROM postings p WHERE p.topic_id = e.topic_id ORDER BY p.active_at DESC LIMIT 1), e.subject)
 				FROM entries e
-				WHERE e.body_html LIKE '%data-trix-attachment%' OR e.body_html LIKE '%action-text-attachment%'
+				WHERE (e.body_html LIKE '%data-trix-attachment%' OR e.body_html LIKE '%action-text-attachment%')
+					AND ` + matchEntryAccount + `
 				ORDER BY e.created_at DESC, e.id DESC
 				LIMIT ?
 			`
-			args = []any{batchSize}
+			args = append(append([]any{}, acct...), batchSize)
 		} else {
 			rowsQuery = `
 				SELECT e.id, e.topic_id, e.sender_name, e.sender_email, e.subject, e.body_html, e.created_at,
@@ -1068,10 +1080,11 @@ func (e *Engine) SearchFiles(ctx context.Context, query string, limit int) ([]Fi
 				FROM entries e
 				WHERE (e.body_html LIKE '%data-trix-attachment%' OR e.body_html LIKE '%action-text-attachment%')
 					AND (e.created_at < ? OR (e.created_at = ? AND e.id < ?))
+					AND ` + matchEntryAccount + `
 				ORDER BY e.created_at DESC, e.id DESC
 				LIMIT ?
 			`
-			args = []any{cursorCreated, cursorCreated, cursorID, batchSize}
+			args = append([]any{cursorCreated, cursorCreated, cursorID}, append(acct, batchSize)...)
 		}
 
 		rows, err := e.readDB.QueryContext(ctx, rowsQuery, args...)

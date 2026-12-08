@@ -174,8 +174,9 @@ func (s *Syncer) ClientForAccount(ctx context.Context, accountID int64) (*hey.Cl
 	return root, nil
 }
 
-// VerifyAndBind verifies the authenticated user via an uncached /identity.json call
-// and binds mail.db to that (origin, user_id) identity.
+// VerifyAndBind verifies the authenticated user via an uncached /identity.json call,
+// binds mail.db to that (origin, user_id) identity, and returns the accounts the store
+// syncs: every linked one (see StoreAccounts).
 func (s *Syncer) VerifyAndBind(ctx context.Context) ([]int64, error) {
 	client := s.rootClient()
 	if s.SDKCfg != nil {
@@ -209,43 +210,148 @@ func (s *Syncer) VerifyAndBind(ctx context.Context) ([]int64, error) {
 	}); err != nil {
 		return nil, err
 	}
-	return TargetAccounts(identity, s.AccountID), nil
+	return StoreAccounts(identity), nil
+}
+
+// StoreAccounts is every linked account the local store syncs, whichever account the
+// CLI is set to. The store is one copy of all of them, each row carrying its own
+// account_id, so a sync as one account can never leave another's history half read;
+// choosing an account narrows what the store's reads return (WithAccount), never what
+// is synced into it.
+func StoreAccounts(identity *generated.Identity) []int64 {
+	return TargetAccounts(identity, config.AllAccounts)
+}
+
+// boxClient is the client a box is read through: unscoped for 0, the boxWalk of a
+// box every account shares, and that account's own client otherwise. 0 cannot go
+// through ClientForAccount, which answers it with the client of the account the CLI
+// is set to.
+func (s *Syncer) boxClient(ctx context.Context, accountID int64) (*hey.Client, error) {
+	if accountID == 0 {
+		if root := s.rootClient(); root != nil {
+			return root, nil
+		}
+	}
+	return s.ClientForAccount(ctx, accountID)
 }
 
 // DiscoverAndRefreshBoxes discovers boxes per account and refreshes head pages or incremental feeds.
 func (s *Syncer) DiscoverAndRefreshBoxes(ctx context.Context, accounts []int64, full bool) (int, error) {
-	synced := 0
-	for _, accID := range accounts {
+	walks, err := s.listBoxWalks(ctx, accounts)
+	if err != nil {
+		return 0, err
+	}
+
+	rewalk := false
+	for _, w := range walks {
+		if w.accountID == 0 {
+			scope, _ := s.Store.GetMeta(ctx, metaBoxWalkScope)
+			rewalk = scope != boxWalkScopeAll
+			break
+		}
+	}
+
+	boxRecords := make([]store.BoxRecord, len(walks))
+	for i, w := range walks {
+		boxRecords[i] = store.BoxRecord{ID: w.box.Id, AccountID: w.accountID, Kind: w.box.Kind, Name: w.box.Name}
+	}
+	if err := s.Store.UpsertBoxes(ctx, boxRecords); err != nil {
+		return 0, fmt.Errorf("save mailboxes: %w", err)
+	}
+
+	synced, rewalked := 0, true
+	for _, w := range walks {
 		if ctx.Err() != nil {
 			return synced, ctx.Err()
 		}
-		client, err := s.ClientForAccount(ctx, accID)
+		client, err := s.boxClient(ctx, w.accountID)
 		if err != nil {
 			return synced, err
 		}
-		listed, err := client.Boxes().List(ctx)
-		if err != nil {
-			return synced, apierr.FromSDK(err)
+		reset := rewalk && w.accountID == 0
+		genBefore := s.boxSyncGen(ctx, w.box.Id)
+		if err := s.RefreshBoxHeadOrFeed(ctx, client, w.accountID, w.box, full || reset); err != nil {
+			return synced, err
 		}
-		if listed == nil {
-			continue
+		// A head that could not take sync.lock was skipped, not reset, so the re-walk
+		// is recorded only once every shared box has started a new generation.
+		if reset && s.boxSyncGen(ctx, w.box.Id) <= genBefore {
+			rewalked = false
 		}
-		sorted := SortedBoxesForSync(*listed)
-		boxRecords := make([]store.BoxRecord, len(sorted))
-		for i, b := range sorted {
-			boxRecords[i] = store.BoxRecord{ID: b.Id, AccountID: accID, Kind: b.Kind, Name: b.Name}
-		}
-		if err := s.Store.UpsertBoxes(ctx, boxRecords); err != nil {
-			return synced, fmt.Errorf("save mailboxes: %w", err)
-		}
-		for _, b := range sorted {
-			if err := s.RefreshBoxHeadOrFeed(ctx, client, accID, b, full); err != nil {
-				return synced, err
-			}
-			synced++
+		synced++
+	}
+	if rewalk && rewalked {
+		if err := s.Store.SetMeta(ctx, metaBoxWalkScope, boxWalkScopeAll); err != nil {
+			return synced, err
 		}
 	}
 	return synced, nil
+}
+
+// boxWalk is a box and the account its history is read as.
+//
+// HEY's boxes belong to the identity, not to an account: every linked account lists
+// the same box ids, and filtered_account_id narrows a page to that account's postings.
+// The store keeps one row, one cursor and one fully_synced flag per box, so a shared
+// box walked once per account ended for all of them at the end of the first
+// account's history, and the others never read past their head page. A box more
+// than one account lists is walked once, unscoped (0), where HEY serves every
+// account's postings in one history, each carrying its own account_id. A box only one
+// account lists is walked as that account.
+type boxWalk struct {
+	box       generated.Box
+	accountID int64
+}
+
+func (s *Syncer) listBoxWalks(ctx context.Context, accounts []int64) ([]boxWalk, error) {
+	listers := make(map[int64][]int64)
+	var listed []generated.Box
+	for _, accID := range accounts {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		client, err := s.ClientForAccount(ctx, accID)
+		if err != nil {
+			return nil, err
+		}
+		boxes, err := client.Boxes().List(ctx)
+		if err != nil {
+			return nil, apierr.FromSDK(err)
+		}
+		if boxes == nil {
+			continue
+		}
+		for _, b := range *boxes {
+			if len(listers[b.Id]) == 0 {
+				listed = append(listed, b)
+			}
+			listers[b.Id] = append(listers[b.Id], accID)
+		}
+	}
+
+	sorted := SortedBoxesForSync(listed)
+	walks := make([]boxWalk, len(sorted))
+	for i, b := range sorted {
+		accID := listers[b.Id][0]
+		if len(listers[b.Id]) > 1 {
+			accID = 0
+		}
+		walks[i] = boxWalk{box: b, accountID: accID}
+	}
+	return walks, nil
+}
+
+// metaBoxWalkScope records that shared boxes were walked unscoped. A store without
+// it was walked per account and may hold shared boxes marked fully synced after one
+// account's history, so the next discovery re-walks them from the head.
+const (
+	metaBoxWalkScope = "box_walk_scope"
+	boxWalkScopeAll  = "all"
+)
+
+func (s *Syncer) boxSyncGen(ctx context.Context, boxID int64) int64 {
+	b, _, _ := s.Store.BoxByID(ctx, boxID)
+	return b.SyncGen
 }
 
 // RefreshBoxHeadOrFeed applies incremental changes when a feed cursor exists, or
@@ -377,7 +483,13 @@ func (s *Syncer) commitBoxHeadPageLocked(ctx context.Context, client *hey.Client
 
 // Step advances one history page or hydrates one batch of unhydrated topics.
 func (s *Syncer) Step(ctx context.Context, accounts []int64, skipTopics map[int64]bool) (didWork, lockBusy bool, hydrated int, err error) {
-	for _, accID := range accounts {
+	// With linked accounts every box is read as the account discovery chose for its
+	// row (see boxWalk); 0 lists them all.
+	scopes := accounts
+	if len(accounts) > 1 {
+		scopes = []int64{0}
+	}
+	for _, accID := range scopes {
 		boxes, bErr := s.Store.Boxes(ctx, accID)
 		if bErr != nil {
 			return false, false, 0, bErr
@@ -386,7 +498,11 @@ func (s *Syncer) Step(ctx context.Context, accounts []int64, skipTopics map[int6
 			if b.FullySynced || b.NextHistoryURL == "" {
 				continue
 			}
-			client, cErr := s.ClientForAccount(ctx, accID)
+			walkAs := accID
+			if len(accounts) > 1 {
+				walkAs = b.AccountID
+			}
+			client, cErr := s.boxClient(ctx, walkAs)
 			if cErr != nil {
 				return false, false, 0, cErr
 			}
