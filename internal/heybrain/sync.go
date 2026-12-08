@@ -204,13 +204,15 @@ func (s *Syncer) VerifyAndBind(ctx context.Context) ([]int64, error) {
 	if avatarURL == "" {
 		avatarURL = identity.AvatarUrl
 	}
-	if err := s.Store.BindIdentity(ctx, NormalizedBaseURL(s.BaseURL), identity.Id, map[string]string{
-		"user_name":         name,
-		"user_email":        identity.PrimaryContact.EmailAddress,
-		"user_avatar_url":   avatarURL,
-		"user_avatar_color": identity.PrimaryContact.AvatarBackgroundColor,
-		"user_initials":     identity.PrimaryContact.Initials,
-	}); err != nil {
+	meta := map[string]string{
+		"user_name":           name,
+		"user_email":          identity.PrimaryContact.EmailAddress,
+		"user_avatar_url":     avatarURL,
+		"user_avatar_color":   identity.PrimaryContact.AvatarBackgroundColor,
+		"user_initials":       identity.PrimaryContact.Initials,
+		"user_first_week_day": strconv.Itoa(int(identity.FirstWeekDay)),
+	}
+	if err := s.Store.BindIdentity(ctx, NormalizedBaseURL(s.BaseURL), identity.Id, meta); err != nil {
 		return nil, err
 	}
 	return StoreAccounts(identity), nil
@@ -1262,6 +1264,8 @@ func PostingToStoreRecord(p generated.Posting, boxID int64, boxKind string, acco
 		SenderAvatarColor: p.Creator.AvatarBackgroundColor,
 		Seen:              p.Seen,
 		BubbledUp:         p.BubbledUp,
+		BubbleUpAt:        formatRFC3339OrEmpty(p.BubbleUpSchedule.BubbleUpAt.UTC()),
+		BubbleUpSurprise:  p.BubbleUpSchedule.SurpriseMe,
 		ActiveAt:          formatRFC3339OrEmpty(activeAt),
 		CreatedAt:         formatRFC3339OrEmpty(p.CreatedAt),
 		EntryCount:        max(int(p.VisibleEntryCount), 1),

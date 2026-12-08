@@ -236,7 +236,8 @@ func (e *Engine) EnqueueAndApplyMutation(ctx context.Context, req MutationReques
 	if clientOpID == "" {
 		clientOpID = newClientOpID()
 	}
-	nowStr := time.Now().UTC().Format(time.RFC3339)
+	now := time.Now().UTC()
+	nowStr := now.Format(time.RFC3339)
 
 	payload := store.OutboxPayload{
 		PostingIDs:      pids,
@@ -290,15 +291,15 @@ func (e *Engine) EnqueueAndApplyMutation(ctx context.Context, req MutationReques
 		if len(pids) == 0 {
 			return MutationResult{}, apierr.ErrUsage("posting_id is required")
 		}
-		switch payload.Slot {
-		case "now", "later_today", "tomorrow", "weekend", "next_week":
-		case "on_date":
-			if _, err := time.Parse("2006-01-02", payload.OnDate); err != nil {
-				return MutationResult{}, apierr.ErrUsage("invalid bubble_on date (expected YYYY-MM-DD)")
-			}
-		default:
-			return MutationResult{}, apierr.ErrUsage("unknown bubble_up slot: " + req.Slot)
+		scheduledAt, err := bubbleUpAtForSlot(now, payload.Slot, payload.OnDate, e.bubbleUpFirstWeekDay(ctx))
+		if err != nil {
+			return MutationResult{}, err
 		}
+		if payload.Slot == "on_date" && payload.OnDate == now.UTC().Format("2006-01-02") {
+			payload.Slot = "later_today"
+			payload.OnDate = ""
+		}
+		payload.BubbleUpAt = scheduledAt
 	case "screen":
 		if payload.ClearanceID <= 0 {
 			return MutationResult{}, apierr.ErrUsage("invalid clearance ID")
@@ -412,6 +413,14 @@ func (e *Engine) EnqueueAndApplyMutation(ctx context.Context, req MutationReques
 	}
 
 	txErr := e.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
+		if kind == "bubble_up" && payload.Slot != "now" {
+			for _, pid := range pids {
+				var pkind string
+				if err := tx.QueryRowContext(ctx, `SELECT kind FROM postings WHERE id = ? LIMIT 1`, pid).Scan(&pkind); err == nil && pkind == "bundle" {
+					return apierr.ErrUsage("Bundles can't be scheduled to Bubble Up")
+				}
+			}
+		}
 		// Resolve local metadata inside tx for optimistic rendering.
 		if payload.TargetBoxKind != "" {
 			var accID int64
@@ -538,7 +547,20 @@ func (e *Engine) EnqueueAndApplyMutation(ctx context.Context, req MutationReques
 		_ = e.draftStore.Delete(req.DraftID)
 	}
 
-	e.scheduleNotify(ChangeEvent{Kind: "mutation", TopicID: payload.TopicID, BoxKind: payload.TargetBoxKind, Reason: kind}, true)
+	notifyBox := payload.TargetBoxKind
+	if notifyBox == "" {
+		switch kind {
+		case "bubble_up":
+			if payload.Slot == "now" {
+				notifyBox = "imbox"
+			} else {
+				notifyBox = "bubblebox"
+			}
+		case "pop_bubble":
+			notifyBox = "imbox"
+		}
+	}
+	e.scheduleNotify(ChangeEvent{Kind: "mutation", TopicID: payload.TopicID, BoxKind: notifyBox, Reason: kind}, true)
 	e.scheduleNotify(ChangeEvent{Kind: "outbox", TopicID: payload.TopicID, Reason: "queued"}, true)
 	return res, nil
 }
@@ -861,6 +883,15 @@ func (e *Engine) executeOutboxNonSend(ctx context.Context, m store.PendingMutati
 		if err != nil {
 			return err
 		}
+		replayDay := time.Now().UTC().Format("2006-01-02")
+		if p.Slot != "now" && p.Slot != "on_date" && p.BubbleUpAt != "" {
+			if createdAt, cErr := time.Parse(time.RFC3339, p.CreatedAt); cErr == nil &&
+				createdAt.UTC().Format("2006-01-02") != replayDay {
+				if scheduledAt, sErr := time.Parse(time.RFC3339, p.BubbleUpAt); sErr == nil {
+					return apierr.FromSDK(client.Postings().ScheduleBubbleUp(ctx, scheduledAt.UTC().Format("2006-01-02"), p.PostingIDs...))
+				}
+			}
+		}
 		switch p.Slot {
 		case "now":
 			return apierr.FromSDK(client.Postings().BubbleUpNow(ctx, p.PostingIDs...))
@@ -873,9 +904,6 @@ func (e *Engine) executeOutboxNonSend(ctx context.Context, m store.PendingMutati
 		case "next_week":
 			return apierr.FromSDK(client.Postings().ScheduleBubbleUpFor(ctx, hey.BubbleUpNextWeek, p.PostingIDs...))
 		case "on_date":
-			if p.OnDate == time.Now().UTC().Format("2006-01-02") {
-				return apierr.FromSDK(client.Postings().ScheduleBubbleUpFor(ctx, hey.BubbleUpLaterToday, p.PostingIDs...))
-			}
 			return apierr.FromSDK(client.Postings().ScheduleBubbleUp(ctx, p.OnDate, p.PostingIDs...))
 		}
 		return apierr.ErrUsage("unknown bubble_up slot: " + p.Slot)
