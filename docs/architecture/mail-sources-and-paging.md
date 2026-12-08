@@ -35,9 +35,15 @@ for a plain posting; a bundle's `app_url` names a contact, so `mail.TopicIDOf` f
 to `app_bundle_url`, which haystack's `bundle_posting` route points at a topic exactly
 when the bundle holds one unseen thread — the thread the row opens in the web app. A
 bundle with several unseen threads (or none) names no topic and answers zero.
-`mail.TopicIDOf` and the `mail.TopicIDIn` parse under it are exported because
+The URLs are read by hey-sdk's resolver (`(*hey.Client).ResolveURL`), not parsed here: a
+URL names a thread only when it is `/topics/{id}` (an entry anchor and a query are
+ignored) on the origin the client that read the posting talks to, so `mail.Postings`,
+`mail.NewPosting` and `mail.TopicIDOf` take that client. HEY serves every posting URL
+absolute, on the origin it answered from, so a URL elsewhere, or a deeper page of a
+thread, answers zero rather than a guess. `mail.TopicIDOf` is exported because
 `internal/cmd` needs the same answer — `resolvePostingTopicID` in `sdk.go` is a call to
-them, not a second copy.
+it, not a second copy. Labels in `internal/folders` are read out of navigation URLs the
+same way.
 
 **A bundle row's mail is reached the way the TUI reaches it.** `hey bundle view` lists
 the unseen threads a bundle groups (`KindBundle`, the `bundles/unseen` route) and

@@ -61,16 +61,16 @@ func TestMailViewLoadsAndPagesCollections(t *testing.T) {
 		case "/my/navigation.json":
 			_, _ = w.Write([]byte(`{"items":[]}`))
 		case "/collections.json":
-			_, _ = w.Write([]byte(`[{"id":12,"name":"Kitchen remodel","app_url":"/collections/12"}]`))
+			_, _ = w.Write([]byte(servedFrom(r, `[{"id":12,"name":"Kitchen remodel","app_url":"https://app.hey.com/collections/12"}]`)))
 		case "/collections/12.json":
 			collectionQueries = append(collectionQueries, r.URL.Query().Get("page"))
 			w.Header().Set("X-Total-Count", "2")
 			if r.URL.Query().Get("page") == "next-cursor" {
-				_, _ = w.Write([]byte(`{"id":12,"name":"Kitchen remodel","postings":[{"id":101,"kind":"topic","summary":"Second page","app_url":"/topics/502","collections":[{"id":12,"name":"Kitchen remodel"}]}]}`))
+				_, _ = w.Write([]byte(servedFrom(r, `{"id":12,"name":"Kitchen remodel","postings":[{"id":101,"kind":"topic","summary":"Second page","app_url":"https://app.hey.com/topics/502","collections":[{"id":12,"name":"Kitchen remodel"}]}]}`)))
 				return
 			}
 			w.Header().Set("Link", "<http://"+r.Host+"/collections/12.json?page=next-cursor>; rel=\"next\"")
-			_, _ = w.Write([]byte(`{"id":12,"name":"Kitchen remodel","postings":[{"id":100,"kind":"topic","summary":"First page","app_url":"/topics/501","collections":[{"id":12,"name":"Kitchen remodel"}]}]}`))
+			_, _ = w.Write([]byte(servedFrom(r, `{"id":12,"name":"Kitchen remodel","postings":[{"id":100,"kind":"topic","summary":"First page","app_url":"https://app.hey.com/topics/501","collections":[{"id":12,"name":"Kitchen remodel"}]}]}`)))
 		default:
 			http.NotFound(w, r)
 		}

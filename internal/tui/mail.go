@@ -3527,7 +3527,7 @@ func (v *mailView) readPostingsPage(ctx context.Context, source mail.Source, pag
 	if err != nil {
 		return nil, "", err
 	}
-	return mail.Postings(read.Postings), read.Cursor, nil
+	return mail.Postings(v.vc.sdk, read.Postings), read.Cursor, nil
 }
 
 func (v *mailView) fetchSearchResults(ctx context.Context, requestID uint64, query string, page int) tea.Cmd {
@@ -3592,7 +3592,7 @@ func (v *mailView) readBundlePage(ctx context.Context, postingID int64, cursor s
 	if err != nil {
 		return nil, "", "", err
 	}
-	return mail.Postings(page.Postings), "New from " + terminal.SanitizeLine(page.Contact.Name), page.NextPage, nil
+	return mail.Postings(v.vc.sdk, page.Postings), "New from " + terminal.SanitizeLine(page.Contact.Name), page.NextPage, nil
 }
 
 func (v *mailView) fetchSeenPostings(ctx context.Context, requestID uint64) tea.Cmd {
@@ -3618,7 +3618,7 @@ func (v *mailView) readSeenPage(ctx context.Context, cursor string) ([]mail.Post
 	if err != nil {
 		return nil, "", err
 	}
-	return mail.Postings(page.Postings), page.Cursor, nil
+	return mail.Postings(v.vc.sdk, page.Postings), page.Cursor, nil
 }
 
 func (v *mailView) fetchContactThreads(ctx context.Context, requestID uint64, boxID, contactID int64) tea.Cmd {
@@ -3648,7 +3648,7 @@ func (v *mailView) readContactThreadsPage(ctx context.Context, contactID int64, 
 	if title == "" {
 		title = "All threads with " + terminal.SanitizeLine(page.Contact.Name)
 	}
-	return mail.Postings(page.Contact.Postings), title, page.NextPage, nil
+	return mail.Postings(v.vc.sdk, page.Contact.Postings), title, page.NextPage, nil
 }
 
 // tuiThreadLimits is what the TUI reads a thread within: threadload's defaults, at the

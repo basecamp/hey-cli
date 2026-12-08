@@ -458,7 +458,7 @@ func TestBoxCommandCarriesAThreadIDThatThreadsReads(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/imbox.json":
-			_, _ = io.WriteString(w, `{"id":1,"kind":"imbox","name":"Imbox","postings":[{"id":1220478425,"app_url":"https://app.hey.com/topics/2080632163","summary":"Studio invoice"}]}`)
+			_, _ = io.WriteString(w, servedFrom(r, `{"id":1,"kind":"imbox","name":"Imbox","postings":[{"id":1220478425,"app_url":"https://app.hey.com/topics/2080632163","summary":"Studio invoice"}]}`))
 		case "/topics/2080632163/entries.json":
 			_, _ = io.WriteString(w, `[{"id":55,"summary":"Studio invoice"}]`)
 		case "/messages/55.json":
@@ -552,10 +552,10 @@ func TestBoxCommandContinuesFromAPageCursor(t *testing.T) {
 func TestBoxCommandOutputFormats(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"id":1,"kind":"imbox","name":"Imbox","postings":[
+		_, _ = io.WriteString(w, servedFrom(r, `{"id":1,"kind":"imbox","name":"Imbox","postings":[
 			{"id":101,"summary":"Studio invoice","app_url":"https://app.hey.com/topics/501","creator":{"name":"Jane Doe"}},
 			{"id":102,"summary":"Tile samples","app_url":"https://app.hey.com/topics/502"}
-		]}`)
+		]}`))
 	})
 
 	ids, err := runFormattedCommand(t, handler, []string{"--ids-only"}, "box", "imbox")
