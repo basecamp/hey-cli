@@ -10,7 +10,7 @@ require (
 	charm.land/glamour/v2 v2.0.1
 	charm.land/lipgloss/v2 v2.0.6
 	github.com/basecamp/actioncable-client/go/v2 v2.0.2
-	github.com/basecamp/hey-sdk/go v0.37.1-0.20261208050033-00eddcceaf22
+	github.com/basecamp/hey-sdk/go v0.37.1-0.20261208122549-d9365dfdcc99
 	github.com/basecamp/mcp v0.2.0
 	github.com/charmbracelet/x/ansi v0.11.10
 	github.com/fsnotify/fsnotify v1.10.1
