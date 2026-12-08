@@ -70,6 +70,7 @@ var schemaDDL = []string{
 		posting_json TEXT NOT NULL DEFAULT '',
 		muted INTEGER NOT NULL DEFAULT 0,
 		box_group_id INTEGER NOT NULL DEFAULT 0,
+		bundled INTEGER NOT NULL DEFAULT 0,
 		updated_at TEXT NOT NULL DEFAULT ''
 	)`,
 	`CREATE TABLE entries (
@@ -246,6 +247,7 @@ var additiveColumns = []columnSpec{
 	{"postings", "posting_json", "TEXT NOT NULL DEFAULT ''"},
 	{"postings", "muted", "INTEGER NOT NULL DEFAULT 0"},
 	{"postings", "box_group_id", "INTEGER NOT NULL DEFAULT 0"},
+	{"postings", "bundled", "INTEGER NOT NULL DEFAULT 0"},
 	{"postings", "updated_at", "TEXT NOT NULL DEFAULT ''"},
 	{"entries", "sender_avatar_color", "TEXT NOT NULL DEFAULT ''"},
 	{"entries", "sender_avatar_path", "TEXT NOT NULL DEFAULT ''"},
@@ -391,9 +393,12 @@ func (s *Store) initSchema(ctx context.Context) error {
 		}
 
 		switch {
-		case txVer == 4 || txVer == 5 || (txVer == 0 && isMailStoreCompatibleTx(ctx, tx)):
-			// Non-destructive transactional upgrade for v4, v5, and MailStore-compatible DBs.
+		case (txVer >= 4 && txVer < CurrentSchemaVersion) || (txVer == 0 && isMailStoreCompatibleTx(ctx, tx)):
+			// Non-destructive transactional upgrade for v4-v6 and MailStore-compatible DBs.
 			if err := ensureAdditiveSchemaTx(ctx, tx); err != nil {
+				return fmt.Errorf("migrate v%d to v%d: %w", txVer, CurrentSchemaVersion, err)
+			}
+			if err := resyncBundlingBoxesTx(ctx, tx); err != nil {
 				return fmt.Errorf("migrate v%d to v%d: %w", txVer, CurrentSchemaVersion, err)
 			}
 			if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO meta(key, value) VALUES('schema_version', ?)`, strconv.Itoa(CurrentSchemaVersion)); err != nil {
@@ -434,4 +439,13 @@ func (s *Store) initSchema(ctx context.Context) error {
 		}
 		return nil
 	})
+}
+
+// Stores before v7 kept bundled postings from the changes feed without marking
+// them, so the Imbox and Paper Trail walk their history again and the walk's
+// reconcile drops them. A bundled posting returns, marked, only when it next
+// changes on the server; a bundle's contents are always read from HEY.
+func resyncBundlingBoxesTx(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `UPDATE boxes SET fully_synced = 0, next_history_url = '', sync_gen = sync_gen + 1 WHERE kind IN ('imbox', 'trailbox')`)
+	return err
 }

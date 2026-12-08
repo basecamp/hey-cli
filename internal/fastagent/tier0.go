@@ -1139,7 +1139,7 @@ func (a *Agent) lookupPostingByTopicID(ctx context.Context, topicID int64) (Post
 	rows, err := queryPostingSummaries(ctx, a.readDB, `
 		SELECT id, topic_id, box_kind, subject, summary,
 			sender_name, sender_email, seen, bubbled_up, active_at, has_attachments
-		FROM postings WHERE topic_id = ? LIMIT 1
+		FROM postings WHERE topic_id = ? ORDER BY kind = 'bundle' LIMIT 1
 	`, topicID)
 	if err == nil && len(rows) > 0 {
 		return rows[0], true

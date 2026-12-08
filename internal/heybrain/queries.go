@@ -734,7 +734,7 @@ func (e *Engine) SearchFiles(ctx context.Context, query string, limit int) ([]Fi
 		if !hasCursor {
 			rowsQuery = `
 				SELECT e.id, e.topic_id, e.sender_name, e.sender_email, e.subject, e.body_html, e.created_at,
-					COALESCE((SELECT p.subject FROM postings p WHERE p.topic_id = e.topic_id ORDER BY p.active_at DESC LIMIT 1), e.subject)
+					COALESCE((SELECT p.subject FROM postings p WHERE p.topic_id = e.topic_id ORDER BY p.kind = 'bundle', p.active_at DESC LIMIT 1), e.subject)
 				FROM entries e
 				WHERE e.body_html LIKE '%data-trix-attachment%' OR e.body_html LIKE '%action-text-attachment%'
 				ORDER BY e.created_at DESC, e.id DESC
@@ -744,7 +744,7 @@ func (e *Engine) SearchFiles(ctx context.Context, query string, limit int) ([]Fi
 		} else {
 			rowsQuery = `
 				SELECT e.id, e.topic_id, e.sender_name, e.sender_email, e.subject, e.body_html, e.created_at,
-					COALESCE((SELECT p.subject FROM postings p WHERE p.topic_id = e.topic_id ORDER BY p.active_at DESC LIMIT 1), e.subject)
+					COALESCE((SELECT p.subject FROM postings p WHERE p.topic_id = e.topic_id ORDER BY p.kind = 'bundle', p.active_at DESC LIMIT 1), e.subject)
 				FROM entries e
 				WHERE (e.body_html LIKE '%data-trix-attachment%' OR e.body_html LIKE '%action-text-attachment%')
 					AND (e.created_at < ? OR (e.created_at = ? AND e.id < ?))
