@@ -419,6 +419,40 @@ func (s *rpcServer) dispatch(ctx context.Context, method string, params json.Raw
 		}
 		return eng.GetWorldPost(ctx, p.Token, p.PostingID)
 
+	case "draft.get":
+		var p struct {
+			DraftID int64 `json:"draft_id"`
+		}
+		if err := decodeRPCParams(params, &p); err != nil {
+			return nil, err
+		}
+		return eng.GetDraft(ctx, p.DraftID)
+
+	case "draft.save":
+		var p heybrain.DraftUpdateParams
+		if err := decodeRPCParams(params, &p); err != nil {
+			return nil, err
+		}
+		p.Send = false
+		return eng.SaveOrSendDraft(ctx, p)
+
+	case "draft.send":
+		var p heybrain.DraftUpdateParams
+		if err := decodeRPCParams(params, &p); err != nil {
+			return nil, err
+		}
+		p.Send = true
+		return eng.SaveOrSendDraft(ctx, p)
+
+	case "draft.delete":
+		var p struct {
+			DraftID int64 `json:"draft_id"`
+		}
+		if err := decodeRPCParams(params, &p); err != nil {
+			return nil, err
+		}
+		return eng.DeleteDraft(ctx, p.DraftID)
+
 	case "thread.html":
 		var p heybrain.ThreadHTMLRequest
 		if err := decodeRPCParams(params, &p); err != nil {
