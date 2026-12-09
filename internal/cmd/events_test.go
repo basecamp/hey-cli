@@ -62,7 +62,7 @@ func TestEventsAddTimedEvent(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
-		_, _ = io.WriteString(w, `{"id":4821,"type":"Calendar::Event","title":"Design review","type":"CalendarEvent"}`)
+		_, _ = io.WriteString(w, `{"id":4821,"type":"Calendar::Event","title":"Design review"}`)
 	}),
 		"event", "add", "Design review", "--calendar", "9",
 		"--starts-on", "2026-09-02", "--start-time", "14:00", "--end-time", "15:00",
