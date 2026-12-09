@@ -113,7 +113,7 @@ func newAccountSendersCommand() *cobra.Command {
 		Use:         "senders",
 		Short:       "List configured sender addresses",
 		Args:        cobra.NoArgs,
-		Annotations: map[string]string{"agent_notes": "Lists sender IDs, account IDs, email addresses, and account-default flags. --account limits the list; use an email or sender ID with compose --from, reply --from or draft edit --from. Does not change the default."},
+		Annotations: map[string]string{"agent_notes": "Lists sender IDs, account IDs, email addresses, account-default flags, and extension: true for a HEY for Domains extension address, false for one of the account's own. --account limits the list; use an email or sender ID with compose --from, reply --from or draft edit --from. Does not change the default."},
 		Example:     "  hey account senders\n  hey account senders --account 12345 --json",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := requireAuth(); err != nil {

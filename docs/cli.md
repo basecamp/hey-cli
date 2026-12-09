@@ -77,7 +77,7 @@ filters, persist a default, or select one for a single invocation:
 
 ```bash
 hey account list                 # list All Accounts and each linked account
-hey account senders              # list sender IDs, addresses, account IDs, and defaults
+hey account senders              # list sender IDs, addresses, account IDs, defaults, and extension (true for a HEY for Domains extension address)
 hey account use 12345            # persist a linked account as the default mail filter
 hey account use all              # return to All Accounts
 hey --account 12345 boxes         # override the default for one invocation
