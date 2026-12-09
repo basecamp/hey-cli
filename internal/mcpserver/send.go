@@ -305,6 +305,12 @@ func (s *sender) confirmAndSend(ctx context.Context, draftID int64, rawState str
 		if sdkErr := (*hey.Error)(nil); errors.As(err, &sdkErr) && sdkErr.KeptDraftID != 0 {
 			return gateway.ErrorResult("not sent: HEY kept the draft instead of sending it, usually because the account reached its sending limit. hey mcp won't send this draft again for 24 hours; send it from HEY when the limit allows: %s", s.editURL(draftID)), nil
 		}
+		// Any other redirect (the family organizer has to reactivate the account, or a
+		// thread named instead of the draft) is no send HEY confirmed, and nothing says the
+		// message went or stayed: HEY's words, and where to look.
+		if sdkErr := (*hey.Error)(nil); errors.As(err, &sdkErr) && sdkErr.HTTPStatus >= 300 && sdkErr.HTTPStatus < 400 {
+			return gateway.ErrorResult("not confirmed sent: %s. hey mcp won't send this draft again for 24 hours; check the draft in HEY before sending it from there: %s", heyReason(err), s.editURL(draftID)), nil
+		}
 		if refusedByHEY(err) {
 			return gateway.ErrorResult("HEY refused the send: %s. The draft is still a draft, and hey mcp won't send it again for 24 hours; send it from HEY: %s", heyReason(err), s.editURL(draftID)), nil
 		}
