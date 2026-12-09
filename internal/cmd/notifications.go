@@ -31,7 +31,7 @@ type notificationChange struct {
 
 const notificationsAgentNotes = "Lists what sends you push notifications: the Imbox, on or off, on the first page, then every thread, contact, domain and collection with its bell on. " +
 	"Turn one off or back on with hey notifications off|on <notifiable_sgid>, and the Imbox with hey notifications imbox on|off. " +
-	"A thread's or contact's bell cannot be turned on here: no thread or contact read gives its notifiable_sgid, so that is done in HEY. " +
+	"Only a bell this list gave the notifiable_sgid of can be turned back on: no thread or contact read carries it, so a bell never turned on is turned on in HEY. " +
 	"--page continues from the next_page cursor of an earlier listing."
 
 func newNotificationsCommand() *cobra.Command {

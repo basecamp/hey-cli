@@ -193,7 +193,7 @@ var rpcDirectMethods = map[string]rpcDirect{
 		if p.Remove == (p.Path != "") {
 			return nil, apierr.ErrUsage("give an image path, or remove")
 		}
-		return setAccountAvatar(ctx, call.client, call.selection(p.rpcAccount), p.Path)
+		return setAccountAvatar(ctx, call.client, call.selection(p.rpcAccount), p.Path, p.Remove)
 	},
 
 	"account.name_tag": func(ctx context.Context, call rpcCall, params json.RawMessage) (any, error) {
@@ -224,7 +224,7 @@ var rpcDirectMethods = map[string]rpcDirect{
 			return nil, err
 		}
 		if p.On == nil {
-			if p.Message != "" || p.Audience != "" {
+			if p.Message != "" || p.MessageIsHTML || p.Audience != "" {
 				return nil, apierr.ErrUsage("message and audience go with on")
 			}
 			return readAutoresponder(ctx, call.client, call.selection(p.rpcAccount))

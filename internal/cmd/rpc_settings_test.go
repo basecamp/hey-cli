@@ -3,6 +3,8 @@ package cmd
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -117,7 +119,10 @@ func TestRPCAccountProfileAndAutoresponderActOnOneAccount(t *testing.T) {
 	}
 	call(t, s, "account.name_tag", `{"account_id":5,"text":"Founder"}`)
 	call(t, s, "account.name_tag", `{"account_id":5,"off":true}`)
-	call(t, s, "account.name_tag", `{"account_id":5,"text":"<div><em>Founder</em></div>","text_is_html":true}`)
+	call(t, s, "account.name_tag", `{"account_id":5,"text":"Founder <em>and</em> CEO","text_is_html":true}`)
+	if blank := call(t, s, "account.name_tag", `{"account_id":5,"text":"<div><br></div>","text_is_html":true}`); blank["enabled"] != false {
+		t.Errorf("account.name_tag with an emptied editor's HTML = %v, want it off", blank)
+	}
 	s.account = "5"
 	responder := call(t, s, "account.autoresponder", `{}`)
 	if responder["active"] != true || responder["content"] != "<div>Away until Monday.</div>" {
@@ -127,8 +132,8 @@ func TestRPCAccountProfileAndAutoresponderActOnOneAccount(t *testing.T) {
 	if change["user_id"] != float64(3) || change["active"] != true {
 		t.Errorf("account.autoresponder on = %v", change)
 	}
-	html := call(t, s, "account.autoresponder", `{"on":true,"message":"<div>Back <em>Monday</em></div>","message_is_html":true}`)
-	if html["content"] != "<div>Back <em>Monday</em></div>" {
+	html := call(t, s, "account.autoresponder", `{"on":true,"message":"Back <em>Monday</em>","message_is_html":true}`)
+	if html["content"] != "Back <em>Monday</em>" {
 		t.Errorf("account.autoresponder with HTML = %v", html)
 	}
 
@@ -136,9 +141,10 @@ func TestRPCAccountProfileAndAutoresponderActOnOneAccount(t *testing.T) {
 		{Method: "PUT", Path: "/contacts/12/user", Body: map[string]any{"user": map[string]any{"contact_attributes": map[string]any{"name": "Ada L."}}}},
 		{Method: "PUT", Path: "/contacts/12/user", Body: map[string]any{"user": map[string]any{"name_tag_attributes": map[string]any{"content": "<p>Founder</p>", "enabled": true}}}},
 		{Method: "PUT", Path: "/contacts/12/user", Body: map[string]any{"user": map[string]any{"name_tag_attributes": map[string]any{"enabled": false}}}},
-		{Method: "PUT", Path: "/contacts/12/user", Body: map[string]any{"user": map[string]any{"name_tag_attributes": map[string]any{"content": "<div><em>Founder</em></div>", "enabled": true}}}},
+		{Method: "PUT", Path: "/contacts/12/user", Body: map[string]any{"user": map[string]any{"name_tag_attributes": map[string]any{"content": "Founder <em>and</em> CEO", "enabled": true}}}},
+		{Method: "PUT", Path: "/contacts/12/user", Body: map[string]any{"user": map[string]any{"name_tag_attributes": map[string]any{"enabled": false}}}},
 		{Method: "PUT", Path: "/my/users/3/auto_responder", Body: map[string]any{"auto_responder": map[string]any{"active": true, "audience": "screened_only", "content": "<p>Back <strong>Monday</strong></p>"}}},
-		{Method: "PUT", Path: "/my/users/3/auto_responder", Body: map[string]any{"auto_responder": map[string]any{"active": true, "content": "<div>Back <em>Monday</em></div>"}}},
+		{Method: "PUT", Path: "/my/users/3/auto_responder", Body: map[string]any{"auto_responder": map[string]any{"active": true, "content": "Back <em>Monday</em>"}}},
 	}
 	if got := hey.writes(); !reflect.DeepEqual(got, want) {
 		t.Errorf("writes = %+v\nwant %+v", got, want)
@@ -290,12 +296,17 @@ func TestRPCAccountListNamesEachAccountsUserAndSendersFollowTheAccount(t *testin
 	}
 
 	all, err := s.dispatch(t.Context(), "account.senders", nil)
-	if err != nil || len(all.([]accountSenderItem)) != 2 {
-		t.Fatalf("account.senders = %+v, %v; want every sender", all, err)
+	wantAll := []accountSenderItem{
+		{ID: 12, AccountID: 5, Email: "ada@example.com", Default: true},
+		{ID: 13, AccountID: 6, Email: "ada@example.org"},
+		{ID: 14, AccountID: 6, Email: "press@example.org", Extension: true},
+	}
+	if err != nil || !reflect.DeepEqual(all, wantAll) {
+		t.Fatalf("account.senders = %+v, %v; want %+v", all, err, wantAll)
 	}
 	one, err := s.dispatch(t.Context(), "account.senders", json.RawMessage(`{"account_id":6}`))
-	if err != nil || !reflect.DeepEqual(one, []accountSenderItem{{ID: 13, AccountID: 6, Email: "ada@example.org", Extension: true}}) {
-		t.Errorf("account.senders for 6 = %+v, %v; want its one sender", one, err)
+	if err != nil || !reflect.DeepEqual(one, wantAll[1:]) {
+		t.Errorf("account.senders for 6 = %+v, %v; want its own address and its extension", one, err)
 	}
 }
 
@@ -329,12 +340,36 @@ func TestRPCAccountProfileShowsTheNameTagAsTextAndAvatarRemoves(t *testing.T) {
 		t.Errorf("account.avatar remove sent %+v", writes)
 	}
 
+	photo := filepath.Join(t.TempDir(), "me.png")
+	if err := os.WriteFile(photo, pngPhoto(t), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	params, _ := json.Marshal(map[string]any{"account_id": 6, "path": photo})
+	uploaded := call(t, s, "account.avatar", string(params))
+	if uploaded["avatar_url"] != "https://example.org/avatars/13?v=2" {
+		t.Errorf("account.avatar upload = %v", uploaded)
+	}
+	if last := hey.writes()[len(hey.writes())-1]; last.Method != "PUT" || last.Path != "/contacts/13/uploaded_avatar" ||
+		!reflect.DeepEqual(last.Body, map[string]any{"contact": map[string]any{"uploaded_avatar": "signed-avatar"}}) {
+		t.Errorf("account.avatar upload sent %+v, want the upload's signed id as the contact's avatar", last)
+	}
+
+	notImage := filepath.Join(t.TempDir(), "notes.png")
+	if err := os.WriteFile(notImage, []byte("not a picture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before := len(hey.writes())
+	notImageParams, _ := json.Marshal(map[string]any{"account_id": 6, "path": notImage})
+	if _, err := s.dispatch(t.Context(), "account.avatar", notImageParams); err == nil || !strings.Contains(err.Error(), "not a PNG or JPEG") {
+		t.Errorf("account.avatar took a text file named .png: %v", err)
+	}
+	if len(hey.writes()) != before {
+		t.Error("account.avatar sent something for a file that is not an image")
+	}
+
 	for _, params := range []string{`{"account_id":6}`, `{"account_id":6,"remove":true,"path":"me.jpg"}`} {
 		if _, err := s.dispatch(t.Context(), "account.avatar", json.RawMessage(params)); err == nil {
 			t.Errorf("account.avatar(%s) succeeded, want a usage error", params)
 		}
-	}
-	if _, err := s.dispatch(t.Context(), "account.avatar", json.RawMessage(`{"account_id":6,"path":"rpc_settings_test.go"}`)); err == nil {
-		t.Error("account.avatar uploaded a file that is not an image")
 	}
 }

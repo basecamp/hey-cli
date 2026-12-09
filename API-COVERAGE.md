@@ -65,8 +65,8 @@ keep that cursor and, for every view but Sent, `X-Total-Count`.
 | `/contacts/{id}/note.json` | GET | SDK `Contacts().Note` | `hey contact note show`, Contacts TUI | covered |
 | `/contacts/{id}/note.json` | PATCH | SDK `Contacts().SetNote` | `hey contact note set`, Contacts TUI | covered |
 | `/contacts/{id}/note.json` | DELETE | SDK `Contacts().DeleteNote` | `hey contact note delete`, Contacts TUI | covered |
-| `/contacts/{id}/uploaded_avatar.json` | PUT | SDK `Contacts().UpdateAvatar` | `hey contact photo set` | covered |
-| `/contacts/{id}/uploaded_avatar.json` | DELETE | SDK `Contacts().DeleteAvatar` | `hey contact photo remove` | covered |
+| `/contacts/{id}/uploaded_avatar.json` | PUT | SDK `Contacts().UpdateAvatar` | `hey contact photo set`, `hey account avatar` | covered |
+| `/contacts/{id}/uploaded_avatar.json` | DELETE | SDK `Contacts().DeleteAvatar` | `hey contact photo remove`, `hey account avatar --remove` | covered |
 | `/autocompletable/contacts/addressable.json` | GET | SDK `Contacts().Addressable` | TUI composer's To, Cc and Bcc suggestions (new message, reply, forward) | covered |
 | `/calendars.json` | GET | SDK `Calendars().List` | `hey calendar list` | covered |
 | `/calendars/{id}/recordings.json` | GET | SDK `Calendars().GetRecordings` | `hey event list`, `hey event edit <id>` (reading the event back; with `--occurrence`, the occurrence's day and then the series' first day for its `Calendar::Countdown`), `hey event delete <id>` (checking the id is not a day of a series HEY has written out; with `--occurrence --apply-to future`, the occurrence's day), `hey todo list`, `hey journal list` | covered |
@@ -142,7 +142,7 @@ keep that cursor and, for every view but Sent, `X-Total-Count`.
 | `/identity/undo_send` | PUT | SDK `Identity().UpdateUndoSend` | `hey account undo-send` | covered |
 | `/identity/default_sender` | PUT | SDK `Identity().UpdateDefaultSender` | `hey account senders default` | covered |
 | `/contacts/{id}/user` | PUT | SDK `Contacts().UpdateUser` | `hey account name`, `hey account name-tag` | covered |
-| `/contacts/{id}/user.json` | GET | SDK `Contacts().GetUser` | — | unused by the CLI |
+| `/contacts/{id}/user.json` | GET | SDK `Contacts().GetUser` | `hey account profile` | covered |
 | `/my/auto_responders.json` | GET | SDK `Identity().ListAutoResponders` | `hey account autoresponders` | covered |
 | `/my/users/{id}/auto_responder.json` | GET | SDK `Identity().GetAutoResponder` | `hey account autoresponder` | covered |
 | `/my/users/{id}/auto_responder` | PUT | SDK `Identity().UpdateAutoResponder` | `hey account autoresponder on`/`off` | covered |
@@ -153,7 +153,7 @@ keep that cursor and, for every view but Sent, `X-Total-Count`.
 | `/my/accounts/{id}/contact_groups/{id}` | PUT | SDK `Contacts().UpdateGroup` | `hey contact group update` | covered |
 | `/my/accounts/{id}/contact_groups/{id}` | DELETE | SDK `Contacts().DeleteGroup` | `hey contact group delete` | covered |
 | `/my/notification_bells.json` | GET | SDK `Identity().ListNotificationBells` | `hey notifications`, `hey notifications imbox` (the Imbox's sgid) | covered |
-| `/my/notification_bells/{sgid}` | PUT | SDK `Identity().EnableNotificationBell` | `hey notifications imbox on` | covered |
+| `/my/notification_bells/{sgid}` | PUT | SDK `Identity().EnableNotificationBell` | `hey notifications on`, `hey notifications imbox on` | covered |
 | `/my/notification_bells/{sgid}` | DELETE | SDK `Identity().DisableNotificationBell` | `hey notifications off`, `hey notifications imbox off` | covered |
 | `/my/accounts/{id}/recyclables.json` | GET | SDK `Identity().ListRecyclables` | `hey recycling`, `hey recycling set`/`stop feed` (The Feed's sgid) | covered |
 | `/my/accounts/{id}/recyclables/{sgid}` | PUT | SDK `Identity().UpdateRecycler` | `hey recycling set` | covered |
