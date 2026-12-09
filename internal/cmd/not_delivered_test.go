@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/basecamp/hey-cli/internal/apierr"
@@ -14,21 +15,21 @@ import (
 
 // refusingDeliveries answers every delivery the way HEY does when it refuses one — the
 // account has reached its sending limit — in front of a test server that would have
-// delivered it: a 302 to the draft's edit page, whatever the format asked for. That page
-// serves the draft (messages/_message.jbuilder: an id and no thread), and so does its
-// JSON, which is how the command confirms the message is still a draft.
+// delivered it: a 302 to the draft's edit page, whatever the format asked for. The
+// redirect alone names the draft: once a delivery is refused the edit page answers 410
+// here, so a command that followed the redirect, or asked the page whether the message is
+// still a draft, fails these tests.
 func refusingDeliveries(inner http.Handler, draftID int64) http.Handler {
 	edit := fmt.Sprintf("/messages/%d/edit", draftID)
-	draft := fmt.Sprintf(`{"id":%d,"subject":"Board update","content":"<div>Numbers to follow.</div>",`+
-		`"addressed":{"directly":[{"id":7,"name":"Maria Delgado","email_address":"maria@example.com"}]}}`, draftID)
+	var refused atomic.Bool
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case delivering(r):
+			refused.Store(true)
 			w.Header().Set("Location", edit)
 			w.WriteHeader(http.StatusFound)
-		case r.Method == http.MethodGet && (r.URL.Path == edit || r.URL.Path == edit+".json"):
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = io.WriteString(w, draft)
+		case refused.Load() && r.Method == http.MethodGet && (r.URL.Path == edit || r.URL.Path == edit+".json"):
+			w.WriteHeader(http.StatusGone)
 		default:
 			inner.ServeHTTP(w, r)
 		}

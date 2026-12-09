@@ -150,6 +150,13 @@ sent. Each draft is sent through a `hey mcp` process once; another attempt in th
 hours, even after a failure, is refused, and the send is never retried, so an unclear
 outcome says to check Sent.
 
+`send_draft` is the only action that sends a draft you haven't sent. Four `hey_threads`
+actions can still let out mail that was already on its way, without a confirmation, and
+each says so in its description: `restore_entry` and `mark_entry_spam` send at once a
+message Undo Send is still holding, and `restore_entry`, `restore_topic` and
+`mark_topic_ham` bring back a draft scheduled to send, which then sends when it comes due.
+`hey_threads` says `openWorldHint: true` for them.
+
 So when you ask your agent to send a draft, it calls `send_draft` straight away: the
 confirmation is where you check what goes out, and saying yes in the chat doesn't send
 anything. You can still have it show or revise the draft first as you like.
