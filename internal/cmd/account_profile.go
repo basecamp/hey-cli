@@ -88,7 +88,7 @@ func newAccountNameTagCommand() *cobra.Command {
 			if err := requireAuth(); err != nil {
 				return err
 			}
-			change, err := setAccountNameTag(cmd.Context(), rootSDK, cfg.AccountID, content)
+			change, err := setAccountNameTag(cmd.Context(), rootSDK, cfg.AccountID, content, false)
 			if err != nil {
 				return err
 			}
@@ -103,9 +103,9 @@ func newAccountNameTagCommand() *cobra.Command {
 	return command
 }
 
-// setAccountNameTag shows text, as Markdown, as the name tag, or hides the name tag
-// when text is empty.
-func setAccountNameTag(ctx context.Context, client *hey.Client, selection, text string) (accountNameTagChange, error) {
+// setAccountNameTag shows text, as Markdown or as HTML when textIsHTML, as the name tag,
+// or hides the name tag when text is empty.
+func setAccountNameTag(ctx context.Context, client *hey.Client, selection, text string, textIsHTML bool) (accountNameTagChange, error) {
 	user, err := selectedAccountUser(ctx, client, selection)
 	if err != nil {
 		return accountNameTagChange{}, err
@@ -113,7 +113,10 @@ func setAccountNameTag(ctx context.Context, client *hey.Client, selection, text 
 	change := accountNameTagChange{AccountID: user.AccountId, ContactID: user.Contact.Id}
 	if text = strings.TrimSpace(text); text != "" {
 		change.Enabled = true
-		change.Content = htmlutil.FromMarkdown(text)
+		change.Content = text
+		if !textIsHTML {
+			change.Content = htmlutil.FromMarkdown(text)
+		}
 	}
 	params := generated.ContactUserParams{NameTagAttributes: &generated.NameTagParams{Enabled: &change.Enabled}}
 	if change.Enabled {
