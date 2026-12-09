@@ -90,7 +90,7 @@ type accountSenderItem struct {
 }
 
 func newAccountSendersCommand() *cobra.Command {
-	return &cobra.Command{
+	sendersCommand := &cobra.Command{
 		Use:         "senders",
 		Short:       "List configured sender addresses",
 		Args:        cobra.NoArgs,
@@ -128,6 +128,71 @@ func newAccountSendersCommand() *cobra.Command {
 			return writeOK(items, output.WithSummary(fmt.Sprintf("%d sender addresses", len(items))))
 		},
 	}
+	sendersCommand.AddCommand(newAccountSendersDefaultCommand())
+	return sendersCommand
+}
+
+func newAccountSendersDefaultCommand() *cobra.Command {
+	var lastUsed bool
+	command := &cobra.Command{
+		Use:   "default <address-or-id | --last-used>",
+		Short: "Choose the address new mail goes out from",
+		Annotations: map[string]string{
+			"agent_notes": "Identity-wide: one default for every linked account. Takes a sender ID or address from hey account senders; --last-used sends from the address last used instead. Answers default_sender, null for --last-used.",
+		},
+		Example: "  hey account senders default billing@example.com\n  hey account senders default --last-used",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			var from string
+			switch {
+			case lastUsed && len(args) == 0:
+			case !lastUsed && len(args) == 1:
+				from = args[0]
+			default:
+				return apierr.ErrUsage("give one sender address or ID, or --last-used")
+			}
+			if err := requireAuth(); err != nil {
+				return err
+			}
+			sender, err := setDefaultSender(cmd.Context(), rootSDK, from)
+			if err != nil {
+				return err
+			}
+			summary := "New mail goes out from the address last used"
+			if sender != nil {
+				summary = "New mail goes out from " + sender.Email
+			}
+			return writeMutation(cmd, summary, map[string]*defaultSender{"default_sender": sender},
+				output.WithBreadcrumbs(settingsBreadcrumb))
+		},
+	}
+	command.Flags().BoolVar(&lastUsed, "last-used", false, "Send from the address last used")
+	return command
+}
+
+// setDefaultSender makes the sender from names the default, or the address last used
+// when from is empty, and answers the default it set.
+func setDefaultSender(ctx context.Context, client *hey.Client, from string) (*defaultSender, error) {
+	if from == "" {
+		if err := client.Identity().UpdateDefaultSender(ctx, nil); err != nil {
+			return nil, apierr.FromSDK(err)
+		}
+		return nil, nil
+	}
+	identity, err := client.Identity().GetIdentity(ctx)
+	if err != nil {
+		return nil, apierr.FromSDK(err)
+	}
+	if identity == nil {
+		return nil, apierr.ErrAPI(0, "HEY returned no identity data")
+	}
+	sender, err := resolveSender(configuredSenders(identity, 0), from)
+	if err != nil {
+		return nil, apierr.ErrUsageHint(fmt.Sprintf("no single sender address or ID matches %s", from), "hey account senders --account all --json")
+	}
+	if err := client.Identity().UpdateDefaultSender(ctx, &sender.Id); err != nil {
+		return nil, apierr.FromSDK(err)
+	}
+	return &defaultSender{ID: sender.Id, Email: sender.EmailAddress}, nil
 }
 
 func (c *composeCommand) composeFrom(cmd *cobra.Command, client *hey.Client, sender generated.Sender, message string, to, cc, bcc []string) error {

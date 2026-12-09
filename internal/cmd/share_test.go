@@ -107,3 +107,24 @@ func sharingHandler(t *testing.T, requests *atomic.Int32, publication string) ht
 		}
 	})
 }
+
+func TestShareListPagesTheSelectedAccountsLinks(t *testing.T) {
+	hey := &settingsHEY{}
+	response, err := runJSONCommand(t, hey, "--account", "5", "share", "list", "--all")
+	if err != nil {
+		t.Fatalf("share list --all: %v", err)
+	}
+	if pages := hey.pagesRead("/my/accounts/5/publications"); len(pages) != 2 || pages[1] != "2" {
+		t.Errorf("pages read = %v", pages)
+	}
+	items := response.Data.([]any)
+	if response.Summary != "2 sharing links" || len(items) != 2 ||
+		items[0].(map[string]any)["url"] != "https://hey.com/p/abc" || items[1].(map[string]any)["topic_id"] != float64(43) {
+		t.Errorf("answered %q %v", response.Summary, response.Data)
+	}
+
+	response, err = runJSONCommand(t, &settingsHEY{}, "--account", "5", "share", "list")
+	if err != nil || len(response.Data.([]any)) != 1 || response.Meta["next_page"] != "2" {
+		t.Errorf("one page answered %v %v, %v", response.Data, response.Meta, err)
+	}
+}

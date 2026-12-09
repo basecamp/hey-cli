@@ -1,11 +1,18 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
+	"io"
+	"strconv"
 
 	"github.com/spf13/cobra"
 
+	"github.com/basecamp/hey-sdk/go/pkg/generated"
+	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
+
 	"github.com/basecamp/hey-cli/internal/apierr"
+	"github.com/basecamp/hey-cli/internal/output"
 	"github.com/basecamp/hey-cli/internal/terminal"
 )
 
@@ -27,6 +34,7 @@ func newShareCommand() *shareCommand {
 		RunE: shareCommand.run,
 		Args: usageExactOneArg(),
 	}
+	shareCommand.cmd.AddCommand(newShareListCommand())
 
 	return shareCommand
 }
@@ -53,6 +61,62 @@ func (c *shareCommand) run(cmd *cobra.Command, args []string) error {
 		fmt.Sprintf("Sharing link: %s", terminal.SanitizeLine(publication.Url)),
 		"Sharing link turned on",
 		publication)
+}
+
+func newShareListCommand() *cobra.Command {
+	var list pagedList
+	command := &cobra.Command{
+		Use:   "list",
+		Short: "List the threads shared by link",
+		Args:  cobra.NoArgs,
+		Annotations: map[string]string{
+			"agent_notes": "Newest first, in the linked account --account selects, or the only linked account. Turn a link off with hey unshare <topic_id>. --page continues from the next_page cursor of an earlier listing.",
+		},
+		Example: "  hey share list\n  hey share list --all --json",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := requireAuth(); err != nil {
+				return err
+			}
+			read, err := publicationsReader(cmd.Context(), sdk, cfg.AccountID)
+			if err != nil {
+				return err
+			}
+			collected, err := readPagedList(cmd.Context(), list, read)
+			if err != nil {
+				return err
+			}
+			return writePagedList(cmd, collected, fmt.Sprintf("%d sharing links", len(collected.Items)),
+				func(out io.Writer, publications []generated.Publication) {
+					if len(publications) == 0 {
+						fmt.Fprintln(out, "No threads are shared")
+						return
+					}
+					table := newTable(out)
+					table.addRow([]string{"Thread", "Subject", "Link", "Shared"})
+					for _, publication := range publications {
+						table.addRow([]string{strconv.FormatInt(publication.TopicId, 10), truncate(publication.Subject, 40), publication.Url, formatDate(publication.CreatedAt)})
+					}
+					table.print()
+				},
+				output.WithBreadcrumbs(output.Breadcrumb{Action: "unshare", Command: "hey unshare <topic_id>", Description: "Turn a sharing link off"}))
+		},
+	}
+	list.addFlags(command)
+	return command
+}
+
+func publicationsReader(ctx context.Context, client *hey.Client, selection string) (pageReader[generated.Publication], error) {
+	user, err := selectedAccountUser(ctx, client, selection)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context, cursor string) (pageResult[generated.Publication], error) {
+		page, err := client.Publications().List(ctx, user.AccountId, cursor)
+		if err != nil {
+			return pageResult[generated.Publication]{}, apierr.FromSDK(err)
+		}
+		return pageResult[generated.Publication]{Items: page.Publications, Cursor: page.NextPage}, nil
+	}, nil
 }
 
 type unshareCommand struct {

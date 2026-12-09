@@ -101,6 +101,34 @@ Compose and contact creation use an individually selected account; replies and f
 the thread's account. Calendars, todos, habits, time tracking, and journal entries remain
 identity-wide.
 
+### Account settings
+
+```bash
+hey account settings                      # time zone, time format, week start, undo send, default sender
+hey account time-zone Europe/Zagreb       # store a zone and stop following the computer's
+hey account time-zone auto                # follow the computer's time zone
+hey account time-format 24h               # or 12h
+hey account week-start monday
+hey account undo-send off
+hey account senders default billing@example.com  # the address new mail goes out from
+hey account senders default --last-used   # send from the address last used
+hey account name "Ada Lovelace" --account 12345
+hey account name-tag "Founder, Example Co." --account 12345
+hey account name-tag --off --account 12345
+hey account autoresponder --account 12345  # show it
+hey account autoresponder on --message "Away until Monday." --audience screened_only --account 12345
+hey account autoresponder off --account 12345
+hey account autoresponders                # every linked account's
+```
+
+The date and time settings, undo send and the default sender belong to the identity, so
+`--account` does not change them. The name, the name tag and the autoresponder belong to
+one linked account: the one `--account` or the saved default selects, or the only linked
+account there is. With All Accounts selected and several linked accounts they are a usage
+error. The same goes for contact groups, recycling and `hey share list`. A name tag and an
+autoresponder message are Markdown; `--audience` is `screened_only` or
+`screened_and_new_contacts`, and a field left out stays as it is.
+
 ### Profiles
 
 A profile is a name for a server, a mail account on it, and a sign-in of its own. Profiles let
@@ -303,6 +331,12 @@ hey contact note show 12345 --jq '.data.note_markdown'  # the note as Markdown; 
 hey contact note delete 12345
 hey contact photo set 12345 ~/Pictures/jane-doe.jpg  # upload a PNG or JPEG as the contact's photo
 hey contact photo remove 12345    # back to HEY's default avatar
+hey contact group list             # contact groups in the selected account
+hey contact group show 123 --all   # a group and all of its contacts
+hey contact group create "Book club" --contact jason@example.com --contact david@example.com
+hey contact group update 123 --name "Close family"
+hey contact group update 123 --contact=  # empty the group
+hey contact group delete 123       # its contacts stay
 hey screener list                  # who is waiting to be screened
 hey screener list --count          # just the number waiting
 hey screener approve 91            # let a sender through
@@ -319,6 +353,15 @@ hey thread comment 123 -m "Following up with accounting on this."  # a note on t
 hey thread update 123 --name "Kitchen renovation quotes"  # rename a thread (or: hey thread rename)
 hey share 123                      # get a sharing link for a thread
 hey unshare 123                    # turn off the sharing link
+hey share list                     # every thread shared by link in the selected account
+hey notifications                  # what sends you push notifications, the Imbox first
+hey notifications off <notifiable_sgid>  # stop notifications from a thread, contact, domain or collection
+hey notifications imbox off        # or on
+hey recycling                      # The Feed and the senders whose old mail HEY deletes
+hey recycling set feed 30_days     # 1_hour, 1_day, 30_days, 60_days, 90_days or 2_years
+hey recycling stop <recyclable_sgid>
+hey redelivery list                # senders whose mail HEY forwards on automatically
+hey redelivery stop 21
 hey attachment list 123                # list files attached to the thread
 hey attachment save 456:1         # save a file using its attachment ID
 hey reply 123 -m "Friday works for me — I'll send an agenda."  # or omit -m for $EDITOR
@@ -388,7 +431,11 @@ Writing is Markdown too, for message bodies, drafts, thread notes, journal entri
 
 Drafts are the review-before-send lane: `hey compose --draft` (and `hey reply --draft`) saves instead of sending — recipients optional on a draft — and answers the draft's ID with `app_url`, the draft's page in HEY (`/messages/<id>/edit` on the configured server; the styled line reads `Draft saved (id 123): <url>`). `hey draft edit` and `hey draft show` carry it too. It's left out when the configured base URL names no server. `hey draft show` reads it back with the body as Markdown, `hey draft edit` revises it (each flag replaces its field; what is not flagged is kept, by reading the draft and resending the whole of it, since a revision is not a patch on HEY's side), `hey draft send` delivers through HEY's undo window, and `hey draft delete` trashes it. Scheduling a delivery is done in a HEY app for now — the CLI has no flag for it, and HEY's API schedules only to a whole hour — and a schedule set there survives CLI edits untouched. A draft prepared here is reviewed and sent from any HEY app, which is the workflow this is for: an agent writes, a person decides.
 
-`hey share <thread_id>` gets a sharing link for a thread. Anyone with the link can see the entire thread and future emails or replies sent to it. `hey unshare <thread_id>` turns off the sharing link.
+`hey share <thread_id>` gets a sharing link for a thread. Anyone with the link can see the entire thread and future emails or replies sent to it. `hey unshare <thread_id>` turns off the sharing link. `hey share list` lists the selected account's shared threads with their `topic_id` and link.
+
+`hey contact group update` replaces a group's contacts with the `--contact` addresses given, so adding one means reading the group with `hey contact group show --all` and giving them all; `--contact=` empties it. Deleting a group keeps its contacts.
+
+`hey notifications` lists the Imbox, on or off, and every thread, contact, domain and collection whose bell is on, each with the `notifiable_sgid` that `hey notifications off` takes. Only the Imbox can be turned back on here: no thread or contact read carries the `notifiable_sgid` a bell needs, so turning one on is done in HEY. `hey recycling` lists The Feed, the contacts and domains recycled, and on the first page the heavy senders HEY suggests recycling; `set` and `stop` take a `recyclable_sgid` from it, or `feed`. `hey redelivery` lists and stops the automatic redelivery of a sender's mail; it is set up in HEY. These lists, `hey share list`, `hey contact group list` and `show`, and `hey account autoresponders` page as `hey screener history` does: `--all` follows the cursor (up to 100 pages), and `meta.next_page` is what `--page` continues from.
 
 Search accepts free text plus `--required`, `--any`, `--none`, `--exact`, `--from`, `--to`, `--subject`, `--date`, `--in`, `--label`, and `--attachment`. `--in`, `--date`, `--label` and `--attachment` take one of the values `hey search filters` lists — the attachment kinds are `any`, `images`, `pdfs`, `calendar_invites`, `documents`, `spreadsheets`, `presentations`, `media` and `zip_files`, so it is `--attachment pdfs` rather than `pdf`, and an unrecognized `--in`, `--date` or `--attachment` is refused as a usage error, with the values it accepts, before any search is sent. `--in` also takes a box's kind or display name (`feedbox`, `"Paper Trail"`), the spellings `hey box view` takes, including a name you gave one of those boxes in HEY; a name it does not recognize costs one read of the box list to find out which box it is. Search can narrow only to the Imbox, The Feed, the Paper Trail and Trash: any other box, and a name no box has, is a usage error rather than `not_found`. Use `--page` for one page or `--all` to fetch up to 100 pages; capped searches report the next page for continuation. Search results include `topic_id` for reading the thread and the matching message summaries. Results also include `id` for organization actions, except when you have no box item for the thread.
 
