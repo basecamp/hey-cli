@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -28,7 +27,7 @@ func TestOfflineOutboxPersistenceReconciliationLabelEdgeCasesAndFence(t *testing
 		deletedGone    atomic.Bool
 	)
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if serverMode.Load() == 0 {
 			http.Error(w, "offline", http.StatusServiceUnavailable)
 			return
@@ -102,7 +101,7 @@ func TestOfflineOutboxPersistenceReconciliationLabelEdgeCasesAndFence(t *testing
 			mu.Unlock()
 			w.WriteHeader(http.StatusCreated)
 		case r.URL.Path == "/my/navigation.json", r.URL.Path == "/navigation.json":
-			_, _ = w.Write([]byte(`{"items":[{"title":"Labels","icon":{"name":"folders"},"menu_items":[{"title":"ExistingDup","app_url":"/folders/777"},{"title":"FreshOfflineLabel","app_url":"/folders/888"}]}]}`))
+			_, _ = w.Write([]byte(`{"items":[{"title":"Labels","icon":{"name":"folders"},"menu_items":[{"title":"ExistingDup","app_url":"https://app.hey.com/folders/777"},{"title":"FreshOfflineLabel","app_url":"https://app.hey.com/folders/888"}]}]}`))
 		case r.URL.Path == "/postings/filings.json":
 			raw, _ := io.ReadAll(r.Body)
 			mu.Lock()
@@ -344,7 +343,7 @@ func TestOfflineOutboxPersistenceReconciliationLabelEdgeCasesAndFence(t *testing
 
 func TestSyncVsOutboxFenceAllPaths(t *testing.T) {
 	var return409 atomic.Bool
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/identity.json":
@@ -458,7 +457,7 @@ func TestOutboxRemoteDeleteTransientBackoffAndPermanentSendFallback(t *testing.T
 		perm422Mode   atomic.Bool
 		notFoundMode  atomic.Bool
 	)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.Method == http.MethodPost {
 			if transientMode.Load() {
@@ -599,7 +598,7 @@ func TestOutboxRemoteDeleteTransientBackoffAndPermanentSendFallback(t *testing.T
 func TestContactDetailToListOfflineReplyPrefillFeedQueryAndRemoveAllCoalesce(t *testing.T) {
 	var offline atomic.Bool
 	var fileCalls, unfileCalls atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if offline.Load() {
 			http.Error(w, "offline", http.StatusBadRequest)
 			return
