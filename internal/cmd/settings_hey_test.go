@@ -97,6 +97,9 @@ func (h *settingsHEY) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "DELETE /topics/42/publication":
 		w.Header().Set("Location", "/topics/42")
 		w.WriteHeader(http.StatusSeeOther)
+	case "GET /contacts/13/user.json", "GET /contacts/13/user":
+		_, _ = io.WriteString(w, `{"contact":{"id":13,"name":"Ada","email_address":"ada@example.org","avatar_url":"https://example.org/avatars/13"},`+
+			`"name_tag":{"enabled":true,"content":"<div>Countess of <strong>Lovelace</strong></div>","limit":300}}`)
 	case "PATCH /clearances/91":
 		_, _ = io.WriteString(w, `{"id":91,"status":"denied","petitioner":{"id":51,"name":"Glenn","email_address":"glenn@example.com"}}`)
 	case "PATCH /clearances/bulk":

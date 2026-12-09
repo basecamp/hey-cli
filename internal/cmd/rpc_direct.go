@@ -173,6 +173,29 @@ var rpcDirectMethods = map[string]rpcDirect{
 		return setAccountName(ctx, call.client, call.selection(p.rpcAccount), p.Name)
 	},
 
+	"account.profile": func(ctx context.Context, call rpcCall, params json.RawMessage) (any, error) {
+		var p rpcAccount
+		if err := decodeRPCParams(params, &p); err != nil {
+			return nil, err
+		}
+		return readAccountProfile(ctx, call.client, call.selection(p))
+	},
+
+	"account.avatar": func(ctx context.Context, call rpcCall, params json.RawMessage) (any, error) {
+		var p struct {
+			rpcAccount
+			Path   string `json:"path"`
+			Remove bool   `json:"remove"`
+		}
+		if err := decodeRPCParams(params, &p); err != nil {
+			return nil, err
+		}
+		if p.Remove == (p.Path != "") {
+			return nil, apierr.ErrUsage("give an image path, or remove")
+		}
+		return setAccountAvatar(ctx, call.client, call.selection(p.rpcAccount), p.Path)
+	},
+
 	"account.name_tag": func(ctx context.Context, call rpcCall, params json.RawMessage) (any, error) {
 		var p struct {
 			rpcAccount

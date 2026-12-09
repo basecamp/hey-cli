@@ -300,3 +300,34 @@ func TestRPCAccountSendersRefuseAnAccountTheIdentityDoesNotHave(t *testing.T) {
 		t.Error("account.senders answered for an account the identity does not have")
 	}
 }
+
+func TestRPCAccountProfileShowsTheNameTagAsTextAndAvatarRemoves(t *testing.T) {
+	hey, server := newSettingsHEY(t)
+	s := newSettingsRPC(t, server.URL)
+
+	profile := call(t, s, "account.profile", `{"account_id":6}`)
+	want := map[string]any{
+		"account_id": float64(6), "contact_id": float64(13), "name": "Ada", "email_address": "ada@example.org",
+		"avatar_url": "https://example.org/avatars/13",
+		"name_tag":   map[string]any{"enabled": true, "text": "Countess of Lovelace", "content": "<div>Countess of <strong>Lovelace</strong></div>", "limit": float64(300)},
+	}
+	if !reflect.DeepEqual(profile, want) {
+		t.Errorf("account.profile = %v, want %v", profile, want)
+	}
+
+	if removed := call(t, s, "account.avatar", `{"account_id":6,"remove":true}`); removed["contact_id"] != float64(13) {
+		t.Errorf("account.avatar remove = %v", removed)
+	}
+	if writes := hey.writes(); len(writes) != 1 || writes[0].Method != "DELETE" || writes[0].Path != "/contacts/13/uploaded_avatar" {
+		t.Errorf("account.avatar remove sent %+v", writes)
+	}
+
+	for _, params := range []string{`{"account_id":6}`, `{"account_id":6,"remove":true,"path":"me.jpg"}`} {
+		if _, err := s.dispatch(t.Context(), "account.avatar", json.RawMessage(params)); err == nil {
+			t.Errorf("account.avatar(%s) succeeded, want a usage error", params)
+		}
+	}
+	if _, err := s.dispatch(t.Context(), "account.avatar", json.RawMessage(`{"account_id":6,"path":"rpc_settings_test.go"}`)); err == nil {
+		t.Error("account.avatar uploaded a file that is not an image")
+	}
+}

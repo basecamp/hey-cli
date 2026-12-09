@@ -21,10 +21,13 @@ hey account autoresponder --message
 hey account autoresponders
 hey account autoresponders --all
 hey account autoresponders --page
+hey account avatar
+hey account avatar --remove
 hey account list
 hey account name
 hey account name-tag
 hey account name-tag --off
+hey account profile
 hey account senders
 hey account senders default
 hey account senders default --last-used
