@@ -76,7 +76,7 @@ func (c *calendarsCommand) run(cmd *cobra.Command, args []string) error {
 			if cal.Owned {
 				owned = "yes"
 			}
-			row := []string{fmt.Sprintf("%d", cal.Id), cal.Name, cal.Kind, owned}
+			row := []string{fmt.Sprintf("%d", cal.Id), cal.Name, string(cal.Kind), owned}
 			if accounts {
 				row = append(row, cal.OwnerEmailAddress)
 			}

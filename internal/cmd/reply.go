@@ -208,10 +208,7 @@ func (c *replyCommand) run(cmd *cobra.Command, args []string) error {
 	}
 	sent, err := replySDK.Entries().CreateReply(ctx, target.EntryID, target.ActingSenderID, target.Subject, message, target.Addressed.To, target.Addressed.CC, target.Addressed.BCC)
 	if err != nil {
-		return apierr.FromSDK(err)
-	}
-	if err := confirmSent(ctx, replySDK, sent); err != nil {
-		return err
+		return sendFailed(err)
 	}
 	summary := sentWithAttachmentsSummary("Reply sent", len(c.attachments))
 	return writeMessageSent(cmd, messageSent{line: summary, summary: summary, thread: threadID}, sent)

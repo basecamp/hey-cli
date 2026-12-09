@@ -127,7 +127,7 @@ func readScreenedClearances(ctx context.Context, cursor string) (pageResult[scre
 func screenedClearanceFor(clearance generated.Clearance) screenedClearance {
 	return screenedClearance{
 		ID:      clearance.Id,
-		Status:  clearance.Status,
+		Status:  string(clearance.Status),
 		Name:    clearance.Petitioner.Name,
 		Email:   clearance.Petitioner.EmailAddress,
 		Decided: formatDate(clearance.UpdatedAt),

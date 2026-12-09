@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -223,10 +222,10 @@ func formatDate(ts time.Time) string {
 // --- Posting topic ID helper ---
 
 // resolvePostingTopicID extracts the topic ID from an SDK Posting. The SDK Posting has
-// no TopicID field, so the thread is read out of its URLs — the one parse of them lives
-// in internal/mail, which is where a posting is described.
+// no TopicID field, so the thread is read out of its URLs, which the SDK resolves — the
+// one reading of them lives in internal/mail, which is where a posting is described.
 func resolvePostingTopicID(p generated.Posting) int64 {
-	return mail.TopicIDOf(p)
+	return mail.TopicIDOf(rootSDK, p)
 }
 
 // --- Calendar helpers ---
@@ -272,17 +271,13 @@ func filterRecordingsByType(resp *generated.CalendarRecordingsResponse, recType 
 	return recordings
 }
 
-// --- Mutation info extraction ---
+// --- Mutation info ---
 
-// extractMutationInfoFromResult extracts mutation info from a typed SDK response
-// by JSON round-tripping to map[string]any, then using the existing extractMutationInfo.
-func extractMutationInfoFromResult(v any) string {
-	if v == nil {
+// recordingMutationInfo is the " (id: N)" a calendar write's confirmation line ends with,
+// read from the recording HEY answered with. Nil answers nothing.
+func recordingMutationInfo(recording *generated.Recording) string {
+	if recording == nil {
 		return ""
 	}
-	data, err := json.Marshal(v)
-	if err != nil {
-		return ""
-	}
-	return extractMutationInfo(data)
+	return fmt.Sprintf(" (id: %d)", recording.Id)
 }

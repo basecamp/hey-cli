@@ -579,6 +579,8 @@ func TestAFailedSendIsNeverRetriedAndStaysClaimed(t *testing.T) {
 	for name, sendErr := range map[string]error{
 		"HEY refused": &hey.Error{HTTPStatus: http.StatusUnprocessableEntity, Message: "sending limit reached"},
 		"no answer":   errors.New("connection reset"),
+		"kept":        &hey.Error{HTTPStatus: http.StatusFound, Message: "HEY did not send entry 5", KeptDraftID: 5},
+		"redirected":  &hey.Error{HTTPStatus: http.StatusFound, Message: "HEY did not send entry 5"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			rig := newSendRig(t)
@@ -636,13 +638,28 @@ func TestTheConfirmationShowsAWholeAddressHoweverLong(t *testing.T) {
 
 func TestADeliveryHEYKeptAsADraftIsntReportedSent(t *testing.T) {
 	rig := newSendRig(t)
-	rig.drafts.sentAs = &generated.SentMessage{Id: 5} // the redirect to the edit page
+	// The SDK's answer to HEY's redirect to the draft's editor.
+	rig.drafts.sendErr = &hey.Error{Code: hey.CodeAPI, Message: "HEY did not send entry 5", HTTPStatus: http.StatusFound, KeptDraftID: 5}
 	session := rig.connect(t, approve, "", false)
 	result := sendDraft(t, session)
 	if !result.IsError || strings.Contains(resultText(t, result), `"sent": true`) {
 		t.Fatalf("a draft HEY kept was reported sent: %s", resultText(t, result))
 	}
 	mustContain(t, resultText(t, result), "kept the draft")
+}
+
+// A send HEY redirected somewhere that names no kept draft is neither sent nor a draft
+// kept: it says HEY didn't confirm it, in HEY's words, never that it may have gone out.
+func TestASendRedirectNamingNoDraftIsNotConfirmed(t *testing.T) {
+	rig := newSendRig(t)
+	rig.drafts.sendErr = &hey.Error{Code: hey.CodeAPI, Message: "HEY did not send entry 5", HTTPStatus: http.StatusFound}
+	session := rig.connect(t, approve, "", false)
+	result := sendDraft(t, session)
+	text := resultText(t, result)
+	if !result.IsError || strings.Contains(text, "may have gone out") || strings.Contains(text, "kept the draft") {
+		t.Fatalf("a redirect naming no draft: %s", text)
+	}
+	mustContain(t, text, "not confirmed sent", "HEY did not send entry 5")
 }
 
 // An attachment goes out as its identity alone, so nothing a model puts in or on its

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/basecamp/hey-cli/internal/apierr"
@@ -14,21 +15,21 @@ import (
 
 // refusingDeliveries answers every delivery the way HEY does when it refuses one — the
 // account has reached its sending limit — in front of a test server that would have
-// delivered it: a 302 to the draft's edit page, whatever the format asked for. That page
-// serves the draft (messages/_message.jbuilder: an id and no thread), and so does its
-// JSON, which is how the command confirms the message is still a draft.
+// delivered it: a 302 to the draft's edit page, whatever the format asked for. The
+// redirect alone names the draft: once a delivery is refused the edit page answers 410
+// here, so a command that followed the redirect, or asked the page whether the message is
+// still a draft, fails these tests.
 func refusingDeliveries(inner http.Handler, draftID int64) http.Handler {
 	edit := fmt.Sprintf("/messages/%d/edit", draftID)
-	draft := fmt.Sprintf(`{"id":%d,"subject":"Board update","content":"<div>Numbers to follow.</div>",`+
-		`"addressed":{"directly":[{"id":7,"name":"Maria Delgado","email_address":"maria@example.com"}]}}`, draftID)
+	var refused atomic.Bool
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case delivering(r):
+			refused.Store(true)
 			w.Header().Set("Location", edit)
 			w.WriteHeader(http.StatusFound)
-		case r.Method == http.MethodGet && (r.URL.Path == edit || r.URL.Path == edit+".json"):
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = io.WriteString(w, draft)
+		case refused.Load() && r.Method == http.MethodGet && (r.URL.Path == edit || r.URL.Path == edit+".json"):
+			w.WriteHeader(http.StatusGone)
 		default:
 			inner.ServeHTTP(w, r)
 		}
@@ -119,36 +120,50 @@ func TestARefusedDeliveryIsNotReportedSent(t *testing.T) {
 	})
 }
 
-// An answer that names an entry and no thread is only taken for a refusal once HEY says
-// the entry is still a draft. One it answers 422 for went out — Undo Send's held ones
-// included — and one whose edit page cannot be read is taken as sent too: reporting a
-// sent message as unsent would have somebody send it twice.
-func TestADeliveryIsReportedSentUnlessHEYConfirmsTheDraft(t *testing.T) {
-	for _, tt := range []struct {
-		name   string
-		status int
-	}{
-		{"went out", http.StatusUnprocessableEntity},
-		{"could not be checked", http.StatusInternalServerError},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			var writes []draftWrite
-			inner := draftLifecycleServer(t, draftEditJSON, &writes)
-			server := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method == http.MethodGet && r.URL.Path == "/messages/2201/edit.json" {
-					w.WriteHeader(tt.status)
-					return
-				}
-				inner.ServeHTTP(w, r)
-			})
-			response, err := runJSONCommand(t, answeringDeliveries(server, `{"id":2201,"subject":"Board update"}`),
-				"compose", "--to", "maria@example.com", "--subject", "Board update", "-m", "Numbers to follow.")
-			if err != nil {
-				t.Fatalf("compose: %v", err)
-			}
-			if response.Summary != "Message sent" {
-				t.Errorf("summary = %q, want the send reported", response.Summary)
-			}
-		})
+// An answer naming an entry and no thread is a send: the SDK follows no redirect from one,
+// so the draft HEY kept can no longer arrive in its place, and the edit page is not asked.
+func TestADeliveryAnswerIsTakenAsSent(t *testing.T) {
+	var writes []draftWrite
+	inner := draftLifecycleServer(t, draftEditJSON, &writes)
+	server := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/messages/2201/edit.json" {
+			t.Errorf("asked the edit page after a send")
+		}
+		inner.ServeHTTP(w, r)
+	})
+	response, err := runJSONCommand(t, answeringDeliveries(server, `{"id":2201,"subject":"Board update"}`),
+		"compose", "--to", "maria@example.com", "--subject", "Board update", "-m", "Numbers to follow.")
+	if err != nil {
+		t.Fatalf("compose: %v", err)
+	}
+	if response.Summary != "Message sent" {
+		t.Errorf("summary = %q, want the send reported", response.Summary)
+	}
+}
+
+// A send HEY redirected somewhere that names no kept draft — a draft send's thread, for a
+// message sent and since trashed — is not a draft to send again: it is the SDK's error, and
+// never not_delivered with a draft guessed.
+func TestASendRedirectNamingNoDraftIsNotCalledKept(t *testing.T) {
+	var writes []draftWrite
+	inner := draftLifecycleServer(t, draftEditJSON, &writes)
+	server := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if delivering(r) {
+			w.Header().Set("Location", "/topics/880")
+			w.WriteHeader(http.StatusFound)
+			return
+		}
+		inner.ServeHTTP(w, r)
+	})
+	_, err := runJSONCommand(t, server, "draft", "send", "12345")
+	var cliErr *apierr.Error
+	if !errors.As(err, &cliErr) {
+		t.Fatalf("err = %v, want the SDK's refusal reported", err)
+	}
+	if cliErr.Code == apierr.CodeNotDelivered || cliErr.Meta["draft_id"] != nil {
+		t.Errorf("error = %+v, want the SDK's error, with no draft named", cliErr)
+	}
+	if !strings.Contains(cliErr.Message, "did not send") {
+		t.Errorf("message = %q, want it to say the message was not sent", cliErr.Message)
 	}
 }

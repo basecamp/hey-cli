@@ -299,6 +299,18 @@ func (s *sender) confirmAndSend(ctx context.Context, draftID int64, rawState str
 	// HEY refuses, so there's no rollback to get wrong (D2.3).
 	sent, err := s.cfg.Drafts.SendDraft(ctx, draftID, snap.content())
 	if err != nil {
+		// HEY refuses a delivery it won't make (usually the account's sending limit) by
+		// keeping the draft and redirecting to its editor. The SDK follows no redirect from
+		// a send, and names the draft it kept (KeptDraftID).
+		if sdkErr := (*hey.Error)(nil); errors.As(err, &sdkErr) && sdkErr.KeptDraftID != 0 {
+			return gateway.ErrorResult("not sent: HEY kept the draft instead of sending it, usually because the account reached its sending limit. hey mcp won't send this draft again for 24 hours; send it from HEY when the limit allows: %s", s.editURL(draftID)), nil
+		}
+		// Any other redirect (the family organizer has to reactivate the account, or a
+		// thread named instead of the draft) is no send HEY confirmed, and nothing says the
+		// message went or stayed: HEY's words, and where to look.
+		if sdkErr := (*hey.Error)(nil); errors.As(err, &sdkErr) && sdkErr.HTTPStatus >= 300 && sdkErr.HTTPStatus < 400 {
+			return gateway.ErrorResult("not confirmed sent: %s. hey mcp won't send this draft again for 24 hours; check the draft in HEY before sending it from there: %s", heyReason(err), s.editURL(draftID)), nil
+		}
 		if refusedByHEY(err) {
 			return gateway.ErrorResult("HEY refused the send: %s. The draft is still a draft, and hey mcp won't send it again for 24 hours; send it from HEY: %s", heyReason(err), s.editURL(draftID)), nil
 		}
@@ -306,16 +318,6 @@ func (s *sender) confirmAndSend(ctx context.Context, draftID int64, rawState str
 			return answer, nil
 		}
 		return gateway.ErrorResult("the send may have gone out: %s. %s", heyReason(err), sentNext), nil
-	}
-
-	// HEY refuses a delivery it won't make (usually the account's sending limit) by
-	// keeping the draft and redirecting to its edit page, which reads as a message with
-	// an id and no thread. Only an edit page served says it's still a draft (as
-	// mail.ConfirmDelivered reads it for hey draft send).
-	if sent != nil && sent.Id != 0 && sent.TopicId == 0 {
-		if edit, editErr := s.cfg.Drafts.GetEdit(ctx, sent.Id); editErr == nil && edit != nil {
-			return gateway.ErrorResult("not sent: HEY kept the draft instead of sending it, usually because the account reached its sending limit. hey mcp won't send this draft again for 24 hours; send it from HEY when the limit allows: %s", s.editURL(draftID)), nil
-		}
 	}
 
 	result := map[string]any{"sent": true, "draft_id": draftID, "note": "Sent through HEY's undo window. The person approved it in this app."}

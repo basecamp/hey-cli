@@ -294,7 +294,7 @@
         }
       ],
       "idempotent": false,
-      "no_redirect": false,
+      "no_redirect": true,
       "open_world": true,
       "readonly": false,
       "retry": {
@@ -322,7 +322,7 @@
         }
       ],
       "idempotent": false,
-      "no_redirect": false,
+      "no_redirect": true,
       "open_world": true,
       "readonly": false,
       "retry": {
@@ -1764,10 +1764,10 @@
       "untrusted_content": false
     },
     "MarkEntrySpam": {
-      "destructive": false,
-      "idempotent": true,
-      "no_redirect": false,
-      "open_world": false,
+      "destructive": true,
+      "idempotent": false,
+      "no_redirect": true,
+      "open_world": true,
       "readonly": false,
       "retry": {
         "backoff": "exponential",
@@ -1837,9 +1837,9 @@
     },
     "MarkTopicHam": {
       "destructive": false,
-      "idempotent": true,
+      "idempotent": false,
       "no_redirect": false,
-      "open_world": false,
+      "open_world": true,
       "readonly": false,
       "retry": {
         "backoff": "exponential",
@@ -2030,7 +2030,7 @@
     "RenameTopic": {
       "destructive": false,
       "idempotent": true,
-      "no_redirect": false,
+      "no_redirect": true,
       "open_world": false,
       "readonly": false,
       "retry": {
@@ -2047,9 +2047,9 @@
     },
     "RestoreEntry": {
       "destructive": false,
-      "idempotent": true,
-      "no_redirect": false,
-      "open_world": false,
+      "idempotent": false,
+      "no_redirect": true,
+      "open_world": true,
       "readonly": false,
       "retry": {
         "backoff": "exponential",
@@ -2065,9 +2065,9 @@
     },
     "RestoreTopic": {
       "destructive": false,
-      "idempotent": true,
+      "idempotent": false,
       "no_redirect": false,
-      "open_world": false,
+      "open_world": true,
       "readonly": false,
       "retry": {
         "backoff": "exponential",
@@ -2541,7 +2541,7 @@
         }
       ],
       "idempotent": false,
-      "no_redirect": false,
+      "no_redirect": true,
       "open_world": true,
       "readonly": false,
       "retry": {

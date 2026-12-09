@@ -62,7 +62,7 @@ func TestEventsAddTimedEvent(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
-		_, _ = io.WriteString(w, `{"id":4821,"title":"Design review","type":"CalendarEvent"}`)
+		_, _ = io.WriteString(w, `{"id":4821,"type":"Calendar::Event","title":"Design review"}`)
 	}),
 		"event", "add", "Design review", "--calendar", "9",
 		"--starts-on", "2026-09-02", "--start-time", "14:00", "--end-time", "15:00",
@@ -122,7 +122,7 @@ func TestEventsAddWithoutATimeIsAllDay(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
-		_, _ = io.WriteString(w, `{"id":4822,"title":"Sarah's birthday"}`)
+		_, _ = io.WriteString(w, `{"id":4822,"type":"Calendar::Event","title":"Sarah's birthday"}`)
 	}), "event", "add", "Sarah's birthday", "--calendar", "9", "--starts-on", "2026-09-02")
 	if err != nil {
 		t.Fatalf("execute events add: %v", err)
@@ -137,7 +137,7 @@ func TestEventsAddDefaultsTheEndTime(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
-		_, _ = io.WriteString(w, `{"id":4823,"title":"Standup"}`)
+		_, _ = io.WriteString(w, `{"id":4823,"type":"Calendar::Event","title":"Standup"}`)
 	}), "event", "add", "Standup", "--calendar", "9", "--starts-on", "2026-09-02", "--start-time", "09:15", "--time-zone", "America/Chicago")
 	if err != nil {
 		t.Fatalf("execute events add: %v", err)
@@ -161,7 +161,7 @@ func TestEventsAddRepeatsAndReminds(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
-		_, _ = io.WriteString(w, `{"id":4824,"title":"Standup"}`)
+		_, _ = io.WriteString(w, `{"id":4824,"type":"Calendar::Event","title":"Standup"}`)
 	}),
 		"event", "add", "Standup", "--calendar", "9", "--start-time", "09:15", "--time-zone", "America/Chicago",
 		"--repeat", "every_weekday", "--repeat-times", "20", "--remind", "1d", "--remind", "1h")
@@ -190,7 +190,7 @@ func TestEventsAddFilesOnHEYsDefaultCalendar(t *testing.T) {
 				t.Errorf("calendar_id = %q, want 1105, the first ordinary calendar the reader owns", got)
 			}
 			w.WriteHeader(http.StatusCreated)
-			_, _ = io.WriteString(w, `{"id":4825,"title":"Design review"}`)
+			_, _ = io.WriteString(w, `{"id":4825,"type":"Calendar::Event","title":"Design review"}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -231,7 +231,7 @@ func TestEventsEditKeepsWhatItWasNotAskedToChange(t *testing.T) {
 		case r.URL.Path == "/calendars.json":
 			_, _ = io.WriteString(w, `{"calendars":[{"calendar":{"id":9,"name":"Work","owned":true}}]}`)
 		case r.URL.Path == "/calendars/9/recordings.json":
-			_, _ = io.WriteString(w, `{"Calendar::Event":[{"id":4821,"title":"Design review","starts_at":"2026-09-02T12:00:00Z","ends_at":"2026-09-02T13:00:00Z","starts_at_time_zone":"Europe/Zagreb","ends_at_time_zone":"Europe/Zagreb","description":"Bring the roadmap","location":"Studio, 3rd floor","url":"https://meet.example.com/design","attached_entry":{"id":551},"reminders":[{"duration":600}]}]}`)
+			_, _ = io.WriteString(w, `{"Calendar::Event":[{"id":4821,"type":"Calendar::Event","title":"Design review","starts_at":"2026-09-02T12:00:00Z","ends_at":"2026-09-02T13:00:00Z","starts_at_time_zone":"Europe/Zagreb","ends_at_time_zone":"Europe/Zagreb","description":"Bring the roadmap","location":"Studio, 3rd floor","url":"https://meet.example.com/design","attached_entry":{"id":551},"reminders":[{"duration":600}]}]}`)
 		case r.Method == http.MethodPatch && r.URL.Path == "/calendar/events/4821.json":
 			form := eventForm(t, r)
 			if got := form.Get("calendar_event[summary]"); got != "Design review (moved)" {
@@ -267,7 +267,7 @@ func TestEventsEditKeepsWhatItWasNotAskedToChange(t *testing.T) {
 			if got := form["calendar_event[attendance_email_addresses][]"]; got != nil {
 				t.Errorf("attendees = %v, want none submitted", got)
 			}
-			_, _ = io.WriteString(w, `{"id":4821,"title":"Design review (moved)"}`)
+			_, _ = io.WriteString(w, `{"id":4821,"type":"Calendar::Event","title":"Design review (moved)"}`)
 		default:
 			t.Errorf("unexpected request = %s %s", r.Method, r.URL.Path)
 			http.NotFound(w, r)
@@ -286,7 +286,7 @@ func TestEventsEditAllDayEventOmitsClockTimes(t *testing.T) {
 		case r.URL.Path == "/calendars.json":
 			_, _ = io.WriteString(w, `{"calendars":[{"calendar":{"id":9,"name":"Work","owned":true}}]}`)
 		case r.URL.Path == "/calendars/9/recordings.json":
-			_, _ = io.WriteString(w, `{"Calendar::Event":[{"id":4821,"title":"Sarah's birthday","all_day":true,"starts_at":"2026-09-02T00:00:00Z","ends_at":"2026-09-02T00:00:00Z"}]}`)
+			_, _ = io.WriteString(w, `{"Calendar::Event":[{"id":4821,"type":"Calendar::Event","title":"Sarah's birthday","all_day":true,"starts_at":"2026-09-02T00:00:00Z","ends_at":"2026-09-02T00:00:00Z"}]}`)
 		case r.Method == http.MethodPatch && r.URL.Path == "/calendar/events/4821.json":
 			form := eventForm(t, r)
 			for _, field := range []string{
@@ -297,7 +297,7 @@ func TestEventsEditAllDayEventOmitsClockTimes(t *testing.T) {
 					t.Errorf("%s was sent as %q, want it left out", field, form.Get(field))
 				}
 			}
-			_, _ = io.WriteString(w, `{"id":4821,"title":"Sarah's birthday (edited)","all_day":true}`)
+			_, _ = io.WriteString(w, `{"id":4821,"type":"Calendar::Event","title":"Sarah's birthday (edited)","all_day":true}`)
 		default:
 			t.Errorf("unexpected request = %s %s", r.Method, r.URL.Path)
 			http.NotFound(w, r)
@@ -324,12 +324,12 @@ func TestEventsEditReadsTheDayItIsGiven(t *testing.T) {
 			if got := r.URL.Query().Get("ends_on"); got != "2026-09-03" {
 				t.Errorf("ends_on = %q, want the day after so a timed event is inside the window", got)
 			}
-			_, _ = io.WriteString(w, `{"Calendar::Event":[{"id":4821,"title":"Design review","all_day":true,"starts_at":"2026-09-02T00:00:00Z","ends_at":"2026-09-02T00:00:00Z"}]}`)
+			_, _ = io.WriteString(w, `{"Calendar::Event":[{"id":4821,"type":"Calendar::Event","title":"Design review","all_day":true,"starts_at":"2026-09-02T00:00:00Z","ends_at":"2026-09-02T00:00:00Z"}]}`)
 		case r.Method == http.MethodPatch:
 			if got := eventForm(t, r).Get("calendar_event[location]"); got != "Studio, 3rd floor" {
 				t.Errorf("location = %q", got)
 			}
-			_, _ = io.WriteString(w, `{"id":4821,"title":"Design review"}`)
+			_, _ = io.WriteString(w, `{"id":4821,"type":"Calendar::Event","title":"Design review"}`)
 		default:
 			t.Errorf("unexpected request = %s %s", r.Method, r.URL.Path)
 			http.NotFound(w, r)
@@ -351,7 +351,7 @@ func TestEventsEditMovesTheEventToAnotherCalendar(t *testing.T) {
 			_, _ = io.WriteString(w, `{"calendars":[{"calendar":{"id":12,"name":"Nina","owned":true}},{"calendar":{"id":9,"name":"Elena","owned":true}}]}`)
 		case r.URL.Path == "/calendars/9/recordings.json":
 			read = append(read, r.URL.Path)
-			_, _ = io.WriteString(w, `{"Calendar::Event":[{"id":4821,"title":"Parent-teacher conference","starts_at":"2026-10-01T15:00:00Z","ends_at":"2026-10-01T15:30:00Z","calendar":{"id":9}}]}`)
+			_, _ = io.WriteString(w, `{"Calendar::Event":[{"id":4821,"type":"Calendar::Event","title":"Parent-teacher conference","starts_at":"2026-10-01T15:00:00Z","ends_at":"2026-10-01T15:30:00Z","calendar":{"id":9}}]}`)
 		case r.URL.Path == "/calendars/12/recordings.json":
 			read = append(read, r.URL.Path)
 			_, _ = io.WriteString(w, `{}`)
@@ -363,7 +363,7 @@ func TestEventsEditMovesTheEventToAnotherCalendar(t *testing.T) {
 			if got := form.Get("calendar_event[summary]"); got != "Parent-teacher conference" {
 				t.Errorf("summary = %q, want the title kept", got)
 			}
-			_, _ = io.WriteString(w, `{"id":4821,"title":"Parent-teacher conference","calendar":{"id":12}}`)
+			_, _ = io.WriteString(w, `{"id":4821,"type":"Calendar::Event","title":"Parent-teacher conference","calendar":{"id":12}}`)
 		default:
 			t.Errorf("unexpected request = %s %s", r.Method, r.URL.Path)
 			http.NotFound(w, r)
@@ -389,11 +389,11 @@ func TestEventsEditSaysSoWhenHEYKeepsTheEventWhereItWas(t *testing.T) {
 		case r.URL.Path == "/calendars.json":
 			_, _ = io.WriteString(w, `{"calendars":[{"calendar":{"id":9,"name":"Elena","owned":true}},{"calendar":{"id":12,"name":"Family","owned":true}}]}`)
 		case r.URL.Path == "/calendars/9/recordings.json":
-			_, _ = io.WriteString(w, `{"Calendar::Event":[{"id":4821,"title":"Swim meet","starts_at":"2026-10-03T08:00:00Z","ends_at":"2026-10-03T11:00:00Z","calendar":{"id":9}}]}`)
+			_, _ = io.WriteString(w, `{"Calendar::Event":[{"id":4821,"type":"Calendar::Event","title":"Swim meet","starts_at":"2026-10-03T08:00:00Z","ends_at":"2026-10-03T11:00:00Z","calendar":{"id":9}}]}`)
 		case r.URL.Path == "/calendars/12/recordings.json":
 			_, _ = io.WriteString(w, `{}`)
 		case r.Method == http.MethodPatch && r.URL.Path == "/calendar/events/4821.json":
-			_, _ = io.WriteString(w, `{"id":4821,"title":"Swim meet","calendar":{"id":9}}`)
+			_, _ = io.WriteString(w, `{"id":4821,"type":"Calendar::Event","title":"Swim meet","calendar":{"id":9}}`)
 		default:
 			t.Errorf("unexpected request = %s %s", r.Method, r.URL.Path)
 			http.NotFound(w, r)
@@ -421,7 +421,7 @@ func TestEventsEditReadsAMoveBackWhenHEYDoesNotSayWhereTheEventIs(t *testing.T) 
 		t.Run(tt.name, func(t *testing.T) {
 			moved := false
 			event := func(calendar string) string {
-				return `{"Calendar::Event":[{"id":4821,"title":"Swim meet","starts_at":"2026-10-03T08:00:00Z","ends_at":"2026-10-03T11:00:00Z","calendar":{"id":` + calendar + `}}]}`
+				return `{"Calendar::Event":[{"id":4821,"type":"Calendar::Event","title":"Swim meet","starts_at":"2026-10-03T08:00:00Z","ends_at":"2026-10-03T11:00:00Z","calendar":{"id":` + calendar + `}}]}`
 			}
 			_, err := runJSONCommand(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
@@ -442,7 +442,7 @@ func TestEventsEditReadsAMoveBackWhenHEYDoesNotSayWhereTheEventIs(t *testing.T) 
 					_, _ = io.WriteString(w, `{}`)
 				case r.Method == http.MethodPatch && r.URL.Path == "/calendar/events/4821.json":
 					moved = true
-					_, _ = io.WriteString(w, `{"id":4821}`)
+					_, _ = io.WriteString(w, `{"id":4821,"type":"Calendar::Event"}`)
 				default:
 					t.Errorf("unexpected request = %s %s", r.Method, r.URL.Path)
 					http.NotFound(w, r)
@@ -475,15 +475,15 @@ func TestEventsEditReadsAMoveBackAroundBothDays(t *testing.T) {
 		case r.URL.Path == "/calendars.json":
 			_, _ = io.WriteString(w, `{"calendars":[{"calendar":{"id":9,"name":"Elena","owned":true}},{"calendar":{"id":12,"name":"Nina","owned":true}}]}`)
 		case r.URL.Path == "/calendars/9/recordings.json" && !moved:
-			_, _ = io.WriteString(w, `{"Calendar::Event":[{"id":4821,"title":"School trip","all_day":true,"starts_at":"2026-10-03T00:00:00Z","ends_at":"2026-10-03T00:00:00Z","calendar":{"id":9}}]}`)
+			_, _ = io.WriteString(w, `{"Calendar::Event":[{"id":4821,"type":"Calendar::Event","title":"School trip","all_day":true,"starts_at":"2026-10-03T00:00:00Z","ends_at":"2026-10-03T00:00:00Z","calendar":{"id":9}}]}`)
 		case r.URL.Path == "/calendars/9/recordings.json":
 			window = []string{r.URL.Query().Get("starts_on"), r.URL.Query().Get("ends_on")}
 			_, _ = io.WriteString(w, `{}`)
 		case r.URL.Path == "/calendars/12/recordings.json" && moved:
-			_, _ = io.WriteString(w, `{"Calendar::Event":[{"id":4821,"title":"School trip","all_day":true,"starts_at":"2026-10-10T00:00:00Z","ends_at":"2026-10-10T00:00:00Z","calendar":{"id":12}}]}`)
+			_, _ = io.WriteString(w, `{"Calendar::Event":[{"id":4821,"type":"Calendar::Event","title":"School trip","all_day":true,"starts_at":"2026-10-10T00:00:00Z","ends_at":"2026-10-10T00:00:00Z","calendar":{"id":12}}]}`)
 		case r.Method == http.MethodPatch && r.URL.Path == "/calendar/events/4821.json":
 			moved = true
-			_, _ = io.WriteString(w, `{"id":4821}`)
+			_, _ = io.WriteString(w, `{"id":4821,"type":"Calendar::Event"}`)
 		default:
 			t.Errorf("unexpected request = %s %s", r.Method, r.URL.Path)
 			http.NotFound(w, r)
@@ -507,12 +507,12 @@ func TestEventsEditKeepsTheCodeOfAFailedReadBack(t *testing.T) {
 		case r.URL.Path == "/calendars.json":
 			_, _ = io.WriteString(w, `{"calendars":[{"calendar":{"id":9,"name":"Elena","owned":true}}]}`)
 		case r.URL.Path == "/calendars/9/recordings.json" && !moved:
-			_, _ = io.WriteString(w, `{"Calendar::Event":[{"id":4821,"title":"Swim meet","all_day":true,"starts_at":"2026-10-03T00:00:00Z","ends_at":"2026-10-03T00:00:00Z","calendar":{"id":9}}]}`)
+			_, _ = io.WriteString(w, `{"Calendar::Event":[{"id":4821,"type":"Calendar::Event","title":"Swim meet","all_day":true,"starts_at":"2026-10-03T00:00:00Z","ends_at":"2026-10-03T00:00:00Z","calendar":{"id":9}}]}`)
 		case r.URL.Path == "/calendars/9/recordings.json":
 			http.NotFound(w, r)
 		case r.Method == http.MethodPatch && r.URL.Path == "/calendar/events/4821.json":
 			moved = true
-			_, _ = io.WriteString(w, `{"id":4821}`)
+			_, _ = io.WriteString(w, `{"id":4821,"type":"Calendar::Event"}`)
 		default:
 			t.Errorf("unexpected request = %s %s", r.Method, r.URL.Path)
 			http.NotFound(w, r)
@@ -537,9 +537,9 @@ func TestEventsEditStopsAtTheCalendarTheEventIsOn(t *testing.T) {
 		case r.URL.Path == "/calendars.json":
 			_, _ = io.WriteString(w, `{"calendars":[{"calendar":{"id":9,"name":"Elena","owned":true}},{"calendar":{"id":12,"name":"Nina","owned":true}}]}`)
 		case r.URL.Path == "/calendars/9/recordings.json":
-			_, _ = io.WriteString(w, `{"Calendar::Event":[{"id":4821,"title":"Swim meet","all_day":true,"starts_at":"2026-10-03T00:00:00Z","ends_at":"2026-10-03T00:00:00Z","calendar":{"id":9}}]}`)
+			_, _ = io.WriteString(w, `{"Calendar::Event":[{"id":4821,"type":"Calendar::Event","title":"Swim meet","all_day":true,"starts_at":"2026-10-03T00:00:00Z","ends_at":"2026-10-03T00:00:00Z","calendar":{"id":9}}]}`)
 		case r.Method == http.MethodPatch && r.URL.Path == "/calendar/events/4821.json":
-			_, _ = io.WriteString(w, `{"id":4821,"title":"Swim meet (moved)","calendar":{"id":9}}`)
+			_, _ = io.WriteString(w, `{"id":4821,"type":"Calendar::Event","title":"Swim meet (moved)","calendar":{"id":9}}`)
 		default:
 			t.Errorf("unexpected request = %s %s", r.Method, r.URL.Path)
 			http.NotFound(w, r)
@@ -560,7 +560,7 @@ func TestEventsEditNamesTheCalendarHEYWillNotFileOn(t *testing.T) {
 		case r.URL.Path == "/calendars.json":
 			_, _ = io.WriteString(w, `{"calendars":[{"calendar":{"id":9,"name":"Elena","owned":true}},{"calendar":{"id":14,"name":"US Holidays","owned":true,"external":true}}]}`)
 		case r.URL.Path == "/calendars/9/recordings.json":
-			_, _ = io.WriteString(w, `{"Calendar::Event":[{"id":4821,"title":"Swim meet","starts_at":"2026-10-03T08:00:00Z","ends_at":"2026-10-03T11:00:00Z","calendar":{"id":9}}]}`)
+			_, _ = io.WriteString(w, `{"Calendar::Event":[{"id":4821,"type":"Calendar::Event","title":"Swim meet","starts_at":"2026-10-03T08:00:00Z","ends_at":"2026-10-03T11:00:00Z","calendar":{"id":9}}]}`)
 		case r.URL.Path == "/calendars/14/recordings.json":
 			_, _ = io.WriteString(w, `{}`)
 		case r.Method == http.MethodPatch && r.URL.Path == "/calendar/events/4821.json":

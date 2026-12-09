@@ -1,14 +1,12 @@
 package cmd
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"maps"
 	"strings"
 
 	"github.com/basecamp/hey-sdk/go/pkg/generated"
-	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
 	"github.com/spf13/cobra"
 
 	"github.com/basecamp/hey-cli/internal/apierr"
@@ -16,13 +14,13 @@ import (
 	"github.com/basecamp/hey-cli/internal/output"
 )
 
-// confirmSent checks that HEY delivered the message it answered for, through the client
-// that sent it (mail.ConfirmDelivered), and turns a refusal into the CLI's error for it:
-// not_delivered, naming the draft HEY kept and the command that sends it. Every command
-// that delivers a message asks this before confirming it.
-func confirmSent(ctx context.Context, client *hey.Client, sent *generated.SentMessage) error {
+// sendFailed is the CLI's error for a send that failed. A send HEY refused and kept as a
+// draft (mail.NotDelivered) is not_delivered, naming the draft and the command that sends
+// it; any other is the SDK's error. Every command that delivers a message reports its
+// send's error through this.
+func sendFailed(err error) error {
 	var refused *mail.NotDeliveredError
-	if err := mail.ConfirmDelivered(ctx, client, sent); errors.As(err, &refused) {
+	if errors.As(mail.NotDelivered(err), &refused) {
 		return &apierr.Error{
 			Code:    apierr.CodeNotDelivered,
 			Message: refused.Error(),
@@ -30,7 +28,7 @@ func confirmSent(ctx context.Context, client *hey.Client, sent *generated.SentMe
 			Meta:    map[string]any{"draft_id": refused.DraftID},
 		}
 	}
-	return nil
+	return apierr.FromSDK(err)
 }
 
 // messageSent is how a command confirms a delivery, before HEY's answer is added to it.

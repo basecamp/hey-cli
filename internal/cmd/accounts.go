@@ -201,8 +201,8 @@ func linkedAccountList(identity *generated.Identity, selected string) []accountL
 			ID:      id,
 			Name:    account.Name,
 			Email:   linkedAccountEmail(identity.AllUsers, account.Id),
-			Purpose: account.Purpose,
-			Status:  account.Status,
+			Purpose: string(account.Purpose),
+			Status:  string(account.Status),
 			Active:  selected == id,
 		})
 	}
@@ -210,8 +210,9 @@ func linkedAccountList(identity *generated.Identity, selected string) []accountL
 }
 
 func linkedAccountAccessible(account generated.Account) bool {
-	return account.Status == "active" ||
-		(account.Status == "inactive" && (account.Purpose == "work" || account.Purpose == "domains"))
+	return account.Status == generated.AccountStatusActive ||
+		(account.Status == generated.AccountStatusInactive &&
+			(account.Purpose == generated.AccountPurposeWork || account.Purpose == generated.AccountPurposeDomains))
 }
 
 func linkedAccountEmail(users []generated.User, accountID int64) string {

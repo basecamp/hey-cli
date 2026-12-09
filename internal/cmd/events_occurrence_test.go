@@ -71,7 +71,7 @@ func occurrenceServer(t *testing.T, date, day, firstDay string, onPatch func(t *
 		case r.Method == http.MethodPatch && r.URL.Path == "/calendar/events/4821/occurrences/"+date+".json":
 			writes.Add(1)
 			onPatch(t, eventForm(t, r))
-			_, _ = io.WriteString(w, `{"id":9001,"parent_id":4821,"occurrence_id":"4821_`+date+`","title":"Design review (moved)"}`)
+			_, _ = io.WriteString(w, `{"id":9001,"type":"Calendar::Event","parent_id":4821,"occurrence_id":"4821_`+date+`","title":"Design review (moved)"}`)
 		default:
 			t.Errorf("unexpected request = %s %s", r.Method, r.URL)
 			http.NotFound(w, r)
@@ -183,6 +183,51 @@ func TestEventsEditOccurrenceFutureChangesTheDaysFromThisOneOn(t *testing.T) {
 	}
 	if response.Summary != "Occurrence and the following updated" {
 		t.Errorf("summary = %q", response.Summary)
+	}
+}
+
+// An edit from a day not yet written out, applied to it and the days after, is answered with
+// that day as HEY built it to look up: never saved, so with no id. HEY made the edit before it
+// answered, so it is reported made, with no recording to show, never as a failure that
+// invites the edit again.
+func TestEventsEditOccurrenceFutureAnsweredWithNoIDIsMade(t *testing.T) {
+	handler, _ := occurrenceServer(t, "2026-09-15",
+		`{"Calendar::Event":[`+occurrenceSeriesJSON+`]}`,
+		`{"Calendar::Countdown":[`+occurrenceCountdownJSON+`]}`,
+		func(*testing.T, url.Values) {})
+	for name, answer := range map[string]func(http.ResponseWriter){
+		"no id": func(w http.ResponseWriter) {
+			_, _ = io.WriteString(w, `{"id":null,"type":"Calendar::Event","parent_id":4821,"occurrence_id":"4821_2026-09-15","title":"Design review"}`)
+		},
+		"body broken off": func(w http.ResponseWriter) {
+			w.Header().Set("Content-Length", "4096")
+			_, _ = io.WriteString(w, `{"id":9001,"type":"Calendar::Ev`)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			patched := 0
+			answered := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPatch {
+					patched++
+					answer(w)
+					return
+				}
+				handler.ServeHTTP(w, r)
+			})
+
+			response, err := runJSONCommand(t, answered,
+				"event", "edit", "4821", "--occurrence", "4821_2026-09-15", "--apply-to", "future",
+				"--repeat", "every_other_week", "--repeat-times", "3", "--allow-plain-notes")
+			if err != nil {
+				t.Fatalf("execute occurrence edit: %v", err)
+			}
+			if patched != 1 {
+				t.Errorf("patched %d times, want once", patched)
+			}
+			if response.Summary != "Occurrence and the following updated" {
+				t.Errorf("summary = %q", response.Summary)
+			}
+		})
 	}
 }
 
@@ -690,7 +735,7 @@ func TestEventsEditWholeSeriesIsUnchangedByTheOccurrenceFlags(t *testing.T) {
 			if got := form.Get("calendar_event[description]"); got != "Bring the roadmap" {
 				t.Errorf("description = %q, want the notes sent back", got)
 			}
-			_, _ = io.WriteString(w, `{"id":4821,"title":"Design review (moved)"}`)
+			_, _ = io.WriteString(w, `{"id":4821,"type":"Calendar::Event","title":"Design review (moved)"}`)
 		default:
 			t.Errorf("unexpected request = %s %s", r.Method, r.URL)
 			http.NotFound(w, r)
@@ -733,7 +778,7 @@ func recordingsServer(t *testing.T, calendars string, reads map[string]string, p
 		case r.Method == http.MethodPatch && r.URL.Path == patchPath:
 			writes.Add(1)
 			onPatch(t, eventForm(t, r))
-			_, _ = io.WriteString(w, `{"id":9001,"parent_id":4821}`)
+			_, _ = io.WriteString(w, `{"id":9001,"type":"Calendar::Event","parent_id":4821}`)
 		default:
 			t.Errorf("unexpected request = %s %s", r.Method, r.URL)
 			http.NotFound(w, r)

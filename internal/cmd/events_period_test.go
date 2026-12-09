@@ -188,7 +188,7 @@ func TestEventsWeekPrefersRealizedDaysOwnCountdown(t *testing.T) {
 			response, err := runJSONCommand(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				_, _ = io.WriteString(w, `{"kind":"week","recordings":{`+
-					`"Calendar::Event":[{"id":9001,"parent_id":204,"occurrence_id":"204_2026-09-28",`+
+					`"Calendar::Event":[{"id":9001,"type":"Calendar::Event","parent_id":204,"occurrence_id":"204_2026-09-28",`+
 					`"title":"Design review","starts_at":"2026-09-28T19:00:00Z","ends_at":"2026-09-28T20:00:00Z","type":"Calendar::Event"}],`+
 					`"Calendar::Countdown":[`+tt.countdowns+`]}}`)
 			}), "event", "week", "2026-09-28")

@@ -87,10 +87,10 @@ func TestCollectionCommand(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("X-Total-Count", "2")
-		_, _ = io.WriteString(w, `{"id":12,"name":"Kitchen remodel","postings":[
+		_, _ = io.WriteString(w, servedFrom(r, `{"id":12,"name":"Kitchen remodel","postings":[
 			{"id":101,"kind":"topic","summary":"Cabinet estimate","app_url":"https://app.hey.com/topics/501","creator":{"name":"Jane Doe"},"created_at":"2026-08-20T09:30:00Z"},
 			{"id":102,"kind":"topic","summary":"Tile samples"}
-		]}`)
+		]}`))
 	}), "collection", "12", "--page", "current-cursor", "--limit", "1")
 	if err != nil {
 		t.Fatalf("execute collection: %v", err)
@@ -175,10 +175,10 @@ func TestCollectionCommandOutputFormats(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("X-Total-Count", "2")
-		_, _ = io.WriteString(w, `{"id":12,"name":"Kitchen remodel","postings":[
+		_, _ = io.WriteString(w, servedFrom(r, `{"id":12,"name":"Kitchen remodel","postings":[
 			{"id":101,"kind":"topic","summary":"Cabinet estimate","app_url":"https://app.hey.com/topics/501","creator":{"name":"Jane Doe"}},
 			{"id":102,"kind":"topic","summary":"Tile samples","app_url":"https://app.hey.com/topics/502"}
-		]}`)
+		]}`))
 	})
 
 	ids, err := runFormattedCommand(t, handler, []string{"--ids-only"}, "collection", "12")
@@ -300,7 +300,7 @@ func TestCollectionMutationCommands(t *testing.T) {
 					return
 				}
 				tt.check(t, r)
-				w.WriteHeader(http.StatusNoContent)
+				heyFormAnswer(w, r)
 			}), tt.args...)
 			if err != nil {
 				t.Fatalf("execute mutation: %v", err)
@@ -316,7 +316,7 @@ func TestCollectionMutationHandlesMultipleTopics(t *testing.T) {
 	var paths []string
 	response, err := runJSONCommand(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		paths = append(paths, r.URL.Path+"?"+r.URL.RawQuery)
-		w.WriteHeader(http.StatusNoContent)
+		heyFormAnswer(w, r)
 	}), "collection", "add", "501", "502", "--to", "12")
 	if err != nil {
 		t.Fatalf("execute add: %v", err)
@@ -368,7 +368,7 @@ func TestCollectionCreateOmitsUnselectedAccount(t *testing.T) {
 			t.Fatal(err)
 		}
 		form = r.Form
-		w.WriteHeader(http.StatusNoContent)
+		heyFormAnswer(w, r)
 	}), "collection", "create", "Kitchen remodel")
 	if err != nil {
 		t.Fatalf("execute create: %v", err)

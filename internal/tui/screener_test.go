@@ -15,6 +15,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/basecamp/hey-sdk/go/pkg/generated"
 	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
 
 	"github.com/basecamp/hey-cli/internal/apierr"
@@ -900,5 +901,31 @@ func TestScreenerShiftFTogglesEmphaticNo(t *testing.T) {
 	view.HandleContentKey(keyPress("F"))
 	if strings.Contains(plainText(view.screenQuestion()), "Fuck no!") {
 		t.Errorf("Shift+F should toggle back to No: %q", view.screenQuestion())
+	}
+}
+
+func TestScreenedRowColorsOnlyTheDecisionsItKnows(t *testing.T) {
+	for status, want := range map[generated.ClearanceStatus][2]bool{
+		hey.ClearanceApproved: {true, false},
+		hey.ClearanceDenied:   {false, true},
+		"punting":             {false, false},
+	} {
+		row := screenedScreenerRow(generated.Clearance{Status: status})
+		if got := [2]bool{row.approved, row.denied}; got != want {
+			t.Errorf("status %q: approved, denied = %v, want %v", status, got, want)
+		}
+	}
+}
+
+func TestScreenedLabelNamesAStatusItDoesNotKnow(t *testing.T) {
+	for status, want := range map[generated.ClearanceStatus]string{
+		hey.ClearanceApproved: "Screened in",
+		hey.ClearanceDenied:   "Screened out",
+		"punting":             "punting",
+		"held\x1b[31m":        "held",
+	} {
+		if got := screenedLabel(status); got != want {
+			t.Errorf("screenedLabel(%q) = %q, want %q", status, got, want)
+		}
 	}
 }

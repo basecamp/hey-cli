@@ -55,7 +55,7 @@ type screenerRowsAppendedMsg struct {
 type screenerDecisionDoneMsg struct {
 	clearanceID int64
 	name        string
-	status      string
+	status      generated.ClearanceStatus
 	err         error
 }
 
@@ -91,6 +91,7 @@ type screenerRow struct {
 	summary  string // excerpt of what they sent; pending rows only
 	trailing string // when they wrote, or the decision and when it was made
 	verdict  string // the decision alone ("Screened in"), a prefix of trailing; empty while pending
+	approved bool   // the decision was to screen them in
 	denied   bool   // the decision was to screen them out
 }
 
@@ -631,7 +632,7 @@ func (v *screenerView) requestScreened() tea.Cmd {
 	return v.fetchScreened(v.requestID)
 }
 
-func (v *screenerView) screen(status string) tea.Cmd {
+func (v *screenerView) screen(status generated.ClearanceStatus) tea.Cmd {
 	if v.tab != screenerPendingTab {
 		return nil
 	}
@@ -644,7 +645,7 @@ func (v *screenerView) screen(status string) tea.Cmd {
 
 // screenRow answers Yes or No for one sender: the one under the cursor, or the one open
 // in the preview.
-func (v *screenerView) screenRow(row screenerRow, status string) tea.Cmd {
+func (v *screenerView) screenRow(row screenerRow, status generated.ClearanceStatus) tea.Cmd {
 	clearanceID, name := row.id, screenerRowName(row)
 	v.mutations++
 	v.notice = ""
@@ -824,6 +825,7 @@ func screenedScreenerRow(clearance generated.Clearance) screenerRow {
 		email:    terminal.SanitizeLine(clearance.Petitioner.EmailAddress),
 		trailing: trailing,
 		verdict:  verdict,
+		approved: clearance.Status == hey.ClearanceApproved,
 		denied:   clearance.Status == hey.ClearanceDenied,
 	}
 }
@@ -841,14 +843,20 @@ func clearanceEntryParts(clearance generated.Clearance) (subject, summary string
 
 // screenedLabel is the decision as the history list titles it; screenedVerb is
 // the same decision mid-sentence, as the toast speaks it ("Jane screened in").
-func screenedLabel(status string) string {
-	if status == hey.ClearanceDenied {
+// ClearanceStatus is an open enum, so a status HEY adds later is shown as HEY
+// named it, sanitized, rather than read as a decision it may not be.
+func screenedLabel(status generated.ClearanceStatus) string {
+	switch status {
+	case hey.ClearanceDenied:
 		return "Screened out"
+	case hey.ClearanceApproved:
+		return "Screened in"
+	default:
+		return terminal.SanitizeLine(string(status))
 	}
-	return "Screened in"
 }
 
-func screenedVerb(status string) string {
+func screenedVerb(status generated.ClearanceStatus) string {
 	return strings.ToLower(screenedLabel(status))
 }
 
@@ -971,8 +979,13 @@ func renderScreenerRows(pane *screenerPane, visible, width int) string {
 			// rendering as one bright piece.
 			rest := trailing
 			if after, ok := strings.CutPrefix(trailing, row.verdict); ok && row.verdict != "" {
-				verdictBase := screenedInBase
-				if row.denied {
+				// A status HEY added later is named as served, in neither
+				// decision's color.
+				verdictBase := trailingBase
+				switch {
+				case row.approved:
+					verdictBase = screenedInBase
+				case row.denied:
 					verdictBase = screenedOutBase
 				}
 				b.WriteString(emphasize(verdictBase).Render(row.verdict))

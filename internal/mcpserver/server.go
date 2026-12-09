@@ -39,9 +39,10 @@ type Config struct {
 // Server wraps the toolkit gateway serving hey's derived catalog, dispatching
 // through the CLI's authenticated SDK client.
 type Server struct {
-	gw       *gateway.Server
-	sender   *sender
-	attacher *attacher
+	gw        *gateway.Server
+	openWorld map[string]bool
+	sender    *sender
+	attacher  *attacher
 }
 
 // New derives the catalog and hands it to the gateway, which applies the
@@ -58,6 +59,7 @@ func New(api API, cfg Config) (*Server, error) {
 	if err = holdToDrafts(cat); err != nil {
 		return nil, fmt.Errorf("hold sending operations to drafts: %w", err)
 	}
+	describeSideEffects(cat)
 
 	var send *sender
 	if cfg.Send != nil && !cfg.ReadOnly && servesDomain(cfg.Domains, "threads") {
@@ -82,7 +84,12 @@ func New(api API, cfg Config) (*Server, error) {
 		return nil, err
 	}
 
-	return &Server{gw: gw, sender: send, attacher: attach}, nil
+	openWorld, err := openWorldHints(gw.Domains())
+	if err != nil {
+		return nil, fmt.Errorf("derive open-world hints: %w", err)
+	}
+
+	return &Server{gw: gw, openWorld: openWorld, sender: send, attacher: attach}, nil
 }
 
 // servesDomain reports whether a domain selection includes key; empty selects all.
@@ -110,6 +117,7 @@ func (s *Server) Domains() []gateway.Domain {
 // send_draft is served.
 func (s *Server) BuildMCPServer(logger *slog.Logger) *mcp.Server {
 	server := s.gw.BuildMCPServer(&mcp.Implementation{Name: Name, Version: version.Version}, logger)
+	server.AddReceivingMiddleware(overlayOpenWorld(s.openWorld))
 	if s.attacher != nil {
 		server.AddTool(s.attacher.tool(), s.attacher.handle)
 	}

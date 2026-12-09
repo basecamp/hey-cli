@@ -2,8 +2,6 @@ package folders
 
 import (
 	"context"
-	"regexp"
-	"strconv"
 
 	"github.com/basecamp/hey-sdk/go/pkg/generated"
 	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
@@ -22,11 +20,12 @@ func List(ctx context.Context, client *hey.Client) ([]Label, error) {
 	if err != nil {
 		return nil, err
 	}
-	return FromNavigation(navigation), nil
+	return FromNavigation(client, navigation), nil
 }
 
-// FromNavigation returns each concrete label entry from HEY's Labels navigation group.
-func FromNavigation(navigation *generated.NavigationResponse) []Label {
+// FromNavigation returns each concrete label entry from HEY's Labels navigation group:
+// an entry whose app_url the client resolves to a label (GetFolder) on its own origin.
+func FromNavigation(client *hey.Client, navigation *generated.NavigationResponse) []Label {
 	if navigation == nil {
 		return nil
 	}
@@ -37,21 +36,22 @@ func FromNavigation(navigation *generated.NavigationResponse) []Label {
 			continue
 		}
 		for _, entry := range item.MenuItems {
-			match := folderPath.FindStringSubmatch(entry.AppUrl)
-			if match == nil {
-				continue
+			if id, ok := folderIDOf(client, entry.AppUrl); ok {
+				result = append(result, Label{ID: id, Name: entry.Title, AppURL: entry.AppUrl})
 			}
-			id, err := strconv.ParseInt(match[1], 10, 64)
-			if err != nil {
-				continue
-			}
-			result = append(result, Label{ID: id, Name: entry.Title, AppURL: entry.AppUrl})
 		}
 	}
 	return result
 }
 
-var folderPath = regexp.MustCompile(`/folders/(\d+)(?:$|[/?#])`)
+// folderIDOf is the label a navigation entry's app_url addresses, when it addresses one.
+func folderIDOf(client *hey.Client, appURL string) (int64, bool) {
+	resolved, err := client.ResolveURL(appURL)
+	if err != nil || resolved.Outcome != hey.ResolvedResource || resolved.Resource.Kind != hey.ResourceKindFolder {
+		return 0, false
+	}
+	return resolved.Resource.ID("folderId")
+}
 
 const (
 	navigationIcon  = "folders"

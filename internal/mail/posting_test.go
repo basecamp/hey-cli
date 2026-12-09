@@ -5,12 +5,19 @@ import (
 	"time"
 
 	"github.com/basecamp/hey-sdk/go/pkg/generated"
+	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
 )
+
+// appHEY is a client for app.hey.com, the origin the fixtures' URLs are on. It sends
+// nothing: a posting is described from what was already read.
+func appHEY() *hey.Client {
+	return hey.NewClient(&hey.Config{BaseURL: "https://app.hey.com"}, nil, hey.WithAuthStrategy(hey.NoCredentials{}))
+}
 
 func TestNewPostingKeepsWhatARowShows(t *testing.T) {
 	created := time.Date(2026, 8, 20, 23, 30, 0, 0, time.UTC)
 
-	posting := NewPosting(generated.Posting{
+	posting := NewPosting(appHEY(), generated.Posting{
 		Id:                    4471829,
 		BoxId:                 91,
 		AppUrl:                "https://app.hey.com/topics/501",
@@ -68,7 +75,7 @@ func TestNewPostingKeepsTheZoneHEYServed(t *testing.T) {
 	berlin := time.FixedZone("CEST", 2*3600)
 	created := time.Date(2026, 8, 21, 1, 30, 0, 0, berlin)
 
-	posting := NewPosting(generated.Posting{Id: 1, CreatedAt: created})
+	posting := NewPosting(appHEY(), generated.Posting{Id: 1, CreatedAt: created})
 
 	if posting.CreatedAt.Format(time.RFC3339) != created.Format(time.RFC3339) {
 		t.Errorf("created at = %s, want %s", posting.CreatedAt.Format(time.RFC3339), created.Format(time.RFC3339))
@@ -79,20 +86,26 @@ func TestNewPostingKeepsTheZoneHEYServed(t *testing.T) {
 }
 
 // HEY's posting JSON carries no topic, so the thread is read out of app_url — and a
-// posting that addresses something else has no thread to find.
+// posting that addresses something else, or lives on another origin, has no thread to
+// find. HEY serves a thread's app_url as /topics/{id}, anchored to an entry after the
+// first (haystack's topic_entry route); a deeper path is a page of the thread, not it.
 func TestNewPostingReadsTheThreadOutOfTheAppURL(t *testing.T) {
 	tests := map[string]int64{
 		"https://app.hey.com/topics/1943585351":         1943585351,
-		"https://app.hey.com/topics/501/replies/new":    501,
+		"https://app.hey.com/topics/501#__entry_77":     501,
 		"https://app.hey.com/topics/501?entry_id=77":    501,
+		"https://app.hey.com/topics/501/replies/new":    0,
 		"https://app.hey.com/contacts/88":               0,
+		"https://app.hey.com/collections/34#__entry_77": 0,
 		"https://app.hey.com/topics/not-a-number":       0,
-		"https://app.hey.com/bundles/12/topics/700/see": 700,
-		"": 0,
+		"https://app.hey.com.evil.example/topics/501":   0,
+		"http://app.hey.com/topics/501":                 0,
+		"/topics/501":                                   0,
+		"":                                              0,
 	}
 
 	for appURL, want := range tests {
-		if got := NewPosting(generated.Posting{AppUrl: appURL}).TopicID; got != want {
+		if got := NewPosting(appHEY(), generated.Posting{AppUrl: appURL}).TopicID; got != want {
 			t.Errorf("topic ID in %q = %d, want %d", appURL, got, want)
 		}
 	}
@@ -123,7 +136,7 @@ func TestTopicIDOfFallsBackToTheBundleURL(t *testing.T) {
 		"a bundle of several unseen threads names no topic": {
 			posting: generated.Posting{
 				AppUrl:       "https://app.hey.com/contacts/88",
-				AppBundleUrl: "https://app.hey.com/postings/bundles/12/unseen",
+				AppBundleUrl: "https://app.hey.com/postings/12/bundles/unseen",
 			},
 			want: 0,
 		},
@@ -138,10 +151,10 @@ func TestTopicIDOfFallsBackToTheBundleURL(t *testing.T) {
 
 	for name, test := range tests {
 		test.posting.Kind = "bundle"
-		if got := TopicIDOf(test.posting); got != test.want {
+		if got := TopicIDOf(appHEY(), test.posting); got != test.want {
 			t.Errorf("%s: topic ID = %d, want %d", name, got, test.want)
 		}
-		described := NewPosting(test.posting)
+		described := NewPosting(appHEY(), test.posting)
 		if described.TopicID != test.want {
 			t.Errorf("%s: NewPosting topic ID = %d, want %d", name, described.TopicID, test.want)
 		}
@@ -152,12 +165,12 @@ func TestTopicIDOfFallsBackToTheBundleURL(t *testing.T) {
 }
 
 func TestPostingsDescribesAPage(t *testing.T) {
-	described := Postings([]generated.Posting{{Id: 100}, {Id: 101, AppUrl: "https://app.hey.com/topics/9"}})
+	described := Postings(appHEY(), []generated.Posting{{Id: 100}, {Id: 101, AppUrl: "https://app.hey.com/topics/9"}})
 
 	if len(described) != 2 || described[0].ID != 100 || described[1].TopicID != 9 {
 		t.Errorf("described = %+v", described)
 	}
-	if Postings(nil) == nil {
+	if Postings(appHEY(), nil) == nil {
 		t.Error("an empty page should describe as an empty slice, not nil")
 	}
 }

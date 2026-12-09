@@ -163,3 +163,12 @@ func TestFilterRecordingsByType(t *testing.T) {
 		t.Errorf("expected an empty non-nil slice for a nil response, got %v", nilResult)
 	}
 }
+
+func TestRecordingMutationInfoNamesTheRecording(t *testing.T) {
+	if got := recordingMutationInfo(&generated.Recording{Id: 4417}); got != " (id: 4417)" {
+		t.Errorf("recordingMutationInfo = %q, want %q", got, " (id: 4417)")
+	}
+	if got := recordingMutationInfo(nil); got != "" {
+		t.Errorf("recordingMutationInfo(nil) = %q, want empty", got)
+	}
+}

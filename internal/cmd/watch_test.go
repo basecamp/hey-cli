@@ -164,6 +164,7 @@ func newTestWatch(changes ...string) (*postingsWatch, *bytes.Buffer) {
 }
 
 func TestWatchReportsJSONPerPosting(t *testing.T) {
+	resolvingAt(t, "https://app.hey.com")
 	watch, out := newTestWatch("added", "updated", "deleted")
 	posting := &generated.Posting{Id: 9001, AppUrl: "https://app.hey.com/topics/5511"}
 
@@ -297,7 +298,7 @@ func TestWatchReadsChangesWhenNotified(t *testing.T) {
 		requested = append(requested, r.URL.String())
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Link", `<`+r.URL.Path+`?since=2026-08-18T09%3A14%3A22.031Z&v=2>; rel="next"`)
-		_, _ = w.Write([]byte(`{"added":[{"id":9001,"kind":"topic","box_id":24088,"app_url":"https://app.hey.com/topics/5511"}]}`))
+		_, _ = w.Write([]byte(servedFrom(r, `{"added":[{"id":9001,"kind":"topic","box_id":24088,"app_url":"https://app.hey.com/topics/5511"}]}`)))
 	}))
 	defer server.Close()
 	initSDK(auth.NewManager(server.URL, server.Client(), t.TempDir()), server.URL)
@@ -350,7 +351,7 @@ func TestWatchReadsAgainAfterAFailedRead(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Link", `<`+r.URL.Path+`?since=2026-08-18T09%3A14%3A22.031Z&v=2>; rel="next"`)
-		_, _ = w.Write([]byte(`{"added":[{"id":9001,"kind":"topic","box_id":24088,"app_url":"https://app.hey.com/topics/5511"}]}`))
+		_, _ = w.Write([]byte(servedFrom(r, `{"added":[{"id":9001,"kind":"topic","box_id":24088,"app_url":"https://app.hey.com/topics/5511"}]}`)))
 	}))
 	defer server.Close()
 	initSDK(auth.NewManager(server.URL, server.Client(), t.TempDir()), server.URL)
@@ -1227,8 +1228,10 @@ func TestWatchDoesNotSayReadyOnItsWayOut(t *testing.T) {
 	if err := watch.catchUp(context.Background()); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if !strings.Contains(out.String(), `"posting_id":9001`) || strings.Contains(out.String(), `"change":"ready"`) {
-		t.Errorf("wrote %q, want the change and no ready from a watch that is exiting", out.String())
+	// Read by key, not into watchEvent, so the published field names are what's checked.
+	if lines := watchLines(t, out); len(lines) != 1 || lines[0]["change"] != "added" ||
+		lines[0]["posting_id"] != float64(9001) || lines[0]["thread_id"] != float64(5511) {
+		t.Errorf("wrote %q, want only the added posting 9001 on thread 5511, and no ready from a watch that is exiting", out.String())
 	}
 
 	// The catch-up was interrupted mid-read.

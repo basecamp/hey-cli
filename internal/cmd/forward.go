@@ -114,10 +114,7 @@ func (c *forwardCommand) run(cmd *cobra.Command, args []string) error {
 	content := htmlutil.PrependHTML(draft.Content, note)
 	sent, err := forwardSDK.Messages().Create(ctx, draft.Subject, content, to, cc, bcc)
 	if err != nil {
-		return apierr.FromSDK(err)
-	}
-	if err := confirmSent(ctx, forwardSDK, sent); err != nil {
-		return err
+		return sendFailed(err)
 	}
 
 	// thread_id and entry_id name what was forwarded; id and topic_id, from HEY's answer,

@@ -471,13 +471,13 @@ func TestDraftFirstThroughTheSDK(t *testing.T) {
 	}
 }
 
-// TestEveryServedOpenWorldOperationIsDraftFirst holds draftFirst total over
-// the catalog: an operation the model marks open_world (it can reach people
-// outside the mailbox) is served only with a draft rule, and each rule names
-// a served open-world operation. Mapping a new sending operation (bulk
-// reply, a calendar delete that emails attendees) fails here until someone
-// decides how it's held.
-func TestEveryServedOpenWorldOperationIsDraftFirst(t *testing.T) {
+// TestEveryServedOpenWorldOperationIsDraftFirstOrDescribed holds draftFirst and
+// sideEffects total over the catalog: an operation the model marks open_world (it can
+// reach people outside the mailbox) is served only held to drafts or with the mail it can
+// send described, and each rule names a served open-world operation. Mapping a new
+// sending operation (bulk reply, a calendar delete that emails attendees) fails here until
+// someone decides how it's held.
+func TestEveryServedOpenWorldOperationIsDraftFirstOrDescribed(t *testing.T) {
 	data, err := modelFS.ReadFile("model/behavior-model.json")
 	if err != nil {
 		t.Fatal(err)
@@ -498,8 +498,8 @@ func TestEveryServedOpenWorldOperationIsDraftFirst(t *testing.T) {
 	for _, d := range loadForTest(t).Domains {
 		for _, op := range d.Operations {
 			served[op.ID] = true
-			if model.Operations[op.ID].OpenWorld && !draftFirst[op.ID] {
-				t.Errorf("%s is open-world and served without a draft rule", op.ID)
+			if model.Operations[op.ID].OpenWorld && !draftFirst[op.ID] && sideEffects[op.ID] == "" {
+				t.Errorf("%s is open-world and served without a draft rule or a described effect", op.ID)
 			}
 		}
 	}
@@ -509,6 +509,14 @@ func TestEveryServedOpenWorldOperationIsDraftFirst(t *testing.T) {
 		}
 		if !model.Operations[id].OpenWorld {
 			t.Errorf("draft rule for %s, which the model no longer marks open-world: decide whether it still needs one", id)
+		}
+	}
+	for id := range sideEffects {
+		if !served[id] {
+			t.Errorf("described effect for %s, which isn't served", id)
+		}
+		if !model.Operations[id].OpenWorld {
+			t.Errorf("described effect for %s, which the model no longer marks open-world: decide whether it still needs one", id)
 		}
 	}
 }

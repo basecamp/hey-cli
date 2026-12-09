@@ -116,28 +116,28 @@ func mailWithTestServer(t *testing.T, status int) (*mailView, *recordedMailReque
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/advanced_search.json":
-			_, _ = w.Write([]byte(`{"matches":[{"topic":{"id":100,"name":"Hello world","app_url":"https://app.hey.com/topics/100","updated_at":"2026-08-19T09:00:00Z"},"posting_id":10,"entries":[{"id":501,"kind":"message","summary":"Matching message summary","created_at":"2026-08-19T09:00:00Z","creator":{"id":10,"name":"Alice"}}]}]}`))
+			_, _ = w.Write([]byte(servedFrom(r, `{"matches":[{"topic":{"id":100,"name":"Hello world","app_url":"https://app.hey.com/topics/100","updated_at":"2026-08-19T09:00:00Z"},"posting_id":10,"entries":[{"id":501,"kind":"message","summary":"Matching message summary","created_at":"2026-08-19T09:00:00Z","creator":{"id":10,"name":"Alice"}}]}]}`)))
 		case "/postings/311/bundles/unseen.json":
 			if r.URL.Query().Get("page") == "" {
 				w.Header().Set("Link", `<http://`+r.Host+`/postings/311/bundles/unseen.json?page=eyJwYWdlIjoyfQ>; rel="next"`)
-				_, _ = w.Write([]byte(`{"contact":{"id":88,"name":"GitHub","email_address":"notifications@example.com"},"postings":[{"id":511,"kind":"topic","name":"Deploy failed on main","app_url":"https://app.hey.com/topics/100","created_at":"2026-08-25T09:00:00Z","creator":{"id":88,"name":"GitHub"}}]}`))
+				_, _ = w.Write([]byte(servedFrom(r, `{"contact":{"id":88,"name":"GitHub","email_address":"notifications@example.com"},"postings":[{"id":511,"kind":"topic","name":"Deploy failed on main","app_url":"https://app.hey.com/topics/100","created_at":"2026-08-25T09:00:00Z","creator":{"id":88,"name":"GitHub"}}]}`)))
 			} else {
-				_, _ = w.Write([]byte(`{"contact":{"id":88,"name":"GitHub","email_address":"notifications@example.com"},"postings":[{"id":512,"kind":"topic","name":"Nightly build is green again","app_url":"https://app.hey.com/topics/101","created_at":"2026-08-24T21:00:00Z","creator":{"id":88,"name":"GitHub"}}]}`))
+				_, _ = w.Write([]byte(servedFrom(r, `{"contact":{"id":88,"name":"GitHub","email_address":"notifications@example.com"},"postings":[{"id":512,"kind":"topic","name":"Nightly build is green again","app_url":"https://app.hey.com/topics/101","created_at":"2026-08-24T21:00:00Z","creator":{"id":88,"name":"GitHub"}}]}`)))
 			}
 		case "/imbox/seen.json":
 			switch r.URL.Query().Get("page") {
 			case "":
-				_, _ = w.Write([]byte(`{"id":1,"postings":[{"id":611,"kind":"topic","name":"Weekly team sync notes","seen":true,"app_url":"https://app.hey.com/topics/100","created_at":"2026-08-20T09:00:00Z","creator":{"id":21,"name":"Claire Lee"}}],"next_history_url":"/imbox?page=seen-page-2"}`))
+				_, _ = w.Write([]byte(servedFrom(r, `{"id":1,"postings":[{"id":611,"kind":"topic","name":"Weekly team sync notes","seen":true,"app_url":"https://app.hey.com/topics/100","created_at":"2026-08-20T09:00:00Z","creator":{"id":21,"name":"Claire Lee"}}],"next_history_url":"/imbox?page=seen-page-2"}`)))
 			case "seen-page-2":
-				_, _ = w.Write([]byte(`{"id":1,"postings":[{"id":612,"kind":"topic","name":"Invoice #2041 from Fastmail","seen":true,"app_url":"https://app.hey.com/topics/101","created_at":"2026-08-18T15:00:00Z","creator":{"id":22,"name":"Fastmail Billing"}}],"next_history_url":"/imbox?page=seen-page-3"}`))
+				_, _ = w.Write([]byte(servedFrom(r, `{"id":1,"postings":[{"id":612,"kind":"topic","name":"Invoice #2041 from Fastmail","seen":true,"app_url":"https://app.hey.com/topics/101","created_at":"2026-08-18T15:00:00Z","creator":{"id":22,"name":"Fastmail Billing"}}],"next_history_url":"/imbox?page=seen-page-3"}`)))
 			case "seen-page-3":
-				_, _ = w.Write([]byte(`{"id":1,"postings":[{"id":613,"kind":"topic","name":"Travel receipt","seen":true,"app_url":"https://app.hey.com/topics/102","created_at":"2026-08-17T11:00:00Z","creator":{"id":23,"name":"Jamie Rivera"}}]}`))
+				_, _ = w.Write([]byte(servedFrom(r, `{"id":1,"postings":[{"id":613,"kind":"topic","name":"Travel receipt","seen":true,"app_url":"https://app.hey.com/topics/102","created_at":"2026-08-17T11:00:00Z","creator":{"id":23,"name":"Jamie Rivera"}}]}`)))
 			default:
 				t.Errorf("unexpected Previously Seen page %q", r.URL.Query().Get("page"))
 				http.Error(w, "unexpected page", http.StatusBadRequest)
 			}
 		case "/contacts/88.json":
-			_, _ = w.Write([]byte(`{"id":88,"name":"GitHub","entries_title":"All threads with GitHub","postings":[{"id":513,"kind":"topic","name":"Deploy failed on main","seen":true,"app_url":"https://app.hey.com/topics/100","created_at":"2026-08-25T09:00:00Z","creator":{"id":88,"name":"GitHub"}},{"id":514,"kind":"topic","name":"Nightly build is green again","seen":true,"app_url":"https://app.hey.com/topics/101","created_at":"2026-08-24T21:00:00Z","creator":{"id":88,"name":"GitHub"}}]}`))
+			_, _ = w.Write([]byte(servedFrom(r, `{"id":88,"name":"GitHub","entries_title":"All threads with GitHub","postings":[{"id":513,"kind":"topic","name":"Deploy failed on main","seen":true,"app_url":"https://app.hey.com/topics/100","created_at":"2026-08-25T09:00:00Z","creator":{"id":88,"name":"GitHub"}},{"id":514,"kind":"topic","name":"Nightly build is green again","seen":true,"app_url":"https://app.hey.com/topics/101","created_at":"2026-08-24T21:00:00Z","creator":{"id":88,"name":"GitHub"}}]}`)))
 		case "/topics/100/entries.json":
 			_, _ = w.Write([]byte(`[{"id":501,"kind":"message","summary":"Hello world","created_at":"2026-08-19T09:00:00Z","creator":{"id":10,"name":"Alice"}}]`))
 		case "/messages/501.json":
@@ -156,7 +156,11 @@ func mailWithTestServer(t *testing.T, status int) (*mailView, *recordedMailReque
 			} else {
 				_ = json.NewDecoder(r.Body).Decode(&recorded.body)
 			}
-			w.WriteHeader(status)
+			if status == http.StatusNoContent {
+				heyFormAnswer(w, r)
+			} else {
+				w.WriteHeader(status)
+			}
 		}
 	}))
 	t.Cleanup(server.Close)
@@ -1421,7 +1425,7 @@ func TestMailViewLoadsFolderSourcesAndPostings(t *testing.T) {
 		case "/boxes.json":
 			_, _ = w.Write([]byte(`[{"id":1,"kind":"imbox","name":"Imbox"}]`))
 		case "/my/navigation.json":
-			_, _ = w.Write([]byte(`{"items":[{"title":"Labels","menu_items":[{"title":"All Labels","app_url":"/folders"},{"title":"Receipts","app_url":"/folders/12"}]}]}`))
+			_, _ = w.Write([]byte(servedFrom(r, `{"items":[{"title":"Labels","menu_items":[{"title":"All Labels","app_url":"/folders"},{"title":"Receipts","app_url":"https://app.hey.com/folders/12"}]}]}`)))
 		case "/collections.json":
 			_, _ = w.Write([]byte(`[]`))
 		case "/folders/12.json":
@@ -1480,7 +1484,7 @@ func TestMailViewFolderGrowsAsTheReaderScrolls(t *testing.T) {
 		case "/boxes.json":
 			_, _ = w.Write([]byte(`[{"id":1,"kind":"imbox","name":"Imbox"}]`))
 		case "/my/navigation.json":
-			_, _ = w.Write([]byte(`{"items":[{"title":"Labels","menu_items":[{"title":"Receipts","app_url":"/folders/12"}]}]}`))
+			_, _ = w.Write([]byte(servedFrom(r, `{"items":[{"title":"Labels","menu_items":[{"title":"Receipts","app_url":"https://app.hey.com/folders/12"}]}]}`)))
 		case "/collections.json":
 			_, _ = w.Write([]byte(`[]`))
 		case "/folders/12.json":
@@ -1681,7 +1685,7 @@ func TestMailViewFolderDiscoveryFailurePreservesMailAndRetries(t *testing.T) {
 				http.Error(w, "navigation unavailable", http.StatusBadRequest)
 				return
 			}
-			_, _ = w.Write([]byte(`{"items":[{"title":"Labels","menu_items":[{"title":"Receipts","app_url":"/folders/12"}]}]}`))
+			_, _ = w.Write([]byte(servedFrom(r, `{"items":[{"title":"Labels","menu_items":[{"title":"Receipts","app_url":"https://app.hey.com/folders/12"}]}]}`)))
 		case "/boxes/1.json":
 			_, _ = w.Write([]byte(`{"id":1,"kind":"imbox","name":"Imbox","postings":[]}`))
 		case "/collections.json":
@@ -4213,7 +4217,7 @@ func TestThreadJKJumpsBetweenMessages(t *testing.T) {
 // built through mail.NewPosting so the tests exercise the real kind mapping: a bundle is
 // kind "bundle", while HEY's `bundled` flag means filed inside one.
 func bundleRow() mail.Posting {
-	return mail.NewPosting(generated.Posting{
+	return mail.NewPosting(hey.NewClient(&hey.Config{BaseURL: "https://app.hey.com"}, nil, hey.WithAuthStrategy(hey.NoCredentials{})), generated.Posting{
 		Id:      311,
 		Kind:    "bundle",
 		Name:    "Deploy failed on main • Nightly build is green again",
