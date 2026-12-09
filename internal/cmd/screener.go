@@ -180,23 +180,31 @@ func screenedResultFor(clearance generated.Clearance) screenedResult {
 	}
 }
 
-// screenSenders answers the Screener for one sender or many. A single sender goes through
-// the clearance itself, which is what carries the delivery box and the seen and spam
-// options; several go through the bulk endpoint in one request.
+// screenSenders answers the Screener for one sender or many.
 func screenSenders(cmd *cobra.Command, ids []int64, status generated.ClearanceStatus, opts hey.ScreenOptions, reverse output.Breadcrumb) error {
-	if len(ids) == 1 {
-		clearance, err := sdk.Clearances().Screen(cmd.Context(), ids[0], status, opts)
-		if err != nil {
-			return apierr.FromSDK(err)
-		}
-		return reportScreened(cmd, []generated.Clearance{*clearance}, status, reverse)
-	}
-
-	clearances, err := sdk.Clearances().ScreenMany(cmd.Context(), ids, status, opts.Spam)
+	clearances, err := screenClearances(cmd.Context(), sdk, ids, status, opts)
 	if err != nil {
-		return apierr.FromSDK(err)
+		return err
 	}
 	return reportScreened(cmd, clearances, status, reverse)
+}
+
+// screenClearances decides on senders waiting or already screened alike. A single
+// sender goes through the clearance itself, which is what carries the delivery box and
+// the seen and spam options; several go through the bulk endpoint in one request.
+func screenClearances(ctx context.Context, client *hey.Client, ids []int64, status generated.ClearanceStatus, opts hey.ScreenOptions) ([]generated.Clearance, error) {
+	if len(ids) == 1 {
+		clearance, err := client.Clearances().Screen(ctx, ids[0], status, opts)
+		if err != nil {
+			return nil, apierr.FromSDK(err)
+		}
+		return []generated.Clearance{*clearance}, nil
+	}
+	clearances, err := client.Clearances().ScreenMany(ctx, ids, status, opts.Spam)
+	if err != nil {
+		return nil, apierr.FromSDK(err)
+	}
+	return clearances, nil
 }
 
 func reportScreened(cmd *cobra.Command, clearances []generated.Clearance, status generated.ClearanceStatus, reverse output.Breadcrumb) error {

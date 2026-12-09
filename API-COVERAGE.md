@@ -135,6 +135,32 @@ keep that cursor and, for every view but Sent, `X-Total-Count`.
 | `/boxes/{id}/postings/changes.json` | GET | SDK `Postings().AllChanges` | `hey watch` | covered |
 | `/cable` (`Postings::ChangesChannel`) | WS | `internal/cable` + actioncable-client | `hey watch`, TUI mail list | covered |
 | `/cable` (`Turbo::StreamsChannel`) | WS | `internal/cable` + actioncable-client | TUI Screener (stream name from `/clearances.json`) | covered |
-| `/identity.json` | GET | SDK `Identity().GetIdentity` | `hey account list`, `--account` validation, `hey event add`/`edit` (the account's time zone, and the countdown an occurrence edit keeps) | covered |
+| `/identity.json` | GET | SDK `Identity().GetIdentity` | `hey account list`, `--account` validation, `hey event add`/`edit` (the account's time zone, and the countdown an occurrence edit keeps), `hey account settings`, the selected account's user for `hey account name`/`name-tag`/`autoresponder`, `hey contact group`, `hey recycling` and `hey share list` | covered |
+| `/identity/auto_time_zone` | PUT | SDK `Identity().UpdateAutoTimeZone` | `hey account time-zone` | covered |
+| `/identity/time_format` | PUT | SDK `Identity().UpdateTimeFormat` | `hey account time-format` | covered |
+| `/calendar/identity/first_week_day` | PUT | SDK `Identity().UpdateFirstWeekDay` | `hey account week-start` | covered |
+| `/identity/undo_send` | PUT | SDK `Identity().UpdateUndoSend` | `hey account undo-send` | covered |
+| `/identity/default_sender` | PUT | SDK `Identity().UpdateDefaultSender` | `hey account senders default` | covered |
+| `/contacts/{id}/user` | PUT | SDK `Contacts().UpdateUser` | `hey account name`, `hey account name-tag` | covered |
+| `/contacts/{id}/user.json` | GET | SDK `Contacts().GetUser` | — | unused by the CLI |
+| `/my/auto_responders.json` | GET | SDK `Identity().ListAutoResponders` | `hey account autoresponders` | covered |
+| `/my/users/{id}/auto_responder.json` | GET | SDK `Identity().GetAutoResponder` | `hey account autoresponder` | covered |
+| `/my/users/{id}/auto_responder` | PUT | SDK `Identity().UpdateAutoResponder` | `hey account autoresponder on`/`off` | covered |
+| `/my/accounts/{id}/contact_groups.json` | GET | SDK `Contacts().ListGroups` | `hey contact group list` | covered |
+| `/my/accounts/{id}/contact_groups.json` | POST | SDK `Contacts().CreateGroup` | `hey contact group create` | covered |
+| `/my/accounts/{id}/contact_groups/{id}` | GET | SDK `Contacts().GetGroup` | `hey contact group show` | covered |
+| `/my/accounts/{id}/contact_groups/{id}/contacts.json` | GET | SDK `Contacts().ListGroupContacts` | `hey contact group show` | covered |
+| `/my/accounts/{id}/contact_groups/{id}` | PUT | SDK `Contacts().UpdateGroup` | `hey contact group update` | covered |
+| `/my/accounts/{id}/contact_groups/{id}` | DELETE | SDK `Contacts().DeleteGroup` | `hey contact group delete` | covered |
+| `/my/notification_bells.json` | GET | SDK `Identity().ListNotificationBells` | `hey notifications`, `hey notifications imbox` (the Imbox's sgid) | covered |
+| `/my/notification_bells/{sgid}` | PUT | SDK `Identity().EnableNotificationBell` | `hey notifications imbox on` | covered |
+| `/my/notification_bells/{sgid}` | DELETE | SDK `Identity().DisableNotificationBell` | `hey notifications off`, `hey notifications imbox off` | covered |
+| `/my/accounts/{id}/recyclables.json` | GET | SDK `Identity().ListRecyclables` | `hey recycling`, `hey recycling set`/`stop feed` (The Feed's sgid) | covered |
+| `/my/accounts/{id}/recyclables/{sgid}` | PUT | SDK `Identity().UpdateRecycler` | `hey recycling set` | covered |
+| `/my/accounts/{id}/recyclables/{sgid}` | DELETE | SDK `Identity().DeleteRecycler` | `hey recycling stop` | covered |
+| `/my/inbound_redeliveries.json` | GET | SDK `Identity().ListInboundRedeliveries` | `hey redelivery list` | covered |
+| `/my/inbound_redeliveries/{id}` | DELETE | SDK `Identity().DeleteInboundRedelivery` | `hey redelivery stop` | covered |
+| `/my/accounts/{id}/publications.json` | GET | SDK `Publications().List` | `hey share list` | covered |
+| `/my/accounts/{id}/publications/{id}` | DELETE | SDK `Publications().DeleteByID` | — | unused by the CLI: `hey unshare` turns a link off by its thread |
 | `/oauth/authorizations/new` | GET | `internal/auth` (PKCE S256) | `hey auth login` | covered |
 | `/oauth/tokens` | POST | `internal/auth` | `hey auth login`, `hey auth refresh`, automatic refresh | covered |

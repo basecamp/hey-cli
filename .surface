@@ -15,9 +15,25 @@ hey --styled
 hey --verbose
 hey --version
 hey account
+hey account autoresponder
+hey account autoresponder --audience
+hey account autoresponder --message
+hey account autoresponders
+hey account autoresponders --all
+hey account autoresponders --page
 hey account list
+hey account name
+hey account name-tag
+hey account name-tag --off
 hey account senders
+hey account senders default
+hey account senders default --last-used
+hey account settings
+hey account time-format
+hey account time-zone
+hey account undo-send
 hey account use
+hey account week-start
 hey attachment
 hey attachment list
 hey attachment list --allow-partial
@@ -127,6 +143,19 @@ hey contact add --name
 hey contact bundle
 hey contact deliver
 hey contact deliver --to
+hey contact group
+hey contact group create
+hey contact group create --contact
+hey contact group delete
+hey contact group list
+hey contact group list --all
+hey contact group list --page
+hey contact group show
+hey contact group show --all
+hey contact group show --page
+hey contact group update
+hey contact group update --contact
+hey contact group update --name
 hey contact hide
 hey contact list
 hey contact list --all
@@ -292,6 +321,14 @@ hey mcp --domains
 hey mcp --read-only
 hey move
 hey move --to
+hey notifications
+hey notifications --all
+hey notifications --page
+hey notifications imbox
+hey notifications list
+hey notifications list --all
+hey notifications list --page
+hey notifications off
 hey profile
 hey profile create
 hey profile create --account
@@ -301,6 +338,19 @@ hey profile delete
 hey profile list
 hey profile set-default
 hey profile show
+hey recycling
+hey recycling --all
+hey recycling --page
+hey recycling list
+hey recycling list --all
+hey recycling list --page
+hey recycling set
+hey recycling stop
+hey redelivery
+hey redelivery list
+hey redelivery list --all
+hey redelivery list --page
+hey redelivery stop
 hey reply
 hey reply --attach
 hey reply --bcc
@@ -372,6 +422,9 @@ hey setup omarchy --no-notify
 hey setup omarchy --notify
 hey setup omarchy --remove
 hey share
+hey share list
+hey share list --all
+hey share list --page
 hey shell-completion
 hey shell-completion generate
 hey shell-completion install

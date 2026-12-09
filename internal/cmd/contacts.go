@@ -39,6 +39,7 @@ func newContactsCommand() *contactsCommand {
 	contactsCommand.cmd.AddCommand(newContactsBundleCommand().cmd)
 	contactsCommand.cmd.AddCommand(newContactsUnbundleCommand().cmd)
 	contactsCommand.cmd.AddCommand(newContactNoteCommand().cmd)
+	contactsCommand.cmd.AddCommand(newContactGroupCommand())
 	contactsCommand.cmd.AddCommand(newContactPhotoCommand().cmd)
 	return contactsCommand
 }

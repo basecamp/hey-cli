@@ -1,12 +1,15 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/spf13/cobra"
 
 	"github.com/basecamp/hey-sdk/go/pkg/generated"
+	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
 
 	"github.com/basecamp/hey-cli/internal/apierr"
 	"github.com/basecamp/hey-cli/internal/config"
@@ -40,6 +43,15 @@ func newAccountsCommand() *accountsCommand {
 	accountsCommand.cmd.AddCommand(newAccountsListCommand())
 	accountsCommand.cmd.AddCommand(newAccountSendersCommand())
 	accountsCommand.cmd.AddCommand(newAccountsUseCommand())
+	accountsCommand.cmd.AddCommand(newAccountSettingsCommand())
+	accountsCommand.cmd.AddCommand(newAccountTimeZoneCommand())
+	accountsCommand.cmd.AddCommand(newAccountTimeFormatCommand())
+	accountsCommand.cmd.AddCommand(newAccountWeekStartCommand())
+	accountsCommand.cmd.AddCommand(newAccountUndoSendCommand())
+	accountsCommand.cmd.AddCommand(newAccountNameCommand())
+	accountsCommand.cmd.AddCommand(newAccountNameTagCommand())
+	accountsCommand.cmd.AddCommand(newAccountAutoresponderCommand())
+	accountsCommand.cmd.AddCommand(newAccountAutorespondersCommand())
 	return accountsCommand
 }
 
@@ -222,4 +234,56 @@ func linkedAccountEmail(users []generated.User, accountID int64) string {
 		}
 	}
 	return ""
+}
+
+// selectedAccountUser is the identity's user in the linked account a selection names
+// (--account, HEY_ACCOUNT_ID or the saved default), or in the only linked account there
+// is when the selection is All Accounts. Its contact is the user's own in that account.
+func selectedAccountUser(ctx context.Context, client *hey.Client, selection string) (generated.User, error) {
+	identity, err := client.Identity().GetIdentity(ctx)
+	if err != nil {
+		return generated.User{}, apierr.FromSDK(err)
+	}
+	if identity == nil {
+		return generated.User{}, apierr.ErrAPI(0, "HEY returned no identity data")
+	}
+	accountID, err := selectedAccountID(identity, selection)
+	if err != nil {
+		return generated.User{}, err
+	}
+	for _, user := range identity.AllUsers {
+		if user.AccountId == accountID {
+			return user, nil
+		}
+	}
+	return generated.User{}, apierr.ErrAPI(0, fmt.Sprintf("HEY returned no user for account %d", accountID))
+}
+
+func selectedAccountID(identity *generated.Identity, selection string) (int64, error) {
+	var accessible []int64
+	for _, account := range identity.Accounts {
+		if linkedAccountAccessible(account) {
+			accessible = append(accessible, account.Id)
+		}
+	}
+
+	if selection == "" || selection == config.AllAccounts {
+		switch len(accessible) {
+		case 0:
+			return 0, apierr.ErrAPI(0, "HEY returned no available linked mail account")
+		case 1:
+			return accessible[0], nil
+		default:
+			return 0, apierr.ErrUsageHint("this belongs to one linked mail account", "select one with --account <id> or `hey account use <id>`")
+		}
+	}
+
+	id, err := strconv.ParseInt(selection, 10, 64)
+	if err != nil || id <= 0 {
+		return 0, apierr.ErrUsage(fmt.Sprintf("invalid account selection: %s", selection))
+	}
+	if !slices.Contains(accessible, id) {
+		return 0, apierr.ErrNotFoundHint("linked mail account", selection, "hey account list")
+	}
+	return id, nil
 }
