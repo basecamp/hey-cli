@@ -89,6 +89,17 @@ type accountSenderItem struct {
 	Default   bool   `json:"default"`
 }
 
+// accountSenderItems are the identity's sender addresses, limited to one linked account
+// when accountID names one.
+func accountSenderItems(identity *generated.Identity, accountID int64) []accountSenderItem {
+	senders := configuredSenders(identity, accountID)
+	items := make([]accountSenderItem, 0, len(senders))
+	for _, sender := range senders {
+		items = append(items, accountSenderItem{ID: sender.Id, AccountID: sender.AccountId, Email: sender.EmailAddress, Default: sender.Default})
+	}
+	return items
+}
+
 func newAccountSendersCommand() *cobra.Command {
 	sendersCommand := &cobra.Command{
 		Use:         "senders",
@@ -112,10 +123,7 @@ func newAccountSendersCommand() *cobra.Command {
 				return err
 			}
 			accountID, _ := client.AccountID()
-			items := []accountSenderItem{}
-			for _, sender := range configuredSenders(identity, accountID) {
-				items = append(items, accountSenderItem{ID: sender.Id, AccountID: sender.AccountId, Email: sender.EmailAddress, Default: sender.Default})
-			}
+			items := accountSenderItems(identity, accountID)
 			if writer.IsStyled() {
 				table := newTable(cmd.OutOrStdout())
 				table.addRow([]string{"ID", "Account", "Email", "Default"})
