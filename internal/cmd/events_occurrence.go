@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -292,9 +293,12 @@ func (c *eventsEditCommand) editOccurrence(ctx context.Context, cmd *cobra.Comma
 // answers with that day as it was built to look up — never saved, so with no id — rather
 // than the new series (Calendar::Events::OccurrencesController#update). hey-sdk v0.38.0
 // refuses a recording with no id as an API error carrying the 200, so a 2xx error is the
-// edit made, with no recording to show for it.
+// edit made, with no recording to show for it. So is a 2xx whose body broke off.
 func occurrenceWritten(err error) bool {
 	status := hey.AsError(err).HTTPStatus
+	if broken := (*hey.BodyReadError)(nil); errors.As(err, &broken) {
+		status = broken.StatusCode
+	}
 	return status >= 200 && status < 300
 }
 
