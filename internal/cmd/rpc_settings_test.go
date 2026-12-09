@@ -117,6 +117,7 @@ func TestRPCAccountProfileAndAutoresponderActOnOneAccount(t *testing.T) {
 	}
 	call(t, s, "account.name_tag", `{"account_id":5,"text":"Founder"}`)
 	call(t, s, "account.name_tag", `{"account_id":5,"off":true}`)
+	call(t, s, "account.name_tag", `{"account_id":5,"text":"<div><em>Founder</em></div>","text_is_html":true}`)
 	s.account = "5"
 	responder := call(t, s, "account.autoresponder", `{}`)
 	if responder["active"] != true || responder["content"] != "<div>Away until Monday.</div>" {
@@ -126,12 +127,18 @@ func TestRPCAccountProfileAndAutoresponderActOnOneAccount(t *testing.T) {
 	if change["user_id"] != float64(3) || change["active"] != true {
 		t.Errorf("account.autoresponder on = %v", change)
 	}
+	html := call(t, s, "account.autoresponder", `{"on":true,"message":"<div>Back <em>Monday</em></div>","message_is_html":true}`)
+	if html["content"] != "<div>Back <em>Monday</em></div>" {
+		t.Errorf("account.autoresponder with HTML = %v", html)
+	}
 
 	want := []settingsRequest{
 		{Method: "PUT", Path: "/contacts/12/user", Body: map[string]any{"user": map[string]any{"contact_attributes": map[string]any{"name": "Ada L."}}}},
 		{Method: "PUT", Path: "/contacts/12/user", Body: map[string]any{"user": map[string]any{"name_tag_attributes": map[string]any{"content": "<p>Founder</p>", "enabled": true}}}},
 		{Method: "PUT", Path: "/contacts/12/user", Body: map[string]any{"user": map[string]any{"name_tag_attributes": map[string]any{"enabled": false}}}},
+		{Method: "PUT", Path: "/contacts/12/user", Body: map[string]any{"user": map[string]any{"name_tag_attributes": map[string]any{"content": "<div><em>Founder</em></div>", "enabled": true}}}},
 		{Method: "PUT", Path: "/my/users/3/auto_responder", Body: map[string]any{"auto_responder": map[string]any{"active": true, "audience": "screened_only", "content": "<p>Back <strong>Monday</strong></p>"}}},
+		{Method: "PUT", Path: "/my/users/3/auto_responder", Body: map[string]any{"auto_responder": map[string]any{"active": true, "content": "<div>Back <em>Monday</em></div>"}}},
 	}
 	if got := hey.writes(); !reflect.DeepEqual(got, want) {
 		t.Errorf("writes = %+v\nwant %+v", got, want)

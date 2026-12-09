@@ -199,8 +199,9 @@ var rpcDirectMethods = map[string]rpcDirect{
 	"account.name_tag": func(ctx context.Context, call rpcCall, params json.RawMessage) (any, error) {
 		var p struct {
 			rpcAccount
-			Text string `json:"text"`
-			Off  bool   `json:"off"`
+			Text       string `json:"text"`
+			TextIsHTML bool   `json:"text_is_html"`
+			Off        bool   `json:"off"`
 		}
 		if err := decodeRPCParams(params, &p); err != nil {
 			return nil, err
@@ -208,15 +209,16 @@ var rpcDirectMethods = map[string]rpcDirect{
 		if p.Off == (p.Text != "") {
 			return nil, apierr.ErrUsage("give the name tag text, or off")
 		}
-		return setAccountNameTag(ctx, call.client, call.selection(p.rpcAccount), p.Text)
+		return setAccountNameTag(ctx, call.client, call.selection(p.rpcAccount), p.Text, p.TextIsHTML)
 	},
 
 	"account.autoresponder": func(ctx context.Context, call rpcCall, params json.RawMessage) (any, error) {
 		var p struct {
 			rpcAccount
-			On       *bool  `json:"on"`
-			Message  string `json:"message"`
-			Audience string `json:"audience"`
+			On            *bool  `json:"on"`
+			Message       string `json:"message"`
+			MessageIsHTML bool   `json:"message_is_html"`
+			Audience      string `json:"audience"`
 		}
 		if err := decodeRPCParams(params, &p); err != nil {
 			return nil, err
@@ -227,7 +229,7 @@ var rpcDirectMethods = map[string]rpcDirect{
 			}
 			return readAutoresponder(ctx, call.client, call.selection(p.rpcAccount))
 		}
-		return setAutoresponder(ctx, call.client, call.selection(p.rpcAccount), *p.On, p.Message, p.Audience)
+		return setAutoresponder(ctx, call.client, call.selection(p.rpcAccount), *p.On, p.Message, p.MessageIsHTML, p.Audience)
 	},
 
 	"account.autoresponders": func(ctx context.Context, call rpcCall, params json.RawMessage) (any, error) {
