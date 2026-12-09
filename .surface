@@ -337,6 +337,7 @@ hey notifications list
 hey notifications list --all
 hey notifications list --page
 hey notifications off
+hey notifications on
 hey profile
 hey profile create
 hey profile create --account

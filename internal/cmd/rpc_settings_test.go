@@ -201,6 +201,8 @@ func TestRPCWritesAnswerWhatHEYAnswers(t *testing.T) {
 			settingsRequest{Method: "PUT", Path: "/my/accounts/5/contact_groups/4", Body: map[string]any{"contact_group": map[string]any{"contacts": []any{}}}}},
 		{"contact.group.delete", `{"id":4}`, map[string]any{"id": float64(4)},
 			settingsRequest{Method: "DELETE", Path: "/my/accounts/5/contact_groups/4"}},
+		{"notifications.on", `{"notifiable_sgid":"grace-sgid"}`, map[string]any{"notifiable_sgid": "grace-sgid", "notifying": true},
+			settingsRequest{Method: "PUT", Path: "/my/notification_bells/grace-sgid"}},
 		{"notifications.off", `{"notifiable_sgid":"grace-sgid"}`, map[string]any{"notifiable_sgid": "grace-sgid", "notifying": false},
 			settingsRequest{Method: "DELETE", Path: "/my/notification_bells/grace-sgid"}},
 		{"notifications.imbox", `{"on":true}`, map[string]any{"notifiable_sgid": "imbox-sgid", "notifying": true},
