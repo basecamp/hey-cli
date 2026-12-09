@@ -66,6 +66,9 @@ func (c *accountAutoresponderCommand) run(cmd *cobra.Command, args []string) err
 	if action == "show" && (c.message != "" || c.audience != "") {
 		return apierr.ErrUsage("--message and --audience go with on or off")
 	}
+	if cmd.Flags().Changed("message") && strings.TrimSpace(c.message) == "" {
+		return apierr.ErrUsage("--message is empty; leave it out to keep the current one")
+	}
 	if err := requireAuth(); err != nil {
 		return err
 	}
@@ -175,7 +178,7 @@ func (c *accountAutorespondersCommand) run(cmd *cobra.Command, _ []string) error
 				table.addRow([]string{strconv.FormatInt(responder.AccountId, 10), responder.EmailAddress, switchWord(responder.Active), string(responder.Audience)})
 			}
 			table.print()
-		})
+		}, output.WithIDField("account_id"))
 }
 
 func autorespondersReader(client *hey.Client) pageReader[generated.AutoResponder] {

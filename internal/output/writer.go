@@ -102,7 +102,11 @@ func (w *Writer) OK(data any, opts ...ResponseOption) error {
 	case FormatQuiet:
 		return w.writeQuiet(data)
 	case FormatIDs:
-		return w.writeIDs(data)
+		resp := Response{IDField: "id"}
+		for _, opt := range opts {
+			opt(&resp)
+		}
+		return w.writeIDs(data, resp.IDField)
 	case FormatCount:
 		return w.writeCount(data)
 	case FormatMarkdown:
@@ -298,20 +302,20 @@ func (w *Writer) writeQuiet(data any) error {
 	return writeIndentedJSON(w.opts.Stdout, data)
 }
 
-func (w *Writer) writeIDs(data any) error {
+func (w *Writer) writeIDs(data any, field string) error {
 	items, ok := toSlice(data)
 	if !ok {
 		return apierr.ErrUsage("--ids-only requires list data")
 	}
 	extracted := 0
 	for _, item := range items {
-		if id := extractID(item); id != "" {
+		if id := extractID(item, field); id != "" {
 			fmt.Fprintln(w.opts.Stdout, id)
 			extracted++
 		}
 	}
 	if len(items) > 0 && extracted == 0 {
-		return apierr.ErrUsage("--ids-only: no 'id' field found in results")
+		return apierr.ErrUsage(fmt.Sprintf("--ids-only: no '%s' field found in results", field))
 	}
 	return nil
 }
@@ -475,7 +479,7 @@ func sortedKeys(m map[string]any) []string {
 	return keys
 }
 
-func extractID(item any) string {
+func extractID(item any, field string) string {
 	m, ok := item.(map[string]any)
 	if !ok {
 		b, err := json.Marshal(item)
@@ -488,7 +492,7 @@ func extractID(item any) string {
 			return ""
 		}
 	}
-	if id, ok := m["id"]; ok {
+	if id, ok := m[field]; ok {
 		switch v := id.(type) {
 		case float64:
 			return strconv.FormatInt(int64(v), 10)

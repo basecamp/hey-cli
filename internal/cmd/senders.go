@@ -145,7 +145,7 @@ func newAccountSendersDefaultCommand() *cobra.Command {
 			var from string
 			switch {
 			case lastUsed && len(args) == 0:
-			case !lastUsed && len(args) == 1:
+			case !lastUsed && len(args) == 1 && strings.TrimSpace(args[0]) != "":
 				from = args[0]
 			default:
 				return apierr.ErrUsage("give one sender address or ID, or --last-used")

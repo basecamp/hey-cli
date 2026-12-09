@@ -122,6 +122,8 @@ func TestAccountSettingRefusalsSendNothing(t *testing.T) {
 		"--off":                   {"account", "name-tag", "--account", "5"},
 		"go with on or off":       {"account", "autoresponder", "--message", "Away"},
 		"audience must be":        {"account", "autoresponder", "on", "--audience", "everyone", "--account", "5"},
+		"--message is empty":      {"account", "autoresponder", "on", "--message= ", "--account", "5"},
+		"give one sender address": {"account", "senders", "default", ""},
 	}
 	for want, args := range refusals {
 		t.Run(want, func(t *testing.T) {
@@ -134,5 +136,25 @@ func TestAccountSettingRefusalsSendNothing(t *testing.T) {
 				t.Errorf("sent %+v", writes)
 			}
 		})
+	}
+}
+
+func TestSettingsListsPrintTheIDsTheirCommandsTake(t *testing.T) {
+	lists := map[string][]string{
+		"imbox-sgid\ngrace-sgid\n": {"notifications"},
+		"5\n":                      {"account", "autoresponders"},
+	}
+	for want, args := range lists {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			ids, err := runFormattedCommand(t, &settingsHEY{}, []string{"--ids-only"}, args...)
+			if err != nil || ids != want {
+				t.Errorf("--ids-only printed %q, %v; want %q", ids, err, want)
+			}
+		})
+	}
+
+	ids, err := runFormattedCommand(t, &settingsHEY{}, []string{"--ids-only"}, "recycling", "--account", "5")
+	if err != nil || !strings.HasPrefix(ids, "feed-sgid\n") {
+		t.Errorf("recycling --ids-only printed %q, %v; want recyclable_sgids, the Feed first", ids, err)
 	}
 }
