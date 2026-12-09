@@ -595,6 +595,43 @@ func (e *Engine) ListCollections(ctx context.Context) ([]CollectionDTO, error) {
 	return []CollectionDTO{}, nil
 }
 
+// ViewCollection reads one page of a collection's threads from HEY. Collections are not
+// synced into the store, so there is no offline copy to fall back on.
+func (e *Engine) ViewCollection(ctx context.Context, collectionID int64, page string) (CollectionPageDTO, error) {
+	if !e.identityVerified.Load() {
+		return CollectionPageDTO{}, apierr.ErrAuth("verifying account identity")
+	}
+	if collectionID <= 0 {
+		return CollectionPageDTO{}, apierr.ErrUsage("collection_id is required")
+	}
+	client := e.sdk()
+	if client == nil {
+		return CollectionPageDTO{}, apierr.ErrAuth("not signed in")
+	}
+	var params *generated.GetCollectionParams
+	if page != "" {
+		params = &generated.GetCollectionParams{Page: &page}
+	}
+	resp, err := client.Collections().GetPage(ctx, collectionID, params)
+	if err != nil {
+		return CollectionPageDTO{}, apierr.FromSDK(err)
+	}
+	if resp == nil || resp.Collection == nil {
+		return CollectionPageDTO{}, apierr.ErrNotFound("collection", strconv.FormatInt(collectionID, 10))
+	}
+	out := CollectionPageDTO{
+		ID:         resp.Collection.Id,
+		Name:       resp.Collection.Name,
+		TotalCount: resp.TotalCount,
+		NextPage:   resp.NextPage,
+		Items:      make([]PostingDTO, 0, len(resp.Collection.Postings)),
+	}
+	for _, p := range resp.Collection.Postings {
+		out.Items = append(out.Items, postingRecordToDTO(PostingToStoreRecord(client, p, p.BoxId, "", p.AccountId)))
+	}
+	return out, nil
+}
+
 // GetBundle returns a bundle posting's contained postings via SDK (with local fallback).
 func (e *Engine) GetBundle(ctx context.Context, bundlePostingID int64) (BundleDTO, error) {
 	if !e.identityVerified.Load() {

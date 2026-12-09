@@ -396,6 +396,16 @@ func (s *rpcServer) dispatch(ctx context.Context, method string, params json.Raw
 		}
 		return map[string]any{"items": items}, nil
 
+	case "collection.view":
+		var p struct {
+			CollectionID int64  `json:"collection_id"`
+			Page         string `json:"page"`
+		}
+		if err := decodeRPCParams(params, &p); err != nil {
+			return nil, err
+		}
+		return eng.ViewCollection(ctx, p.CollectionID, p.Page)
+
 	case "bundle.view":
 		var p struct {
 			PostingID int64 `json:"posting_id"`

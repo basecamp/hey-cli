@@ -229,6 +229,16 @@ type CollectionDTO struct {
 	Name string `json:"name"`
 }
 
+// CollectionPageDTO is one page of the threads filed in a collection, newest first.
+// NextPage is the cursor for the following page, empty on the last one.
+type CollectionPageDTO struct {
+	ID         int64        `json:"id"`
+	Name       string       `json:"name"`
+	TotalCount int          `json:"total_count"`
+	NextPage   string       `json:"next_page,omitempty"`
+	Items      []PostingDTO `json:"items"`
+}
+
 // ContactDetailDTO bundles a contact's profile, delivery/note preferences,
 // recent threads, and shared files.
 type ContactDetailDTO struct {
