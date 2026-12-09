@@ -298,6 +298,16 @@ var rpcDirectMethods = map[string]rpcDirect{
 		return rpcList(ctx, params, notificationsReader(call.client))
 	},
 
+	"notifications.on": func(ctx context.Context, call rpcCall, params json.RawMessage) (any, error) {
+		var p struct {
+			NotifiableSGID string `json:"notifiable_sgid"`
+		}
+		if err := decodeRPCParams(params, &p); err != nil {
+			return nil, err
+		}
+		return switchNotifications(ctx, call.client, p.NotifiableSGID, true)
+	},
+
 	"notifications.off": func(ctx context.Context, call rpcCall, params json.RawMessage) (any, error) {
 		var p struct {
 			NotifiableSGID string `json:"notifiable_sgid"`
@@ -305,7 +315,7 @@ var rpcDirectMethods = map[string]rpcDirect{
 		if err := decodeRPCParams(params, &p); err != nil {
 			return nil, err
 		}
-		return turnNotificationsOff(ctx, call.client, p.NotifiableSGID)
+		return switchNotifications(ctx, call.client, p.NotifiableSGID, false)
 	},
 
 	"notifications.imbox": func(ctx context.Context, call rpcCall, params json.RawMessage) (any, error) {
