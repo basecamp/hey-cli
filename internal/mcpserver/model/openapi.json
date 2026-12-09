@@ -17874,11 +17874,13 @@
         "type": "object",
         "properties": {
           "contact_id": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "description": "One of the identity's sender contacts, or null for the last used address.",
             "format": "int64",
             "x-hey-nullable": {},
-            "nullable": true,
             "x-go-type-skip-optional-pointer": false
           }
         },
@@ -19887,10 +19889,12 @@
             "type": "string"
           },
           "category": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "HEY emits explicit JSON null when a time track has no category.",
             "x-hey-nullable": {},
-            "nullable": true,
             "x-go-type-skip-optional-pointer": false
           },
           "label": {
@@ -20015,8 +20019,16 @@
             "description": "Contacts only."
           },
           "period": {
-            "$ref": "#/components/schemas/RecyclerPeriod",
-            "description": "Null when the recyclable is not recycled."
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecyclerPeriod"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the recyclable is not recycled.",
+            "x-hey-nullable": {}
           }
         },
         "required": [
