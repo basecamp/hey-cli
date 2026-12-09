@@ -11,7 +11,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// sideEffects are what HEY does on a few thread and entry actions beyond what their
+// sideEffects are what HEY does on a few actions beyond what their
 // names say, each of which can send mail (hey-sdk's model marks them open-world since
 // hey-sdk#335). They stay served, as hey-mcp-server serves them (basecamp/hey-mcp-server#105,
 // on Jeremy's word of 2026-12-08 that every MCP action is offered), and say what they do
@@ -23,10 +23,11 @@ import (
 // TestEveryServedOpenWorldOperationIsDraftFirstOrDescribed holds this total: a served
 // operation the model marks open-world is held to drafts (draftFirst) or named here.
 var sideEffects = map[string]string{
-	"RestoreEntry":  "Can send mail: a message Undo Send is still holding is sent at once, where HEY can send it, and a trashed draft keeps its schedule, so it can send when that comes due. It acts on an entry wherever it is, spam included, not only in the Trash: an entry that was ever active becomes active again, which can approve the people it was addressed to, and one that never was becomes a draft.",
-	"MarkEntrySpam": "Can send mail: a message Undo Send is still holding is sent at once, where HEY can send it, before the entry is marked. When the entry wasn't spam already, its whole thread is marked spam too, which clears the mail-analysis exceptions stored for whoever started the thread when it was active. When every thread from the entry's sender that you can see is spam, that sender is denied (screened out) for you.",
-	"MarkTopicHam":  "Can send mail: a thread that isn't active (in spam, or the Trash) becomes active, so a draft on it scheduled to send can then send, and its sender is approved (screened in) for everyone with access to the thread. Releases that sender's other spam threads you can see, routed as that sender's mail is. When HEY's mail analysis warned about this thread, it can store an exception for the sender, so later mail from them may not be warned about for the same issues.",
-	"RestoreTopic":  "Can send mail: a draft keeps its schedule in the Trash, so a scheduled draft on the restored thread sends when it comes due.",
+	"RestoreEntry":        "Can send mail: a message Undo Send is still holding is sent at once, where HEY can send it, and a trashed draft keeps its schedule, so it can send when that comes due. It acts on an entry wherever it is, spam included, not only in the Trash: an entry that was ever active becomes active again, which can approve the people it was addressed to, and one that never was becomes a draft.",
+	"MarkEntrySpam":       "Can send mail: a message Undo Send is still holding is sent at once, where HEY can send it, before the entry is marked. When the entry wasn't spam already, its whole thread is marked spam too, which clears the mail-analysis exceptions stored for whoever started the thread when it was active. When every thread from the entry's sender that you can see is spam, that sender is denied (screened out) for you.",
+	"MarkTopicHam":        "Can send mail: a thread that isn't active (in spam, or the Trash) becomes active, so a draft on it scheduled to send can then send, and its sender is approved (screened in) for everyone with access to the thread. Releases that sender's other spam threads you can see, routed as that sender's mail is. When HEY's mail analysis warned about this thread, it can store an exception for the sender, so later mail from them may not be warned about for the same issues.",
+	"RestoreTopic":        "Can send mail: a draft keeps its schedule in the Trash, so a scheduled draft on the restored thread sends when it comes due.",
+	"UpdateAutoResponder": "Sends mail: while the auto responder is active, HEY answers mail that arrives in the account with its reply, to the senders its audience covers, the screened ones or new contacts too. Turning it off stops further replies; the ones already sent stay sent.",
 }
 
 // staleDocs are sentences of hey-sdk's description that these annotations contradict,
@@ -41,9 +42,10 @@ var staleDocs = map[string]string{
 // irreversible are the sideEffects no opposite action takes back: a sent message, an
 // approved sender. hey-sdk's model already marks MarkEntrySpam destructive.
 var irreversible = map[string]bool{
-	"RestoreEntry": true,
-	"MarkTopicHam": true,
-	"RestoreTopic": true,
+	"RestoreEntry":        true,
+	"MarkTopicHam":        true,
+	"RestoreTopic":        true,
+	"UpdateAutoResponder": true,
 }
 
 // describeSideEffects writes sideEffects into each affected operation's summary and doc,
