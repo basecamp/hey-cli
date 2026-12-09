@@ -112,7 +112,10 @@ hey account week-start monday
 hey account undo-send off
 hey account senders default billing@example.com  # the address new mail goes out from
 hey account senders default --last-used   # send from the address last used
+hey account profile --account 12345       # name, email address, avatar and name tag
 hey account name "Ada Lovelace" --account 12345
+hey account avatar ~/Pictures/me.jpg --account 12345  # a PNG or JPEG, checked before it is sent
+hey account avatar --remove --account 12345
 hey account name-tag "Founder, Example Co." --account 12345
 hey account name-tag --off --account 12345
 hey account autoresponder --account 12345  # show it
@@ -356,6 +359,7 @@ hey unshare 123                    # turn off the sharing link
 hey share list                     # every thread shared by link in the selected account
 hey notifications                  # what sends you push notifications, the Imbox first
 hey notifications off <notifiable_sgid>  # stop notifications from a thread, contact, domain or collection
+hey notifications on <notifiable_sgid>   # and turn them back on
 hey notifications imbox off        # or on
 hey recycling                      # The Feed and the senders whose old mail HEY deletes
 hey recycling set feed 30_days     # 1_hour, 1_day, 30_days, 60_days, 90_days or 2_years
@@ -435,7 +439,7 @@ Drafts are the review-before-send lane: `hey compose --draft` (and `hey reply --
 
 `hey contact group update` replaces a group's contacts with the `--contact` addresses given, so adding one means reading the group with `hey contact group show --all` and giving them all; `--contact=` empties it. Deleting a group keeps its contacts.
 
-`hey notifications` lists the Imbox, on or off, and every thread, contact, domain and collection whose bell is on, each with the `notifiable_sgid` that `hey notifications off` takes. Only the Imbox can be turned back on here: no thread or contact read carries the `notifiable_sgid` a bell needs, so turning one on is done in HEY. `hey recycling` lists The Feed, the contacts and domains recycled, and on the first page the heavy senders HEY suggests recycling; `set` and `stop` take a `recyclable_sgid` from it, or `feed`. `hey redelivery` lists and stops the automatic redelivery of a sender's mail; it is set up in HEY. These lists, `hey share list`, `hey contact group list` and `show`, and `hey account autoresponders` page as `hey screener history` does: `--all` follows the cursor (up to 100 pages), and `meta.next_page` is what `--page` continues from.
+`hey notifications` lists the Imbox, on or off, and every thread, contact, domain and collection whose bell is on, each with the `notifiable_sgid` that `hey notifications off` and `on` take. A bell turned off from this list can be turned back on with that `notifiable_sgid`; one never turned on is turned on in HEY, since no thread or contact read carries the `notifiable_sgid` it needs. `hey recycling` lists The Feed, the contacts and domains recycled, and on the first page the heavy senders HEY suggests recycling; `set` and `stop` take a `recyclable_sgid` from it, or `feed`. `hey redelivery` lists and stops the automatic redelivery of a sender's mail; it is set up in HEY. These lists, `hey share list`, `hey contact group list` and `show`, and `hey account autoresponders` page as `hey screener history` does: `--all` follows the cursor (up to 100 pages), and `meta.next_page` is what `--page` continues from.
 
 Search accepts free text plus `--required`, `--any`, `--none`, `--exact`, `--from`, `--to`, `--subject`, `--date`, `--in`, `--label`, and `--attachment`. `--in`, `--date`, `--label` and `--attachment` take one of the values `hey search filters` lists — the attachment kinds are `any`, `images`, `pdfs`, `calendar_invites`, `documents`, `spreadsheets`, `presentations`, `media` and `zip_files`, so it is `--attachment pdfs` rather than `pdf`, and an unrecognized `--in`, `--date` or `--attachment` is refused as a usage error, with the values it accepts, before any search is sent. `--in` also takes a box's kind or display name (`feedbox`, `"Paper Trail"`), the spellings `hey box view` takes, including a name you gave one of those boxes in HEY; a name it does not recognize costs one read of the box list to find out which box it is. Search can narrow only to the Imbox, The Feed, the Paper Trail and Trash: any other box, and a name no box has, is a usage error rather than `not_found`. Use `--page` for one page or `--all` to fetch up to 100 pages; capped searches report the next page for continuation. Search results include `topic_id` for reading the thread and the matching message summaries. Results also include `id` for organization actions, except when you have no box item for the thread.
 
@@ -594,10 +598,13 @@ back in Drafts.
 Accounts & Settings go to HEY directly rather than through the outbox, so they need HEY
 reachable. Each method is named after the command it mirrors and answers what that
 command's JSON `data` holds: `account.settings`, `account.time_zone`, `account.time_format`,
-`account.week_start`, `account.undo_send` (`on`), `account.senders.default` (`sender` or
-`last_used`), `account.name`, `account.name_tag` (`text` or `off`), `account.autoresponder`
-(`on` to change it, left out to read it), `account.autoresponders`, `contact.groups`,
-`contact.group.show|create|update|delete`, `notifications.list|off|imbox`,
+`account.week_start`, `account.undo_send` (`on`), `account.list`, `account.senders`,
+`account.senders.default` (`sender` or `last_used`), `account.profile`, `account.name`,
+`account.name_tag` (`text` or `off`; `text_is_html` sends the text as HTML rather than
+Markdown), `account.avatar` (`path` to an image, or `remove`), `account.autoresponder`
+(`on` to change it, left out to read it; `message_is_html` as `text_is_html`),
+`account.autoresponders`, `contact.groups`, `contact.group.show|create|update|delete`,
+`notifications.list|on|off|imbox`,
 `recycling.list|set|stop`, `redelivery.list|stop`, `share.list`, `unshare` (`thread_id`),
 `screener.history`, and `screener.approve` and `screener.deny`, which take
 `clearance_ids` and decide on a sender waiting or already screened alike, as the commands

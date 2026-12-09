@@ -111,7 +111,7 @@ func setAccountNameTag(ctx context.Context, client *hey.Client, selection, text 
 		return accountNameTagChange{}, err
 	}
 	change := accountNameTagChange{AccountID: user.AccountId, ContactID: user.Contact.Id}
-	if text = strings.TrimSpace(text); text != "" {
+	if text = strings.TrimSpace(text); text != "" && !blankHTML(text, textIsHTML) {
 		change.Enabled = true
 		change.Content = text
 		if !textIsHTML {
@@ -206,7 +206,7 @@ func newAccountAvatarCommand() *cobra.Command {
 		Use:   "avatar <image | --remove>",
 		Short: "Upload or remove your photo in the selected linked account",
 		Annotations: map[string]string{
-			"agent_notes": "Sets the photo people see on mail from the account --account selects, or the only linked account. Square JPG or PNG images without transparency work best. --remove goes back to the default avatar.",
+			"agent_notes": "Sets the photo people see on mail from the account --account selects, or the only linked account. Takes a PNG or JPEG, checked before anything is sent, as hey contact photo set does; square images without transparency work best. --remove goes back to the default avatar.",
 		},
 		Example: `  hey account avatar ~/Pictures/me.jpg
   hey account avatar --remove`,
@@ -214,7 +214,7 @@ func newAccountAvatarCommand() *cobra.Command {
 			var path string
 			switch {
 			case remove && len(args) == 0:
-			case !remove && len(args) == 1:
+			case !remove && len(args) == 1 && strings.TrimSpace(args[0]) != "":
 				path = args[0]
 			default:
 				return apierr.ErrUsage("give an image, or --remove")
@@ -222,13 +222,13 @@ func newAccountAvatarCommand() *cobra.Command {
 			if err := requireAuth(); err != nil {
 				return err
 			}
-			change, err := setAccountAvatar(cmd.Context(), rootSDK, cfg.AccountID, path)
+			change, err := setAccountAvatar(cmd.Context(), rootSDK, cfg.AccountID, path, remove)
 			if err != nil {
 				return err
 			}
-			summary := "Photo removed"
-			if path != "" {
-				summary = "Photo uploaded"
+			summary := "Photo uploaded"
+			if remove {
+				summary = "Photo removed"
 			}
 			return writeMutation(cmd, summary, change)
 		},
@@ -237,32 +237,30 @@ func newAccountAvatarCommand() *cobra.Command {
 	return command
 }
 
-// setAccountAvatar uploads the image at path as your photo, or removes your photo when
-// path is empty.
-func setAccountAvatar(ctx context.Context, client *hey.Client, selection, path string) (accountAvatarChange, error) {
+// setAccountAvatar removes your photo, or uploads the image at path as it.
+func setAccountAvatar(ctx context.Context, client *hey.Client, selection, path string, remove bool) (accountAvatarChange, error) {
 	user, err := selectedAccountUser(ctx, client, selection)
 	if err != nil {
 		return accountAvatarChange{}, err
 	}
 	change := accountAvatarChange{AccountID: user.AccountId, ContactID: user.Contact.Id}
-	if path == "" {
+	if remove {
 		if err = client.Contacts().DeleteAvatar(ctx, user.Contact.Id); err != nil {
 			return accountAvatarChange{}, apierr.FromSDK(err)
 		}
 		return change, nil
 	}
-	prepared, err := prepareAttachments([]string{path})
+	photo, err := openContactPhoto(path)
 	if err != nil {
 		return accountAvatarChange{}, err
 	}
-	defer closePreparedAttachments(prepared)
-	image := prepared[0]
-	if !strings.HasPrefix(image.contentType, "image/") {
-		return accountAvatarChange{}, apierr.ErrUsage(fmt.Sprintf("%q is not an image", path))
-	}
-	upload, err := client.Attachments().Upload(ctx, image.filename, image.contentType, image.file)
+	defer closePreparedAttachments([]preparedAttachment{photo})
+	upload, err := client.Attachments().Upload(ctx, photo.filename, photo.contentType, photo.file)
 	if err != nil {
 		return accountAvatarChange{}, apierr.FromSDK(err)
+	}
+	if upload == nil || upload.SignedId == "" {
+		return accountAvatarChange{}, fmt.Errorf("HEY returned an empty upload reference for %q", path)
 	}
 	contact, err := client.Contacts().UpdateAvatar(ctx, user.Contact.Id, upload.SignedId)
 	if err != nil {
@@ -272,4 +270,9 @@ func setAccountAvatar(ctx context.Context, client *hey.Client, selection, path s
 		change.AvatarURL = contact.AvatarUrl
 	}
 	return change, nil
+}
+
+// blankHTML is HTML with nothing to read in it, like an emptied editor's <div><br></div>.
+func blankHTML(text string, isHTML bool) bool {
+	return isHTML && strings.TrimSpace(htmlutil.ToText(text)) == ""
 }

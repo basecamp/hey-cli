@@ -118,10 +118,8 @@ func writeAutoresponder(out io.Writer, responder *generated.AutoResponder) {
 	}
 }
 
-// setAutoresponder turns the autoresponder on or off, with the message (Markdown) and
-// audience when they are given.
-// setAutoresponder turns the autoresponder on or off, with the message as Markdown, or as
-// HTML when messageIsHTML.
+// setAutoresponder turns the autoresponder on or off, with the message and audience when
+// they are given: the message as Markdown, or as HTML when messageIsHTML.
 func setAutoresponder(ctx context.Context, client *hey.Client, selection string, active bool, message string, messageIsHTML bool, audience string) (autoresponderChange, error) {
 	if audience != "" && !generated.AutoResponderAudience(audience).Valid() {
 		return autoresponderChange{}, apierr.ErrUsage(fmt.Sprintf("audience must be %s or %s", generated.AutoResponderAudienceScreenedOnly, generated.AutoResponderAudienceScreenedAndNewContacts))
@@ -133,7 +131,7 @@ func setAutoresponder(ctx context.Context, client *hey.Client, selection string,
 
 	change := autoresponderChange{UserID: user.Id, AccountID: user.AccountId, Active: active, Audience: audience}
 	params := generated.AutoResponderParams{Active: &change.Active, Audience: audience}
-	if message = strings.TrimSpace(message); message != "" {
+	if message = strings.TrimSpace(message); message != "" && !blankHTML(message, messageIsHTML) {
 		change.Content = message
 		if !messageIsHTML {
 			change.Content = htmlutil.FromMarkdown(message)
