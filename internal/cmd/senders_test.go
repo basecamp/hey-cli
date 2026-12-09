@@ -228,7 +228,7 @@ func TestSenderListingAndScopedResolution(t *testing.T) {
 			}
 			for _, row := range rows {
 				item := row.(map[string]any)
-				if len(item) != 4 || item["id"] == nil || item["account_id"] == nil || item["email"] == nil || item["default"] == nil {
+				if len(item) != 5 || item["id"] == nil || item["account_id"] == nil || item["email"] == nil || item["default"] == nil || item["extension"] == nil {
 					t.Fatalf("unexpected listing: %v", item)
 				}
 			}

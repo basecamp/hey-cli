@@ -87,6 +87,8 @@ type accountSenderItem struct {
 	AccountID int64  `json:"account_id"`
 	Email     string `json:"email"`
 	Default   bool   `json:"default"`
+	// Extension is a HEY for Domains extension address rather than one of the account's own.
+	Extension bool `json:"extension"`
 }
 
 // accountSenderItems are the identity's sender addresses, limited to one linked account
@@ -95,7 +97,13 @@ func accountSenderItems(identity *generated.Identity, accountID int64) []account
 	senders := configuredSenders(identity, accountID)
 	items := make([]accountSenderItem, 0, len(senders))
 	for _, sender := range senders {
-		items = append(items, accountSenderItem{ID: sender.Id, AccountID: sender.AccountId, Email: sender.EmailAddress, Default: sender.Default})
+		items = append(items, accountSenderItem{
+			ID:        sender.Id,
+			AccountID: sender.AccountId,
+			Email:     sender.EmailAddress,
+			Default:   sender.Default,
+			Extension: sender.ContactableType == "Extenzion",
+		})
 	}
 	return items
 }

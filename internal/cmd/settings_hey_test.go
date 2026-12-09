@@ -15,7 +15,7 @@ const settingsIdentity = `{"id":1,"name":"Ada","time_zone":"Europe/Zagreb","time
 	`"accounts":[{"id":5,"name":"Personal","status":"active"},{"id":6,"name":"Work","status":"active","purpose":"work"}],` +
 	`"all_users":[{"id":3,"account_id":5,"contact":{"id":12,"name":"Ada","email_address":"ada@example.com"}},` +
 	`{"id":4,"account_id":6,"contact":{"id":13,"name":"Ada","email_address":"ada@example.org"}}],` +
-	`"senders":[{"id":12,"account_id":5,"email_address":"ada@example.com","default":true},{"id":13,"account_id":6,"email_address":"ada@example.org"}]}`
+	`"senders":[{"id":12,"account_id":5,"email_address":"ada@example.com","default":true},{"id":13,"account_id":6,"email_address":"ada@example.org","contactable_type":"Extenzion"}]}`
 
 // settingsHEY is HEY's Accounts & Settings as far as these tests need it. It records
 // every request but the identity reads, with its JSON body, and every list answers a
