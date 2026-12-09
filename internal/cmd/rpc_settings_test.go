@@ -289,3 +289,12 @@ func TestRPCAccountListNamesEachAccountsUserAndSendersFollowTheAccount(t *testin
 		t.Errorf("account.senders for 6 = %+v, %v; want its one sender", one, err)
 	}
 }
+
+func TestRPCAccountSendersRefuseAnAccountTheIdentityDoesNotHave(t *testing.T) {
+	_, server := newSettingsHEY(t)
+	s := newSettingsRPC(t, server.URL)
+
+	if _, err := s.dispatch(t.Context(), "account.senders", json.RawMessage(`{"account_id":99}`)); err == nil {
+		t.Error("account.senders answered for an account the identity does not have")
+	}
+}
