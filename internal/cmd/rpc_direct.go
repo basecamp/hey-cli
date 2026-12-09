@@ -60,6 +60,27 @@ func (c rpcCall) selection(account rpcAccount) string {
 }
 
 var rpcDirectMethods = map[string]rpcDirect{
+	"account.list": func(ctx context.Context, call rpcCall, _ json.RawMessage) (any, error) {
+		identity, err := readIdentity(ctx, call.client)
+		if err != nil {
+			return nil, err
+		}
+		return linkedAccountList(identity, call.account), nil
+	},
+
+	"account.senders": func(ctx context.Context, call rpcCall, params json.RawMessage) (any, error) {
+		var p rpcAccount
+		if err := decodeRPCParams(params, &p); err != nil {
+			return nil, err
+		}
+		identity, err := readIdentity(ctx, call.client)
+		if err != nil {
+			return nil, err
+		}
+		accountID, _ := strconv.ParseInt(call.selection(p), 10, 64)
+		return accountSenderItems(identity, accountID), nil
+	},
+
 	"account.settings": func(ctx context.Context, call rpcCall, _ json.RawMessage) (any, error) {
 		return readAccountSettings(ctx, call.client)
 	},
@@ -451,4 +472,15 @@ func rpcPositiveID(id int64, kind string) error {
 		return apierr.ErrUsage(fmt.Sprintf("invalid %s ID: %d", kind, id))
 	}
 	return nil
+}
+
+func readIdentity(ctx context.Context, client *hey.Client) (*generated.Identity, error) {
+	identity, err := client.Identity().GetIdentity(ctx)
+	if err != nil {
+		return nil, apierr.FromSDK(err)
+	}
+	if identity == nil {
+		return nil, apierr.ErrAPI(0, "HEY returned no identity data")
+	}
+	return identity, nil
 }
