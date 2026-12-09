@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -120,6 +121,152 @@ func setAccountNameTag(ctx context.Context, client *hey.Client, selection, text 
 	}
 	if err := client.Contacts().UpdateUser(ctx, user.Contact.Id, params); err != nil {
 		return accountNameTagChange{}, apierr.FromSDK(err)
+	}
+	return change, nil
+}
+
+type accountProfile struct {
+	AccountID    int64          `json:"account_id"`
+	ContactID    int64          `json:"contact_id"`
+	Name         string         `json:"name"`
+	EmailAddress string         `json:"email_address"`
+	AvatarURL    string         `json:"avatar_url,omitempty"`
+	NameTag      accountNameTag `json:"name_tag"`
+}
+
+type accountNameTag struct {
+	Enabled bool `json:"enabled"`
+	// Text is the name tag as plain text; Content is its HTML.
+	Text    string `json:"text"`
+	Content string `json:"content,omitempty"`
+	Limit   int32  `json:"limit,omitempty"`
+}
+
+func newAccountProfileCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "profile",
+		Short: "Show your name, avatar and name tag in the selected linked account",
+		Args:  cobra.NoArgs,
+		Annotations: map[string]string{
+			"agent_notes": "Shows how the account --account selects, or the only linked account, presents you: your name, email address, avatar and name tag. Change them with hey account name, hey account name-tag and hey account avatar.",
+		},
+		Example: "  hey account profile --account 12345",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := requireAuth(); err != nil {
+				return err
+			}
+			profile, err := readAccountProfile(cmd.Context(), rootSDK, cfg.AccountID)
+			if err != nil {
+				return err
+			}
+			return writeOK(profile)
+		},
+	}
+}
+
+func readAccountProfile(ctx context.Context, client *hey.Client, selection string) (accountProfile, error) {
+	user, err := selectedAccountUser(ctx, client, selection)
+	if err != nil {
+		return accountProfile{}, err
+	}
+	answer, err := client.Contacts().GetUser(ctx, user.Contact.Id)
+	if err != nil {
+		return accountProfile{}, apierr.FromSDK(err)
+	}
+	if answer == nil {
+		return accountProfile{}, apierr.ErrAPI(0, "HEY returned no profile")
+	}
+	return accountProfile{
+		AccountID:    user.AccountId,
+		ContactID:    answer.Contact.Id,
+		Name:         answer.Contact.Name,
+		EmailAddress: answer.Contact.EmailAddress,
+		AvatarURL:    answer.Contact.AvatarUrl,
+		NameTag: accountNameTag{
+			Enabled: answer.NameTag.Enabled,
+			Text:    strings.TrimSpace(htmlutil.ToText(answer.NameTag.Content)),
+			Content: answer.NameTag.Content,
+			Limit:   answer.NameTag.Limit,
+		},
+	}, nil
+}
+
+type accountAvatarChange struct {
+	AccountID int64  `json:"account_id"`
+	ContactID int64  `json:"contact_id"`
+	AvatarURL string `json:"avatar_url,omitempty"`
+}
+
+func newAccountAvatarCommand() *cobra.Command {
+	var remove bool
+	command := &cobra.Command{
+		Use:   "avatar <image | --remove>",
+		Short: "Upload or remove your photo in the selected linked account",
+		Annotations: map[string]string{
+			"agent_notes": "Sets the photo people see on mail from the account --account selects, or the only linked account. Square JPG or PNG images without transparency work best. --remove goes back to the default avatar.",
+		},
+		Example: `  hey account avatar ~/Pictures/me.jpg
+  hey account avatar --remove`,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			var path string
+			switch {
+			case remove && len(args) == 0:
+			case !remove && len(args) == 1:
+				path = args[0]
+			default:
+				return apierr.ErrUsage("give an image, or --remove")
+			}
+			if err := requireAuth(); err != nil {
+				return err
+			}
+			change, err := setAccountAvatar(cmd.Context(), rootSDK, cfg.AccountID, path)
+			if err != nil {
+				return err
+			}
+			summary := "Photo removed"
+			if path != "" {
+				summary = "Photo uploaded"
+			}
+			return writeMutation(cmd, summary, change)
+		},
+	}
+	command.Flags().BoolVar(&remove, "remove", false, "Go back to the default avatar")
+	return command
+}
+
+// setAccountAvatar uploads the image at path as your photo, or removes your photo when
+// path is empty.
+func setAccountAvatar(ctx context.Context, client *hey.Client, selection, path string) (accountAvatarChange, error) {
+	user, err := selectedAccountUser(ctx, client, selection)
+	if err != nil {
+		return accountAvatarChange{}, err
+	}
+	change := accountAvatarChange{AccountID: user.AccountId, ContactID: user.Contact.Id}
+	if path == "" {
+		if err = client.Contacts().DeleteAvatar(ctx, user.Contact.Id); err != nil {
+			return accountAvatarChange{}, apierr.FromSDK(err)
+		}
+		return change, nil
+	}
+	prepared, err := prepareAttachments([]string{path})
+	if err != nil {
+		return accountAvatarChange{}, err
+	}
+	defer closePreparedAttachments(prepared)
+	image := prepared[0]
+	if !strings.HasPrefix(image.contentType, "image/") {
+		return accountAvatarChange{}, apierr.ErrUsage(fmt.Sprintf("%q is not an image", path))
+	}
+	upload, err := client.Attachments().Upload(ctx, image.filename, image.contentType, image.file)
+	if err != nil {
+		return accountAvatarChange{}, apierr.FromSDK(err)
+	}
+	contact, err := client.Contacts().UpdateAvatar(ctx, user.Contact.Id, upload.SignedId)
+	if err != nil {
+		return accountAvatarChange{}, apierr.FromSDK(err)
+	}
+	if contact != nil {
+		change.AvatarURL = contact.AvatarUrl
 	}
 	return change, nil
 }
