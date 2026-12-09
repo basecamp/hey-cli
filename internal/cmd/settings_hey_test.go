@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 )
@@ -39,7 +40,12 @@ func (h *settingsHEY) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if path != "/identity" {
 		request := settingsRequest{Method: r.Method, Path: path, Page: page}
 		if raw, _ := io.ReadAll(r.Body); len(raw) > 0 {
-			_ = json.Unmarshal(raw, &request.Body)
+			if strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
+				form, _ := url.ParseQuery(string(raw))
+				request.Body = form
+			} else {
+				_ = json.Unmarshal(raw, &request.Body)
+			}
 		}
 		h.mu.Lock()
 		h.requests = append(h.requests, request)
@@ -109,6 +115,11 @@ func (h *settingsHEY) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"id":91,"status":"denied","petitioner":{"id":51,"name":"Glenn","email_address":"glenn@example.com"}}`)
 	case "PATCH /clearances/bulk":
 		_, _ = io.WriteString(w, `{"clearances":[{"id":91,"status":"approved","petitioner":{"id":51,"name":"Glenn"}},{"id":92,"status":"approved","petitioner":{"id":52,"name":"Spammer"}}]}`)
+	case "GET /snippets":
+		_, _ = io.WriteString(w, snippetsJSON)
+	case "POST /snippets", "PATCH /snippets/3", "DELETE /snippets/3":
+		w.Header().Set("Location", "/snippets")
+		w.WriteHeader(http.StatusFound)
 	default:
 		if r.Method == http.MethodGet {
 			http.NotFound(w, r)
