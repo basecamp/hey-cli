@@ -324,7 +324,7 @@ func (s *Store) hasAllAdditiveColumns(ctx context.Context) bool {
 				var cid, notNull, pk int
 				var name, ctype string
 				var dflt sql.NullString
-				if err := rows.Scan(&cid, &name, &ctype, &notNull, &dflt, &pk); err != nil {
+				if err = rows.Scan(&cid, &name, &ctype, &notNull, &dflt, &pk); err != nil {
 					_ = rows.Close()
 					return false
 				}
