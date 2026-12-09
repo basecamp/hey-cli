@@ -64,8 +64,10 @@ const MaxFrameBytes = 32 << 20
 
 // DraftFiles is the slice of hey-sdk attach_file drives. Put (the draft's revision) and
 // Upload must go through a client that never retries. The revision is a plain PUT, as
-// update_message's is, so its answer is read as update_message's is (savedAsDraft): the
-// SDK's UpdateDraft takes any 2xx as saved.
+// update_message's is, so its answer is read as update_message's is (savedAsDraft: a 204
+// with the draft's Location). The SDK's UpdateDraft now refuses a redirect too
+// (hey-sdk#335), but update_message goes through the catalog's raw verbs, and one reading
+// for both keeps them from drifting apart.
 type DraftFiles interface {
 	GetEdit(ctx context.Context, draftID int64) (*generated.MessageEditState, error)
 	Put(ctx context.Context, path string, body any) (*hey.Response, error)
