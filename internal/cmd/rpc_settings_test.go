@@ -285,7 +285,7 @@ func TestRPCAccountListNamesEachAccountsUserAndSendersFollowTheAccount(t *testin
 		t.Fatalf("account.senders = %+v, %v; want every sender", all, err)
 	}
 	one, err := s.dispatch(t.Context(), "account.senders", json.RawMessage(`{"account_id":6}`))
-	if err != nil || !reflect.DeepEqual(one, []accountSenderItem{{ID: 13, AccountID: 6, Email: "ada@example.org"}}) {
+	if err != nil || !reflect.DeepEqual(one, []accountSenderItem{{ID: 13, AccountID: 6, Email: "ada@example.org", Extension: true}}) {
 		t.Errorf("account.senders for 6 = %+v, %v; want its one sender", one, err)
 	}
 }
