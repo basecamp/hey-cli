@@ -37,12 +37,6 @@ triggers:
   - hey draft send
   - hey draft delete
   - hey screener
-  - hey notifications
-  - hey recycling
-  - hey redelivery
-  - hey contact group
-  - hey account settings
-  - autoresponder
   - hey watch
   - screen a sender
   - approve a sender
@@ -185,7 +179,7 @@ Every email thread has two IDs: `id`, its **box item ID** (one posting in one bo
 - **Box item ID** (`id`): `hey seen`, `unseen`, `move`, `label add|remove|create`, `trash`, `spam`, `ignore`, `stop-ignoring`, `bubble up|pop`, `set-aside group`, `bulk-reply` and `bundle view`.
 - **Thread ID** (`topic_id`): `hey thread read|update|comment`, `share`, `unshare`, `attachment list`, `reply`, `forward`, `compose --thread-id`, `collection add|remove`, `workflow add|move|remove` and `restore`.
 - **Entry ID**: an entry's `id` from `hey thread read`; `hey clip create` takes it, and the passage must appear in that message's text.
-- **Contact ID** from `hey contact list` or contact data, **clearance ID** from `hey screener list` (which also gives the `topic_id` of the thread to read before deciding; `hey screener approve|deny` also take the sender's email address), **box ID** from `hey box list`, **label ID** from `hey label list`, **contact group ID** from `hey contact group list`, `notifiable_sgid` from `hey notifications` and `recyclable_sgid` from `hey recycling`. Never substitute one kind for another, or an email address for a contact ID.
+- **Contact ID** from `hey contact list` or contact data, **clearance ID** from `hey screener list` (which also gives the `topic_id` of the thread to read before deciding; `hey screener approve|deny` also take the sender's email address), **box ID** from `hey box list`, **label ID** from `hey label list`. Never substitute one kind for another, or an email address for a contact ID.
 
 Thread listings (`hey box view`, `label view`, `collection view`, `bundle view`, `contact threads`, `search`) carry both IDs, except: a bundle row can omit `topic_id`, a search result omits `id` when you have no box item for it, and in `thread list`, `id` is `topic_id`.
 
