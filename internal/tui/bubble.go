@@ -52,7 +52,13 @@ func newBubblePicker(posting mail.Posting, scheduled bool, now func() time.Time)
 	at := now().UTC()
 	morning := time.Date(at.Year(), at.Month(), at.Day(), 8, 0, 0, 0, time.UTC)
 	p := &bubblePicker{postingID: posting.ID, now: now, openedDay: at.Format("2006-01-02")}
-	p.choices = append(p.choices, bubbleChoice{name: "Now"})
+	rescheduling := scheduled || posting.BubbledUp
+	if rescheduling {
+		p.choices = append(p.choices, bubbleChoice{name: "Pop", action: bubbleCancel})
+	}
+	if !posting.BubbledUp {
+		p.choices = append(p.choices, bubbleChoice{name: "Now"})
+	}
 	if evening := morning.Add(10 * time.Hour); evening.After(at) {
 		p.choices = append(p.choices, bubbleChoice{name: "Later today", action: bubbleSchedule, slot: hey.BubbleUpLaterToday, at: evening})
 	}
@@ -62,9 +68,6 @@ func newBubblePicker(posting mail.Posting, scheduled bool, now func() time.Time)
 		bubbleChoice{name: "Next week", action: bubbleSchedule, slot: hey.BubbleUpNextWeek, at: morning.AddDate(0, 0, nextBubbleDay(at.Weekday(), time.Monday))},
 		bubbleChoice{name: "Choose a date…", action: bubbleChooseDate},
 	)
-	if scheduled || posting.BubbledUp {
-		p.choices = append(p.choices, bubbleChoice{name: "Cancel bubble-up", action: bubbleCancel})
-	}
 	return p
 }
 
@@ -179,7 +182,7 @@ func (p *bubblePicker) submit(v *mailView, choice bubbleChoice) tea.Cmd {
 		switch {
 		case choice.action == bubbleCancel:
 			err = sdk.Postings().CancelBubbleUp(ctx, id)
-			message = "Bubble-up canceled; thread returned to the Imbox, marked seen"
+			message = "Thread popped; returned to the Imbox, marked seen"
 		case choice.action == bubbleNow:
 			err = sdk.Postings().BubbleUpNow(ctx, id)
 			message = "Thread bubbled up"
@@ -256,7 +259,14 @@ func (p *bubblePicker) draw(v *mailView) string {
 				names[i] += "  · " + choice.at.Local().Format("Mon Jan 2, 15:04 MST")
 			}
 		}
-		body = strings.Join(modalListRows(names, p.cursor, modalContentWidth(v.vc.width), max(modalContentRows(v.vc.height)-3, 1)), "\n")
+		cursor := p.cursor
+		if len(p.choices) > 0 && p.choices[0].action == bubbleCancel {
+			names = append([]string{names[0], "", v.vc.styles.title.Render("Reschedule")}, names[1:]...)
+			if cursor > 0 {
+				cursor += 2
+			}
+		}
+		body = strings.Join(modalListRows(names, cursor, modalContentWidth(v.vc.width), max(modalContentRows(v.vc.height)-3, 1)), "\n")
 	}
 	if p.busy {
 		body += "\n\nSaving…"

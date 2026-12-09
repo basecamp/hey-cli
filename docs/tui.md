@@ -128,8 +128,10 @@ omits Later today once that time has passed. A custom date uses 08:00 UTC, or
 type YYYY-MM-DD or use Up/Down to change the day. Escape returns to the menu;
 Escape again closes it without changing the thread.
 
-For scheduled or already bubbled-up threads, the menu also offers Cancel bubble-up.
-HEY returns a canceled thread to the Imbox, marked seen. A successful action closes
+For scheduled or already bubbled-up threads, Pop is first in the Bubble up menu,
+followed by a Reschedule heading and the dates. Now is omitted for an already bubbled-up thread;
+it remains available to bring a scheduled thread back immediately.
+HEY returns a popped thread to the Imbox, marked seen. A successful action closes
 the open thread and refreshes its list. A failed action keeps the menu open for retry.
 From search, the menu first checks whether the thread has a bubble-up to cancel.
 Escape cancels the lookup; if it fails, Ctrl+R retries it.

@@ -93,15 +93,31 @@ func TestBubbleSearchResolvesRealMetadata(t *testing.T) {
 				if p.loading || p.unknownState || p.problem != "" {
 					t.Fatalf("lookup did not finish: %+v", p)
 				}
-				hasCancel := p.choices[len(p.choices)-1].action == bubbleCancel
+				hasCancel := p.choices[0].action == bubbleCancel
 				if hasCancel != (state != "ordinary") {
 					t.Fatalf("cancel=%v for %s; reads=%v", hasCancel, state, reads)
+				}
+				hasNow := false
+				for _, choice := range p.choices {
+					if choice.action == bubbleNow {
+						hasNow = true
+					}
+				}
+				if hasNow != (state != "bubbled") {
+					t.Fatalf("Now offered=%v for search state %s", hasNow, state)
+				}
+				if hasCancel && p.choices[0].name != "Pop" {
+					t.Fatalf("first choice is %q, want Pop", p.choices[0].name)
+				}
+				screen := plainText(p.draw(v))
+				if !strings.Contains(screen, "Bubble up") || strings.Contains(screen, "Reschedule") != hasCancel {
+					t.Fatal("search picker has incorrect Bubble up/Reschedule headings")
 				}
 				if len(v.postingList.selectedIDs()) != 1 {
 					t.Fatal("lookup cleared the hidden inbox selection")
 				}
 				if hasCancel {
-					p.cursor = len(p.choices) - 1
+					p.cursor = 0
 					cmd := v.HandleContentKey(keyPress("enter"))
 					if cmd == nil {
 						t.Fatal("cancel was not dispatched")
@@ -155,7 +171,7 @@ func TestBubbleLookupFailureRetryAndDismissal(t *testing.T) {
 	}
 	fail = false
 	deliverToView(v, v.HandleContentKey(keyPress("ctrl+r")))
-	if p.unknownState || p.choices[len(p.choices)-1].action != bubbleCancel {
+	if p.unknownState || p.choices[0].action != bubbleCancel {
 		t.Fatal("retry did not recover cancellation")
 	}
 	cmd := v.loadBubbleState(p)
@@ -170,8 +186,8 @@ func TestBubbleLookupFailureRetryAndDismissal(t *testing.T) {
 		t.Fatalf("lookup was not canceled: %v", msg.err)
 	}
 	v.Update(msg)
-	v.Update(bubbleStateLoadedMsg{picker: p, canCancel: true})
-	if v.modal != replacement || replacement.choices[len(replacement.choices)-1].action == bubbleCancel {
+	v.Update(bubbleStateLoadedMsg{picker: p, boxKind: hey.BoxKindImbox})
+	if v.modal != replacement || replacement.choices[0].action == bubbleCancel {
 		t.Fatal("stale result affected replacement picker")
 	}
 }
@@ -197,7 +213,7 @@ func TestBubbleLookupBounds(t *testing.T) {
 				cancel()
 			}
 			found, err := readBubbleState(ctx, sdk, 987)
-			if found || err == nil {
+			if found != "" || err == nil {
 				t.Fatal("incomplete read reported a known state")
 			}
 			want := 2
