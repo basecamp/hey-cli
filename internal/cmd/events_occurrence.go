@@ -273,8 +273,14 @@ func (c *eventsEditCommand) editOccurrence(ctx context.Context, cmd *cobra.Comma
 
 	result, err := sdk.CalendarEvents().UpdateOccurrence(ctx, edit.occurrence, edit.scope,
 		hey.UpdateCalendarEventOccurrenceParams{UpdateCalendarEventParams: changes})
-	if err != nil && !occurrenceWritten(err) {
+	// HEY commits the edit before it answers, so a 2xx whose body broke off is the edit made.
+	if broken := (*hey.BodyReadError)(nil); err != nil && !errors.As(err, &broken) {
 		return occurrenceWriteError(err, edit.occurrence)
+	}
+	// A recording with no id is the day as HEY built it to look up, never saved: there is
+	// none to name.
+	if result != nil && result.Id == 0 {
+		result = nil
 	}
 
 	summary := "Occurrence updated"
@@ -285,21 +291,6 @@ func (c *eventsEditCommand) editOccurrence(ctx context.Context, cmd *cobra.Comma
 		fmt.Sprintf("%s.%s", summary, recordingMutationInfo(result)),
 		summary,
 		result)
-}
-
-// occurrenceWritten reports an occurrence edit HEY made but answered with a recording the
-// SDK won't take. HEY commits the edit before it answers, and an edit from a day of the
-// series not yet written out as a recording of its own, applied to it and the days after,
-// answers with that day as it was built to look up — never saved, so with no id — rather
-// than the new series (Calendar::Events::OccurrencesController#update). hey-sdk v0.38.0
-// refuses a recording with no id as an API error carrying the 200, so a 2xx error is the
-// edit made, with no recording to show for it. So is a 2xx whose body broke off.
-func occurrenceWritten(err error) bool {
-	status := hey.AsError(err).HTTPStatus
-	if broken := (*hey.BodyReadError)(nil); errors.As(err, &broken) {
-		status = broken.StatusCode
-	}
-	return status >= 200 && status < 300
 }
 
 // occurrenceWriteError says what HEY's refusal of an occurrence write means. The occurrence

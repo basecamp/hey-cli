@@ -227,6 +227,9 @@ func TestEventsEditOccurrenceFutureAnsweredWithNoIDIsMade(t *testing.T) {
 			if response.Summary != "Occurrence and the following updated" {
 				t.Errorf("summary = %q", response.Summary)
 			}
+			if response.Data != nil {
+				t.Errorf("data = %v, want none: HEY saved no recording to name", response.Data)
+			}
 		})
 	}
 }

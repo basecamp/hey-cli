@@ -719,8 +719,9 @@ directly can remove an earlier edit or leave a following one behind. A preset `-
 means the new series continues forever.
 HEY splits the series there
 — the days from this one on become a new series with
-a new id, the old series stops the day before, and the answer is still the day you edited
-— so read the day or the week again for the new series id before editing it further.
+a new id, the old series stops the day before, and the answer is the day you edited, or no
+data when HEY had no saved day to answer with — so read the day it now starts on, or
+that week, for the new series id before editing it further.
 
 An occurrence edit keeps more than a whole-event edit does, and refuses what it cannot
 keep. It sends back the day's own schedule and zones, notes, location, link, attached
