@@ -31,71 +31,71 @@ type BoxRecord struct {
 
 // PostingRecord represents a row in the postings table.
 type PostingRecord struct {
-	ID                int64
-	AccountID         int64
-	BoxID             int64
-	BoxKind           string
-	TopicID           int64
-	Kind              string
-	Subject           string
-	Summary           string
+	ID                    int64
+	AccountID             int64
+	BoxID                 int64
+	BoxKind               string
+	TopicID               int64
+	Kind                  string
+	Subject               string
+	Summary               string
 	SenderName            string
 	AlternativeSenderName string
 	SenderEmail           string
-	SenderContactID   int64
-	SenderAvatarURL   string
-	SenderAvatarColor string
-	SenderAvatarPath  string
-	Seen              bool
-	BubbledUp         bool
-	BubbleUpAt        string
-	BubbleUpSurprise  bool
-	ActiveAt          string
-	CreatedAt         string
-	EntryCount        int
-	HasAttachments    bool
-	BlockedTrackers   bool
-	AppURL            string
-	Hydrated          bool
-	Bundled           bool
+	SenderContactID       int64
+	SenderAvatarURL       string
+	SenderAvatarColor     string
+	SenderAvatarPath      string
+	Seen                  bool
+	BubbledUp             bool
+	BubbleUpAt            string
+	BubbleUpSurprise      bool
+	ActiveAt              string
+	CreatedAt             string
+	EntryCount            int
+	HasAttachments        bool
+	BlockedTrackers       bool
+	AppURL                string
+	Hydrated              bool
+	Bundled               bool
 }
 
 // EntryRecord represents a row in the entries table.
 type EntryRecord struct {
-	ID                int64
-	TopicID           int64
-	AccountID         int64
-	Kind              string
+	ID                    int64
+	TopicID               int64
+	AccountID             int64
+	Kind                  string
 	SenderName            string
 	AlternativeSenderName string
 	SenderEmail           string
-	SenderAvatarURL   string
-	SenderAvatarColor string
-	SenderAvatarPath  string
-	ToList            string
-	CCList            string
-	Subject           string
-	BodyHTML          string
-	BodyText          string
-	CreatedAt         string
-	HasBody           bool
+	SenderAvatarURL       string
+	SenderAvatarColor     string
+	SenderAvatarPath      string
+	ToList                string
+	CCList                string
+	Subject               string
+	BodyHTML              string
+	BodyText              string
+	CreatedAt             string
+	HasBody               bool
 }
 
 // ClearanceRecord represents a row in the clearances table.
 type ClearanceRecord struct {
-	ID                int64
-	AccountID         int64
-	TopicID           int64
+	ID                    int64
+	AccountID             int64
+	TopicID               int64
 	SenderName            string
 	AlternativeSenderName string
 	SenderEmail           string
-	SenderAvatarURL   string
-	SenderAvatarColor string
-	SenderAvatarPath  string
-	Subject           string
-	Summary           string
-	CreatedAt         string
-	SenderContactID   int64
+	SenderAvatarURL       string
+	SenderAvatarColor     string
+	SenderAvatarPath      string
+	Subject               string
+	Summary               string
+	CreatedAt             string
+	SenderContactID       int64
 }
 
 // FolderRecord represents a row in the folders (labels) table.
