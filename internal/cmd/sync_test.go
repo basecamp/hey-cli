@@ -44,7 +44,7 @@ func newSyncMockServer(t *testing.T, state *syncMockState) *httptest.Server {
 	pngData := syntheticPNGBytes()
 
 	var server *httptest.Server
-	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server = newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/avatars/") {
 			w.Header().Set("Content-Type", "image/png")
 			_, _ = w.Write(pngData)

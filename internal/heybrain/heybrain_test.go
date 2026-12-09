@@ -78,7 +78,7 @@ func newMockHEYServer(t *testing.T, state *mockHEYState) *httptest.Server {
 	t.Helper()
 	pngData := testPNGBytes()
 	var srv *httptest.Server
-	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv = newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/avatars/") {
 			w.Header().Set("Content-Type", "image/png")
 			_, _ = w.Write(pngData)
@@ -346,7 +346,7 @@ func TestEngineSyncQueriesMutationsDraftsAndCacheClear(t *testing.T) {
 	}
 
 	// Verify second user can sign in on the same FilesDir/CacheDir and sync cleanly without ErrIdentityMismatch.
-	srv2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv2 := newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/identity.json":
@@ -469,7 +469,7 @@ func TestHydrationSingleFlightAndInvalidationFence(t *testing.T) {
 }
 
 func TestWatchRestartsAfterTerminalError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 	}))
 	defer srv.Close()
@@ -520,7 +520,7 @@ func TestSendMessageConfirmDeliveredAndFromSelection(t *testing.T) {
 	var mu sync.Mutex
 	var returnDraftLimit atomic.Bool
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/identity.json":
@@ -538,15 +538,13 @@ func TestSendMessageConfirmDeliveredAndFromSelection(t *testing.T) {
 			sentBodies = append(sentBodies, string(raw))
 			mu.Unlock()
 			if returnDraftLimit.Load() {
-				// HEY sending limit: returns draft id with topic_id 0.
-				_, _ = w.Write([]byte(`{"id":9501,"topic_id":0,"delayed":false}`))
+				// HEY's sending limit: the message is kept as a draft, and HEY redirects to
+				// its edit page.
+				w.Header().Set("Location", "/messages/9501/edit")
+				w.WriteHeader(http.StatusFound)
 				return
 			}
 			_, _ = w.Write([]byte(`{"id":9502,"topic_id":5200,"delayed":false}`))
-		case "/messages/9501/edit.json":
-			_, _ = w.Write([]byte(`{"id":9501,"subject":"Rate limited"}`))
-		case "/messages/9502/edit.json":
-			http.NotFound(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -574,7 +572,7 @@ func TestSendMessageConfirmDeliveredAndFromSelection(t *testing.T) {
 		t.Fatalf("expected acting_sender_id=2 and alias name_tag in %s", body0)
 	}
 
-	// 2. ConfirmDelivered catches sending-limit draft refusal and preserves local draft.
+	// 2. A send HEY refused and kept as a draft is not delivered, and the local draft stays.
 	draft, err := eng.SaveLocalDraft(DraftRecord{ID: "keep-draft", Kind: "compose", Subject: "Hold", BodyMarkdown: "Body"})
 	if err != nil {
 		t.Fatal(err)
@@ -599,7 +597,7 @@ func TestSendMessageConfirmDeliveredAndFromSelection(t *testing.T) {
 func TestLogoutInvalidatesUninvalidatedInflightHydrationAndBoundedSync(t *testing.T) {
 	entered := make(chan struct{}, 2)
 	gate := make(chan struct{})
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.URL.Path == "/identity.json":
@@ -689,7 +687,7 @@ func TestLogoutInvalidatesUninvalidatedInflightHydrationAndBoundedSync(t *testin
 
 func TestReadWatchedBox409BoxListFailureReturnsError(t *testing.T) {
 	var boxListCalls atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/postings/changes.json", "/boxes/11/posting_changes.json", "/boxes/11/postings/changes.json":
 			w.WriteHeader(http.StatusConflict)
@@ -723,7 +721,7 @@ func TestIdentitySwitchWithoutLogoutCommitBoundaryCloseCancelAndListFilesPaging(
 	// 1. Identity switch without Logout via LoginWithToken wipes previous user's data.
 	var activeUser atomic.Int32
 	activeUser.Store(10)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/oauth/tokens":
@@ -871,7 +869,7 @@ func TestIdentitySwitchWithoutLogoutCommitBoundaryCloseCancelAndListFilesPaging(
 
 func TestCloseCancelsInflightSyncOncePromptly(t *testing.T) {
 	inImbox := make(chan struct{})
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/identity.json":
@@ -919,7 +917,7 @@ func TestCloseCancelsInflightSyncOncePromptly(t *testing.T) {
 func TestReadWatchedBox409RebuildsAndResumesFromCommittedCheckpoint(t *testing.T) {
 	var sinceCalls []string
 	var mu sync.Mutex
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/identity.json":
@@ -1005,7 +1003,7 @@ func TestInterruptedIdentitySwitchCrashRecoveryPendingLogoutStaleWatchBatchConta
 	// 3. Stale watch batch rejection + ListContacts Q query + Close inside OnStoreChanged.
 	var staleTriggered atomic.Bool
 	var eng4 *Engine
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/identity.json":
@@ -1101,7 +1099,7 @@ func TestPreSyncDraftIsolationDuplicateCallbackWatchCursorAndReplyFallback(t *te
 	var replyBody string
 	var replyMu sync.Mutex
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/oauth/tokens":
@@ -1193,7 +1191,7 @@ func TestTransientVerifyPreservesDraftsDirectoryCacheFenceAndDrainReentrantClose
 		}
 	})
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/identity.json":
@@ -1342,7 +1340,7 @@ func TestCodexReviewIteration4Regressions(t *testing.T) {
 	filesDir := t.TempDir()
 	cacheDir := t.TempDir()
 	t.Setenv("HEY_NO_KEYRING", "1")
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/identity.json":
@@ -1494,7 +1492,7 @@ func TestCodexReviewIteration4Regressions(t *testing.T) {
 
 func TestSendMessageReplyPinnedToPrefilledEntryID(t *testing.T) {
 	var repliedEntryID int64
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.URL.Path == "/identity.json":
@@ -1593,7 +1591,7 @@ func TestCodexReviewIteration5Regressions(t *testing.T) {
 	//    watch 409 preserves cursor on failed clock read and failed OnBoxResync, and SearchFiles filters before applying limit.
 	var wantDate atomic.Bool
 	var imboxHits atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/identity.json":
@@ -1713,7 +1711,7 @@ func TestCodexReviewIteration6Regressions(t *testing.T) {
 	t.Cleanup(doRelease)
 
 	var includeSecondBox atomic.Bool
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/identity.json":
 			w.Header().Set("Content-Type", "application/json")
@@ -1830,7 +1828,7 @@ func TestCodexReviewIteration7Regressions(t *testing.T) {
 	//    while preserving the watch checkpoint.
 	// 2. 409 recovery refreshes feed version using the box's account scope (AccountID=2).
 	var scopedBoxesListHit atomic.Bool
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/identity.json":
@@ -1935,7 +1933,7 @@ func TestCodexReviewIteration8Regressions(t *testing.T) {
 	activeUser.Store(1)
 	var mu sync.Mutex
 	var sentBodies []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/identity.json":
@@ -2027,7 +2025,7 @@ func TestCodexReviewIteration8Regressions(t *testing.T) {
 
 func TestCodexReviewIteration9Regressions(t *testing.T) {
 	// 3. Feed update superseding in-flight HydrateTopic keeps hydrated=0 so stale snapshot is rejected.
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/identity.json":
 			w.Header().Set("Content-Type", "application/json")
@@ -2099,7 +2097,7 @@ func TestCodexReviewIteration9Regressions(t *testing.T) {
 			BoxId:             11,
 			Kind:              "topic",
 			Name:              "Subj",
-			AppUrl:            "https://app.hey.com/topics/5001",
+			AppUrl:            srv.URL + "/topics/5001",
 			ActiveAt:          time.Date(2026, 12, 6, 11, 0, 0, 0, time.UTC),
 			VisibleEntryCount: 2,
 		}},
@@ -2143,7 +2141,7 @@ func TestFinalGate2ReAuditFixes(t *testing.T) {
 	filesDir := t.TempDir()
 	cacheDir := t.TempDir()
 	t.Setenv("HEY_NO_KEYRING", "1")
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 	}))
 	defer srv.Close()
@@ -2263,7 +2261,8 @@ func TestBubbleUpAtSlotSyncListAndOutbox(t *testing.T) {
 			SurpriseMe: true,
 		},
 	}
-	if rec := PostingToStoreRecord(sdkPosting, 16, "bubblebox", 1); rec.BubbleUpAt != "2026-12-09T08:00:00Z" || !rec.BubbleUpSurprise {
+	client := hey.NewClient(&hey.Config{BaseURL: "https://app.hey.com"}, &hey.StaticTokenProvider{Token: "t"})
+	if rec := PostingToStoreRecord(client, sdkPosting, 16, "bubblebox", 1); rec.BubbleUpAt != "2026-12-09T08:00:00Z" || !rec.BubbleUpSurprise {
 		t.Fatalf("PostingToStoreRecord BubbleUp = %+v", rec)
 	}
 
@@ -2271,7 +2270,7 @@ func TestBubbleUpAtSlotSyncListAndOutbox(t *testing.T) {
 		recordedSlot string
 		recordedDate string
 	)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/identity.json":

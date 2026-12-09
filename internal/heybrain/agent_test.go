@@ -3,7 +3,6 @@ package heybrain
 import (
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -17,7 +16,7 @@ func TestFastAgentEngineOfflineOutboxAndReconciliation(t *testing.T) {
 		screenCalls   atomic.Int32
 	)
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if offline.Load() {
 			http.Error(w, "offline", http.StatusServiceUnavailable)
 			return
@@ -49,7 +48,7 @@ func TestFastAgentEngineOfflineOutboxAndReconciliation(t *testing.T) {
 			createFolders.Add(1)
 			w.WriteHeader(http.StatusCreated)
 		case r.URL.Path == "/my/navigation.json", r.URL.Path == "/navigation.json":
-			_, _ = w.Write([]byte(`{"items":[{"title":"Labels","icon":{"name":"folders"},"menu_items":[{"title":"Receipts","app_url":"/folders/50"},{"title":"Urgent","app_url":"/folders/801"}]}]}`))
+			_, _ = w.Write([]byte(`{"items":[{"title":"Labels","icon":{"name":"folders"},"menu_items":[{"title":"Receipts","app_url":"https://app.hey.com/folders/50"},{"title":"Urgent","app_url":"https://app.hey.com/folders/801"}]}]}`))
 		case r.URL.Path == "/boxes.json":
 			_, _ = w.Write([]byte(`[{"id":11,"kind":"imbox","name":"Imbox"},{"id":12,"kind":"feedbox","name":"The Feed"},{"id":14,"kind":"trailbox","name":"Paper Trail"}]`))
 		case r.URL.Path == "/clearances/901.json" && (r.Method == http.MethodPatch || r.Method == http.MethodPut):

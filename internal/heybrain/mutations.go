@@ -240,7 +240,7 @@ func (e *Engine) ScreenSender(ctx context.Context, clearanceID int64, decision s
 	if clearanceID <= 0 {
 		return apierr.ErrUsage("invalid clearance ID")
 	}
-	var status string
+	var status generated.ClearanceStatus
 	switch strings.ToLower(strings.TrimSpace(decision)) {
 	case "approved", "approve", "yes", "in":
 		status = hey.ClearanceApproved
@@ -731,7 +731,7 @@ func (e *Engine) SendMessage(ctx context.Context, req SendMessageRequest) (SendM
 		}
 		sent, err = sendClient.Entries().CreateReply(ctx, entry.Id, actingSenderID, subject, withAtts, to, cc, bcc)
 		if err != nil {
-			return SendMessageResult{}, apierr.FromSDK(err)
+			return SendMessageResult{}, sendFailed(err)
 		}
 
 	case "compose":
@@ -774,7 +774,7 @@ func (e *Engine) SendMessage(ctx context.Context, req SendMessageRequest) (SendM
 			sent, err = sendClient.Messages().Create(ctx, req.Subject, withAtts, req.To, req.CC, req.BCC)
 		}
 		if err != nil {
-			return SendMessageResult{}, apierr.FromSDK(err)
+			return SendMessageResult{}, sendFailed(err)
 		}
 
 	case "forward":
@@ -830,21 +830,11 @@ func (e *Engine) SendMessage(ctx context.Context, req SendMessageRequest) (SendM
 			sent, err = sendClient.Messages().Create(ctx, draft.Subject, content, req.To, req.CC, req.BCC)
 		}
 		if err != nil {
-			return SendMessageResult{}, apierr.FromSDK(err)
+			return SendMessageResult{}, sendFailed(err)
 		}
 
 	default:
 		return SendMessageResult{}, apierr.ErrUsage("unknown send kind: " + kind)
-	}
-
-	var refused *mail.NotDeliveredError
-	if cErr := mail.ConfirmDelivered(ctx, sendClient, sent); errors.As(cErr, &refused) {
-		return SendMessageResult{}, &apierr.Error{
-			Code:    apierr.CodeNotDelivered,
-			Message: refused.Error(),
-			Hint:    fmt.Sprintf("hey draft send %d", refused.DraftID),
-			Meta:    map[string]any{"draft_id": refused.DraftID},
-		}
 	}
 
 	if req.TopicID > 0 {
@@ -871,6 +861,22 @@ func (e *Engine) SendMessage(ctx context.Context, req SendMessageRequest) (SendM
 }
 
 // SaveLocalDraft persists an unsent draft outside mail.db, fenced against concurrent logout/switch.
+
+// sendFailed is the error for a send that failed. A send HEY refused and kept as a draft
+// (mail.NotDelivered) is not_delivered, naming the draft and the command that sends it; any
+// other is the SDK's error.
+func sendFailed(err error) error {
+	var refused *mail.NotDeliveredError
+	if errors.As(mail.NotDelivered(err), &refused) {
+		return &apierr.Error{
+			Code:    apierr.CodeNotDelivered,
+			Message: refused.Error(),
+			Hint:    fmt.Sprintf("hey draft send %d", refused.DraftID),
+			Meta:    map[string]any{"draft_id": refused.DraftID},
+		}
+	}
+	return apierr.FromSDK(err)
+}
 func (e *Engine) SaveLocalDraft(draft DraftRecord) (DraftRecord, error) {
 	startEpoch := e.currentIdentityEpoch()
 	if e.beforeDraftSaveHook != nil {
@@ -965,8 +971,8 @@ func (e *Engine) resolveSendSender(ctx context.Context, from string, actingSende
 	isAccessible := func(accID int64) bool {
 		for _, a := range identity.Accounts {
 			if a.Id == accID {
-				return a.Status == "" || strings.EqualFold(a.Status, "active") ||
-					(strings.EqualFold(a.Status, "inactive") && (a.Purpose == "work" || a.Purpose == "domains"))
+				return a.Status == "" || a.Status == generated.AccountStatusActive ||
+					(a.Status == generated.AccountStatusInactive && (a.Purpose == generated.AccountPurposeWork || a.Purpose == generated.AccountPurposeDomains))
 			}
 		}
 		return true

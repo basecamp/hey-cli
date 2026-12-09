@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/basecamp/hey-sdk/go/pkg/generated"
 	"github.com/basecamp/hey-sdk/go/pkg/hey"
 
 	"github.com/basecamp/hey-cli/internal/apierr"
@@ -306,9 +307,9 @@ func (e *Engine) EnqueueAndApplyMutation(ctx context.Context, req MutationReques
 		}
 		switch strings.ToLower(payload.Decision) {
 		case "approved", "approve", "yes", "in":
-			payload.Decision = hey.ClearanceApproved
+			payload.Decision = string(hey.ClearanceApproved)
 		case "denied", "deny", "no", "out":
-			payload.Decision = hey.ClearanceDenied
+			payload.Decision = string(hey.ClearanceDenied)
 		default:
 			return MutationResult{}, apierr.ErrUsage("invalid screener decision: " + req.Decision)
 		}
@@ -925,7 +926,7 @@ func (e *Engine) executeOutboxNonSend(ctx context.Context, m store.PendingMutati
 			return err
 		}
 		var opts hey.ScreenOptions
-		if p.Decision == hey.ClearanceApproved && p.TargetBoxKind != "" {
+		if p.Decision == string(hey.ClearanceApproved) && p.TargetBoxKind != "" {
 			boxID := p.TargetBoxID
 			if boxID <= 0 {
 				boxID, err = e.resolveBoxIDForAccount(ctx, client, accID, p.TargetBoxKind)
@@ -935,7 +936,7 @@ func (e *Engine) executeOutboxNonSend(ctx context.Context, m store.PendingMutati
 			}
 			opts.DesignationBoxID = boxID
 		}
-		_, err = client.Clearances().Screen(ctx, p.ClearanceID, p.Decision, opts)
+		_, err = client.Clearances().Screen(ctx, p.ClearanceID, generated.ClearanceStatus(p.Decision), opts)
 		return apierr.FromSDK(err)
 
 	case "label_add":

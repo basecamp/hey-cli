@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -18,7 +17,7 @@ func TestStepInterleavesHydrationAndRoundRobinsUnfinishedBoxes(t *testing.T) {
 	var pageLog []string
 	var mu sync.Mutex
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		page := r.URL.Query().Get("page")
 		record := func(s string) {
@@ -128,7 +127,7 @@ func TestStepInterleavesHydrationAndRoundRobinsUnfinishedBoxes(t *testing.T) {
 
 func TestGetThreadRetriesOnceAfterMidFlightTopicGenBump(t *testing.T) {
 	var fetches atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/topics/7001/entries.json":

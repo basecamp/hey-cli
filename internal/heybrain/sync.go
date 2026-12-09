@@ -383,7 +383,7 @@ func (s *Syncer) RefreshBoxHeadOrFeed(ctx context.Context, client *hey.Client, a
 		}
 		if changes != nil && !changes.FullSyncRequired {
 			commitErr := WithSyncLock(ctx, s.Store.Path(), func() error {
-				return s.commitFeedChangesLocked(ctx, box.Id, box.Kind, accID, dbBox.FeedSince, changes)
+				return s.commitFeedChangesLocked(ctx, client, box.Id, box.Kind, accID, dbBox.FeedSince, changes)
 			})
 			boxMu.Unlock()
 			if commitErr == nil {
@@ -467,7 +467,7 @@ func (s *Syncer) commitBoxHeadPageLocked(ctx context.Context, client *hey.Client
 	} else {
 		fullySynced = true
 	}
-	headPostings := postingsFromResponse(topResp, box.Id, box.Kind, accID)
+	headPostings := postingsFromResponse(client, topResp, box.Id, box.Kind, accID)
 	s.notifyTopicsMutated(headPostings)
 	if err := s.Store.CommitBoxPage(ctx, store.BoxPageCommit{
 		BoxID:              box.Id,
@@ -708,7 +708,7 @@ func (s *Syncer) StepBoxHistory(ctx context.Context, client *hey.Client, boxID i
 	if finished {
 		nextURL = ""
 	}
-	pagePostings := postingsFromResponse(pageResp, latest.ID, latest.Kind, latest.AccountID)
+	pagePostings := postingsFromResponse(client, pageResp, latest.ID, latest.Kind, latest.AccountID)
 	s.notifyTopicsMutated(pagePostings)
 	commitErr := s.Store.CommitBoxPage(ctx, store.BoxPageCommit{
 		BoxID:              latest.ID,
@@ -768,7 +768,7 @@ func (s *Syncer) applyWatchFeed(ctx context.Context, box *WatchedBox, batchStart
 				return errStaleWatchBatch
 			}
 		}
-		return s.commitFeedChangesLocked(ctx, box.ID, box.Kind, accID, batchStartSince, changes)
+		return s.commitFeedChangesLocked(ctx, s.rootClient(), box.ID, box.Kind, accID, batchStartSince, changes)
 	})
 	boxMu.Unlock()
 	if err == nil {
@@ -777,13 +777,13 @@ func (s *Syncer) applyWatchFeed(ctx context.Context, box *WatchedBox, batchStart
 	return err
 }
 
-func (s *Syncer) commitFeedChangesLocked(ctx context.Context, boxID int64, boxKind string, accID int64, batchStartSince string, changes *hey.PostingChanges) error {
+func (s *Syncer) commitFeedChangesLocked(ctx context.Context, client *hey.Client, boxID int64, boxKind string, accID int64, batchStartSince string, changes *hey.PostingChanges) error {
 	upserts := make([]store.PostingRecord, 0, len(changes.Added)+len(changes.Updated))
 	for _, p := range changes.Added {
-		upserts = append(upserts, PostingToStoreRecord(p, boxID, boxKind, accID))
+		upserts = append(upserts, PostingToStoreRecord(client, p, boxID, boxKind, accID))
 	}
 	for _, p := range changes.Updated {
-		upserts = append(upserts, PostingToStoreRecord(p, boxID, boxKind, accID))
+		upserts = append(upserts, PostingToStoreRecord(client, p, boxID, boxKind, accID))
 	}
 	deletes := make([]int64, 0, len(changes.Deleted))
 	for _, d := range changes.Deleted {
@@ -1024,13 +1024,13 @@ func extractFeedCursor(resp *generated.BoxShowResponse, box generated.Box) hey.P
 	return hey.PostingChangesCursor{}
 }
 
-func postingsFromResponse(resp *generated.BoxShowResponse, boxID int64, boxKind string, accID int64) []store.PostingRecord {
+func postingsFromResponse(client *hey.Client, resp *generated.BoxShowResponse, boxID int64, boxKind string, accID int64) []store.PostingRecord {
 	if resp == nil || len(resp.Postings) == 0 {
 		return nil
 	}
 	out := make([]store.PostingRecord, len(resp.Postings))
 	for i, p := range resp.Postings {
-		out[i] = PostingToStoreRecord(p, boxID, boxKind, accID)
+		out[i] = PostingToStoreRecord(client, p, boxID, boxKind, accID)
 	}
 	return out
 }
@@ -1122,8 +1122,8 @@ func TargetAccounts(identity *generated.Identity, configuredAccountID string) []
 	if identity != nil {
 		var ids []int64
 		for _, acc := range identity.Accounts {
-			if acc.Id > 0 && (acc.Status == "" || strings.EqualFold(acc.Status, "active") ||
-				(strings.EqualFold(acc.Status, "inactive") && (acc.Purpose == "work" || acc.Purpose == "domains"))) {
+			if acc.Id > 0 && (acc.Status == "" || acc.Status == generated.AccountStatusActive ||
+				(acc.Status == generated.AccountStatusInactive && (acc.Purpose == generated.AccountPurposeWork || acc.Purpose == generated.AccountPurposeDomains))) {
 				ids = append(ids, acc.Id)
 			}
 		}
@@ -1233,7 +1233,7 @@ func FetchTopicEntries(ctx context.Context, s *store.Store, rootSDK, client *hey
 }
 
 // PostingToStoreRecord converts an SDK Posting to store.PostingRecord.
-func PostingToStoreRecord(p generated.Posting, boxID int64, boxKind string, accountID int64) store.PostingRecord {
+func PostingToStoreRecord(client *hey.Client, p generated.Posting, boxID int64, boxKind string, accountID int64) store.PostingRecord {
 	accID, bID, kind := p.AccountId, p.BoxId, p.Kind
 	if accID == 0 {
 		accID = accountID
@@ -1253,7 +1253,7 @@ func PostingToStoreRecord(p generated.Posting, boxID int64, boxKind string, acco
 		AccountID:         accID,
 		BoxID:             bID,
 		BoxKind:           boxKind,
-		TopicID:           mail.TopicIDOf(p),
+		TopicID:           mail.TopicIDOf(client, p),
 		Kind:              kind,
 		Subject:           p.Name,
 		Summary:           p.Summary,

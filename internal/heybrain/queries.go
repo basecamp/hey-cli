@@ -626,7 +626,7 @@ func (e *Engine) GetBundle(ctx context.Context, bundlePostingID int64) (BundleDT
 			Initials:     mailhtml.InitialsFor(resp.Contact.Name, resp.Contact.EmailAddress),
 		}
 		for _, p := range resp.Postings {
-			rec := PostingToStoreRecord(p, p.BoxId, "", accID)
+			rec := PostingToStoreRecord(client, p, p.BoxId, "", accID)
 			out.Postings = append(out.Postings, postingRecordToDTO(rec))
 		}
 	}
