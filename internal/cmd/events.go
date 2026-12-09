@@ -351,7 +351,7 @@ HEY answers not_found alike for a date that is not a day of the series and for a
 cannot edit. An occurrence edit answers with the summary "Occurrence updated" ('current')
 or "Occurrence and the following updated" ('future'), and data holding the recording HEY
 answered. A 'future' edit from a virtual occurrence can answer none, and no data: list the
-day again for the new series.`,
+day it now starts on for the new series.`,
 		Example: `  hey event edit 4821 --title "Design review (moved)"
   hey event edit 4821 --starts-on 2026-09-04 --start-time 15:00
   hey event edit 4821 2026-09-02 --location "Studio, 3rd floor"
