@@ -12,6 +12,7 @@ import (
 	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
 
 	"github.com/basecamp/hey-cli/internal/apierr"
+	"github.com/basecamp/hey-cli/internal/store"
 	"github.com/basecamp/hey-cli/internal/terminal"
 )
 
@@ -73,6 +74,9 @@ func (c *moveCommand) run(cmd *cobra.Command, args []string) error {
 	if err := sdk.Postings().Move(cmd.Context(), destination.Id, ids...); err != nil {
 		return apierr.FromSDK(err)
 	}
+	writeThroughStore(cmd.Context(), func(s *store.Store) {
+		_ = s.MovePostings(cmd.Context(), ids, destination.Id, destination.Kind)
+	})
 
 	return writeMutation(cmd, fmt.Sprintf("%d %s moved to %s", len(ids), threadNoun(len(ids)), terminal.SanitizeLine(destination.Name)), nil)
 }

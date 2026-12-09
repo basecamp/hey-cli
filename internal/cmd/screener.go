@@ -14,6 +14,7 @@ import (
 
 	"github.com/basecamp/hey-cli/internal/apierr"
 	"github.com/basecamp/hey-cli/internal/output"
+	"github.com/basecamp/hey-cli/internal/store"
 )
 
 type screenerCommand struct {
@@ -180,12 +181,16 @@ func screenedResultFor(clearance generated.Clearance) screenedResult {
 	}
 }
 
-// screenSenders answers the Screener for one sender or many.
+// screenSenders answers the Screener for one sender or many, and drops them from the
+// local store's queue.
 func screenSenders(cmd *cobra.Command, ids []int64, status generated.ClearanceStatus, opts hey.ScreenOptions, reverse output.Breadcrumb) error {
 	clearances, err := screenClearances(cmd.Context(), sdk, ids, status, opts)
 	if err != nil {
 		return err
 	}
+	writeThroughStore(cmd.Context(), func(s *store.Store) {
+		_ = s.DeleteClearances(cmd.Context(), ids)
+	})
 	return reportScreened(cmd, clearances, status, reverse)
 }
 

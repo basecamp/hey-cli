@@ -563,6 +563,31 @@ calendar line `HEY_CALENDAR_ID`, `HEY_CALENDAR_NAME`, `HEY_RECORDING_ID` and
 `HEY_RECORDING_TYPE` instead of the box and posting fields. Both also take over
 stdout, so the JSON isn't printed as well.
 
+## Local mail store and sync
+
+```bash
+hey sync                           # incremental sync of boxes, clearances, bodies, and avatars
+hey sync --full                    # re-walk full mailbox history and reconcile membership
+hey watch --sync                   # keep the local mail store updated continuously
+```
+
+`hey sync` and `hey watch --sync` populate a local SQLite WAL + FTS5 database at
+`~/.local/share/hey/mail.db` (override with `HEY_DB_PATH`) and cache contact avatars under
+`~/.local/share/hey/avatars/` (override with `HEY_AVATARS_DIR`). The database is bound to the
+verified server origin and HEY user ID; switching users requires a separate `HEY_DB_PATH` or
+removing the existing cache. Reading or hydrating threads never marks them seen, and
+organization mutations (`seen`, `unseen`, `move`, `trash`, `spam`, `bubble`, `screener`,
+`reply`, `compose`, `forward`, `thread comment`, `thread update`) write through to `mail.db`
+on success.
+
+The store holds every linked account, whichever account the CLI is set to: each posting
+keeps its own account, and a box all your accounts share is read once, across all of them,
+so switching accounts never leaves one half read.
+
+`hey rpc` serves the store to a desktop client over newline-delimited JSON on stdin and
+stdout from one long-lived process: sync, the watch, local reads, and changes to mail. A
+change is made on HEY when it is asked for, and fails if HEY can't be reached.
+
 ## Calendars
 
 ```bash

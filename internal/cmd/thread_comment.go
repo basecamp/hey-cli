@@ -103,6 +103,7 @@ func (c *threadCommentCommand) run(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return apierr.FromSDK(err)
 	}
+	invalidateTopicWriteThrough(cmd.Context(), threadID)
 
 	result := threadCommentResult{
 		ID:             note.Id,
