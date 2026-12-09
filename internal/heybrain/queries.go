@@ -21,7 +21,7 @@ import (
 
 const postingSelectCols = `
 	id, account_id, box_id, box_kind, topic_id, kind, subject, summary,
-	sender_name, sender_email, sender_contact_id, sender_avatar_url,
+	sender_name, alternative_sender_name, sender_email, sender_contact_id, sender_avatar_url,
 	sender_avatar_color, sender_avatar_path, seen, bubbled_up, bubble_up_at, bubble_up_surprise, active_at,
 	created_at, entry_count, has_attachments, blocked_trackers, app_url, hydrated
 `
@@ -813,7 +813,7 @@ func (e *Engine) SearchFiles(ctx context.Context, query string, limit int) ([]Fi
 
 func (e *Engine) entriesForTopic(ctx context.Context, topicID int64) ([]store.EntryRecord, error) {
 	rows, err := e.readDB.QueryContext(ctx, `
-		SELECT id, topic_id, account_id, kind, sender_name, sender_email,
+		SELECT id, topic_id, account_id, kind, sender_name, alternative_sender_name, sender_email,
 			sender_avatar_url, sender_avatar_color, sender_avatar_path,
 			to_list, cc_list, subject, body_html, body_text, created_at, has_body
 		FROM entries
@@ -830,7 +830,7 @@ func (e *Engine) entriesForTopic(ctx context.Context, topicID int64) ([]store.En
 		var r store.EntryRecord
 		var hasBody int
 		if scanErr := rows.Scan(
-			&r.ID, &r.TopicID, &r.AccountID, &r.Kind, &r.SenderName, &r.SenderEmail,
+			&r.ID, &r.TopicID, &r.AccountID, &r.Kind, &r.SenderName, &r.AlternativeSenderName, &r.SenderEmail,
 			&r.SenderAvatarURL, &r.SenderAvatarColor, &r.SenderAvatarPath,
 			&r.ToList, &r.CCList, &r.Subject, &r.BodyHTML, &r.BodyText, &r.CreatedAt, &hasBody,
 		); scanErr != nil {
@@ -867,7 +867,7 @@ func (e *Engine) queryPostingRecords(ctx context.Context, query string, args ...
 		var seen, bubbled, bubbleSurprise, hasAtt, blocked, hydrated int
 		if scanErr := rows.Scan(
 			&p.ID, &p.AccountID, &p.BoxID, &p.BoxKind, &p.TopicID, &p.Kind, &p.Subject, &p.Summary,
-			&p.SenderName, &p.SenderEmail, &p.SenderContactID, &p.SenderAvatarURL,
+			&p.SenderName, &p.AlternativeSenderName, &p.SenderEmail, &p.SenderContactID, &p.SenderAvatarURL,
 			&p.SenderAvatarColor, &p.SenderAvatarPath, &seen, &bubbled, &p.BubbleUpAt, &bubbleSurprise, &p.ActiveAt,
 			&p.CreatedAt, &p.EntryCount, &hasAtt, &blocked, &p.AppURL, &hydrated,
 		); scanErr != nil {
@@ -885,22 +885,24 @@ func (e *Engine) queryPostingRecords(ctx context.Context, query string, args ...
 }
 
 func postingRecordToDTO(p store.PostingRecord) PostingDTO {
-	key := nonEmpty(p.SenderEmail, p.SenderName)
+	displayName := nonEmpty(p.AlternativeSenderName, p.SenderName)
+	key := nonEmpty(p.SenderEmail, displayName)
 	return PostingDTO{
-		ID:                p.ID,
-		AccountID:         p.AccountID,
-		BoxID:             p.BoxID,
-		BoxKind:           p.BoxKind,
-		TopicID:           p.TopicID,
-		Kind:              p.Kind,
-		Subject:           p.Subject,
-		Summary:           p.Summary,
-		SenderName:        p.SenderName,
-		SenderEmail:       p.SenderEmail,
-		SenderContactID:   p.SenderContactID,
-		SenderAvatarPath:  p.SenderAvatarPath,
-		SenderAvatarColor: mailhtml.ResolveAvatarColor(p.SenderAvatarColor, key),
-		SenderInitials:    mailhtml.InitialsFor(p.SenderName, p.SenderEmail),
+		ID:                    p.ID,
+		AccountID:             p.AccountID,
+		BoxID:                 p.BoxID,
+		BoxKind:               p.BoxKind,
+		TopicID:               p.TopicID,
+		Kind:                  p.Kind,
+		Subject:               p.Subject,
+		Summary:               p.Summary,
+		SenderName:            p.SenderName,
+		AlternativeSenderName: p.AlternativeSenderName,
+		SenderEmail:           p.SenderEmail,
+		SenderContactID:       p.SenderContactID,
+		SenderAvatarPath:      p.SenderAvatarPath,
+		SenderAvatarColor:     mailhtml.ResolveAvatarColor(p.SenderAvatarColor, key),
+		SenderInitials:        mailhtml.InitialsFor(displayName, p.SenderEmail),
 		Seen:              p.Seen,
 		BubbledUp:         p.BubbledUp,
 		BubbleUpAt:        p.BubbleUpAt,
@@ -916,17 +918,19 @@ func postingRecordToDTO(p store.PostingRecord) PostingDTO {
 }
 
 func entryRecordToDTO(e store.EntryRecord) EntryDTO {
-	key := nonEmpty(e.SenderEmail, e.SenderName)
+	displayName := nonEmpty(e.AlternativeSenderName, e.SenderName)
+	key := nonEmpty(e.SenderEmail, displayName)
 	return EntryDTO{
-		ID:                e.ID,
-		TopicID:           e.TopicID,
-		AccountID:         e.AccountID,
-		Kind:              e.Kind,
-		SenderName:        e.SenderName,
-		SenderEmail:       e.SenderEmail,
-		SenderAvatarPath:  e.SenderAvatarPath,
-		SenderAvatarColor: mailhtml.ResolveAvatarColor(e.SenderAvatarColor, key),
-		SenderInitials:    mailhtml.InitialsFor(e.SenderName, e.SenderEmail),
+		ID:                    e.ID,
+		TopicID:               e.TopicID,
+		AccountID:             e.AccountID,
+		Kind:                  e.Kind,
+		SenderName:            e.SenderName,
+		AlternativeSenderName: e.AlternativeSenderName,
+		SenderEmail:           e.SenderEmail,
+		SenderAvatarPath:      e.SenderAvatarPath,
+		SenderAvatarColor:     mailhtml.ResolveAvatarColor(e.SenderAvatarColor, key),
+		SenderInitials:        mailhtml.InitialsFor(displayName, e.SenderEmail),
 		ToList:            e.ToList,
 		CCList:            e.CCList,
 		Subject:           e.Subject,

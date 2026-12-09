@@ -64,8 +64,9 @@ type PostingDTO struct {
 	Kind              string `json:"kind"`
 	Subject           string `json:"subject"`
 	Summary           string `json:"summary"`
-	SenderName        string `json:"sender_name"`
-	SenderEmail       string `json:"sender_email"`
+	SenderName            string `json:"sender_name"`
+	AlternativeSenderName string `json:"alternative_sender_name,omitempty"`
+	SenderEmail           string `json:"sender_email"`
 	SenderContactID   int64  `json:"sender_contact_id"`
 	SenderAvatarPath  string `json:"sender_avatar_path,omitempty"`
 	SenderAvatarColor string `json:"sender_avatar_color,omitempty"`
@@ -117,8 +118,9 @@ type EntryDTO struct {
 	TopicID           int64  `json:"topic_id"`
 	AccountID         int64  `json:"account_id"`
 	Kind              string `json:"kind"`
-	SenderName        string `json:"sender_name"`
-	SenderEmail       string `json:"sender_email"`
+	SenderName            string `json:"sender_name"`
+	AlternativeSenderName string `json:"alternative_sender_name,omitempty"`
+	SenderEmail           string `json:"sender_email"`
 	SenderAvatarPath  string `json:"sender_avatar_path,omitempty"`
 	SenderAvatarColor string `json:"sender_avatar_color,omitempty"`
 	SenderInitials    string `json:"sender_initials"`
@@ -146,8 +148,9 @@ type ClearanceDTO struct {
 	ID                int64  `json:"id"`
 	AccountID         int64  `json:"account_id"`
 	TopicID           int64  `json:"topic_id"`
-	SenderName        string `json:"sender_name"`
-	SenderEmail       string `json:"sender_email"`
+	SenderName            string `json:"sender_name"`
+	AlternativeSenderName string `json:"alternative_sender_name,omitempty"`
+	SenderEmail           string `json:"sender_email"`
 	SenderAvatarPath  string `json:"sender_avatar_path,omitempty"`
 	SenderAvatarColor string `json:"sender_avatar_color,omitempty"`
 	SenderInitials    string `json:"sender_initials"`

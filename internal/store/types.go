@@ -39,8 +39,9 @@ type PostingRecord struct {
 	Kind              string
 	Subject           string
 	Summary           string
-	SenderName        string
-	SenderEmail       string
+	SenderName            string
+	AlternativeSenderName string
+	SenderEmail           string
 	SenderContactID   int64
 	SenderAvatarURL   string
 	SenderAvatarColor string
@@ -65,8 +66,9 @@ type EntryRecord struct {
 	TopicID           int64
 	AccountID         int64
 	Kind              string
-	SenderName        string
-	SenderEmail       string
+	SenderName            string
+	AlternativeSenderName string
+	SenderEmail           string
 	SenderAvatarURL   string
 	SenderAvatarColor string
 	SenderAvatarPath  string
@@ -84,8 +86,9 @@ type ClearanceRecord struct {
 	ID                int64
 	AccountID         int64
 	TopicID           int64
-	SenderName        string
-	SenderEmail       string
+	SenderName            string
+	AlternativeSenderName string
+	SenderEmail           string
 	SenderAvatarURL   string
 	SenderAvatarColor string
 	SenderAvatarPath  string

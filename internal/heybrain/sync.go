@@ -1257,8 +1257,9 @@ func PostingToStoreRecord(client *hey.Client, p generated.Posting, boxID int64, 
 		Kind:              kind,
 		Subject:           p.Name,
 		Summary:           p.Summary,
-		SenderName:        p.Creator.Name,
-		SenderEmail:       p.Creator.EmailAddress,
+		SenderName:            p.Creator.Name,
+		AlternativeSenderName: strings.TrimSpace(p.AlternativeSenderName),
+		SenderEmail:           p.Creator.EmailAddress,
 		SenderContactID:   p.Creator.Id,
 		SenderAvatarURL:   p.Creator.AvatarUrl,
 		SenderAvatarColor: p.Creator.AvatarBackgroundColor,
@@ -1299,6 +1300,7 @@ func ClearanceToStoreRecord(c generated.Clearance, accountID int64) store.Cleara
 // EntryToStoreRecord converts an SDK Entry + Message + State to store.EntryRecord.
 func EntryToStoreRecord(topicID, accountID int64, entry generated.Entry, msg *generated.Message, state threadload.State) store.EntryRecord {
 	creator, createdAt, subject := entry.Creator, entry.CreatedAt, entry.Subject
+	altSenderName := strings.TrimSpace(entry.AlternativeSenderName)
 	var bodyHTML, bodyText, toList, ccList string
 	hasBody := false
 	if msg != nil {
@@ -1323,8 +1325,9 @@ func EntryToStoreRecord(topicID, accountID int64, entry generated.Entry, msg *ge
 		TopicID:           topicID,
 		AccountID:         accountID,
 		Kind:              entry.Kind,
-		SenderName:        creator.Name,
-		SenderEmail:       creator.EmailAddress,
+		SenderName:            creator.Name,
+		AlternativeSenderName: altSenderName,
+		SenderEmail:           creator.EmailAddress,
 		SenderAvatarURL:   creator.AvatarUrl,
 		SenderAvatarColor: creator.AvatarBackgroundColor,
 		ToList:            toList,
