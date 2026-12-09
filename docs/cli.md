@@ -608,7 +608,9 @@ Markdown), `account.avatar` (`path` to an image, or `remove`), `account.autoresp
 `recycling.list|set|stop`, `redelivery.list|stop`, `share.list`, `unshare` (`thread_id`),
 `screener.history`, and `screener.approve` and `screener.deny`, which take
 `clearance_ids` and decide on a sender waiting or already screened alike, as the commands
-do. A method on one linked account takes `account_id`, and otherwise acts on the account
+do. `snippet.list`, `snippet.create` (`name`, and `content` as Markdown or `content_html`),
+`snippet.update` (`id`, and any of those) and `snippet.delete` (`id`) all answer the snippets
+as they are after the call, since HEY doesn't say which snippet a write made. A method on one linked account takes `account_id`, and otherwise acts on the account
 `hey rpc` was started with. A list answers `items` and its `next_page`, which the next
 call passes as `page`.
 

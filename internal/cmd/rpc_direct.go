@@ -439,6 +439,74 @@ var rpcDirectMethods = map[string]rpcDirect{
 		return map[string]int64{"thread_id": p.ThreadID}, nil
 	},
 
+	"snippet.list": func(ctx context.Context, call rpcCall, _ json.RawMessage) (any, error) {
+		return listSnippets(ctx, call.client)
+	},
+
+	"snippet.create": func(ctx context.Context, call rpcCall, params json.RawMessage) (any, error) {
+		var p struct {
+			Name        string `json:"name"`
+			Content     string `json:"content"`
+			ContentHTML string `json:"content_html"`
+		}
+		if err := decodeRPCParams(params, &p); err != nil {
+			return nil, err
+		}
+		if p.Content != "" && p.ContentHTML != "" {
+			return nil, apierr.ErrUsage("give content or content_html, not both")
+		}
+		if err := createSnippet(ctx, call.client, p.Name, snippetContent(p.Content, p.ContentHTML)); err != nil {
+			return nil, err
+		}
+		return listSnippets(ctx, call.client)
+	},
+
+	"snippet.update": func(ctx context.Context, call rpcCall, params json.RawMessage) (any, error) {
+		var p struct {
+			ID          int64   `json:"id"`
+			Name        *string `json:"name"`
+			Content     *string `json:"content"`
+			ContentHTML *string `json:"content_html"`
+		}
+		if err := decodeRPCParams(params, &p); err != nil {
+			return nil, err
+		}
+		if err := rpcPositiveID(p.ID, "snippet"); err != nil {
+			return nil, err
+		}
+		var content *string
+		switch {
+		case p.Content != nil && p.ContentHTML != nil:
+			return nil, apierr.ErrUsage("give content or content_html, not both")
+		case p.Content != nil:
+			fromMarkdown := snippetContent(*p.Content, "")
+			content = &fromMarkdown
+		case p.ContentHTML != nil:
+			unwrapped := snippetContent("", *p.ContentHTML)
+			content = &unwrapped
+		}
+		if err := updateSnippet(ctx, call.client, p.ID, p.Name, content); err != nil {
+			return nil, err
+		}
+		return listSnippets(ctx, call.client)
+	},
+
+	"snippet.delete": func(ctx context.Context, call rpcCall, params json.RawMessage) (any, error) {
+		var p struct {
+			ID int64 `json:"id"`
+		}
+		if err := decodeRPCParams(params, &p); err != nil {
+			return nil, err
+		}
+		if err := rpcPositiveID(p.ID, "snippet"); err != nil {
+			return nil, err
+		}
+		if err := call.client.Snippets().Delete(ctx, p.ID); err != nil {
+			return nil, apierr.FromSDK(err)
+		}
+		return listSnippets(ctx, call.client)
+	},
+
 	"screener.history": func(ctx context.Context, call rpcCall, params json.RawMessage) (any, error) {
 		return rpcList(ctx, params, screenedClearancesReader(call.client))
 	},
@@ -468,6 +536,16 @@ var rpcDirectMethods = map[string]rpcDirect{
 		}
 		return rpcScreen(ctx, call, p.ClearanceIDs, hey.ClearanceDenied, hey.ScreenOptions{Spam: p.Spam})
 	},
+}
+
+// listSnippets answers every snippet, as HEY lists them in one page. The writes answer it
+// too, because HEY answers them with a redirect that doesn't say which snippet changed.
+func listSnippets(ctx context.Context, client *hey.Client) (any, error) {
+	snippets, err := client.Snippets().List(ctx)
+	if err != nil {
+		return nil, apierr.FromSDK(err)
+	}
+	return rpcListPage[generated.Snippet]{Items: nonNil(snippets)}, nil
 }
 
 // rpcList answers the page params names, and the cursor for the one after it.
