@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -62,6 +63,20 @@ func stickyFromGenerated(s generated.Sticky) StickyDTO {
 	return dto
 }
 
+func resolveMappedStickyIDTx(ctx context.Context, tx *sql.Tx, id int64) int64 {
+	if id >= 0 {
+		return id
+	}
+	var raw string
+	key := "sticky_id_map:" + strconv.FormatInt(id, 10)
+	if err := tx.QueryRowContext(ctx, `SELECT value FROM meta WHERE key = ?`, key).Scan(&raw); err == nil {
+		if parsed, pErr := strconv.ParseInt(strings.TrimSpace(raw), 10, 64); pErr == nil && parsed > 0 {
+			return parsed
+		}
+	}
+	return id
+}
+
 func loadCachedStickiesTx(ctx context.Context, tx *sql.Tx) []StickyDTO {
 	var raw string
 	if err := tx.QueryRowContext(ctx, `SELECT value FROM meta WHERE key = ?`, cachedStickiesMetaKey).Scan(&raw); err != nil || strings.TrimSpace(raw) == "" {
@@ -105,7 +120,9 @@ func applyStickyMutationToList(items []StickyDTO, kind string, p store.OutboxPay
 		}
 		for i := range out {
 			if out[i].ID == id {
-				out[i].Body = p.StickyBody
+				if p.StickyBody != "" {
+					out[i].Body = p.StickyBody
+				}
 				out[i].Size = size
 				if p.CreatedAt != "" {
 					out[i].UpdatedAt = p.CreatedAt
@@ -125,7 +142,9 @@ func applyStickyMutationToList(items []StickyDTO, kind string, p store.OutboxPay
 	case "sticky_update":
 		for i := range out {
 			if out[i].ID == p.StickyID {
-				out[i].Body = p.StickyBody
+				if p.StickyBody != "" {
+					out[i].Body = p.StickyBody
+				}
 				if p.StickySize != "" {
 					out[i].Size = p.StickySize
 				}
@@ -178,25 +197,38 @@ func applyStickyMutationToList(items []StickyDTO, kind string, p store.OutboxPay
 	return out
 }
 
-func (e *Engine) overlayPendingStickies(ctx context.Context, items []StickyDTO) []StickyDTO {
-	if e == nil || e.store == nil {
+func overlayPendingStickiesTx(ctx context.Context, tx *sql.Tx, items []StickyDTO) []StickyDTO {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT kind, payload_json
+		FROM pending_mutations
+		WHERE status IN ('pending', 'in_flight')
+		  AND kind IN ('sticky_create', 'sticky_update', 'sticky_delete', 'sticky_move')
+		ORDER BY id ASC
+	`)
+	if err != nil {
 		return items
 	}
-	pending, err := e.store.PendingMutations(ctx, "pending", "in_flight")
-	if err != nil || len(pending) == 0 {
-		return items
-	}
+	defer func() { _ = rows.Close() }()
+
 	out := items
-	for _, m := range pending {
-		switch m.Kind {
-		case "sticky_create", "sticky_update", "sticky_delete", "sticky_move":
-			var p store.OutboxPayload
-			if json.Unmarshal([]byte(m.PayloadJSON), &p) == nil {
-				out = applyStickyMutationToList(out, m.Kind, p)
-			}
+	for rows.Next() {
+		var kind, raw string
+		if scanErr := rows.Scan(&kind, &raw); scanErr != nil {
+			break
+		}
+		var p store.OutboxPayload
+		if json.Unmarshal([]byte(raw), &p) == nil {
+			out = applyStickyMutationToList(out, kind, p)
 		}
 	}
 	return out
+}
+
+func sliceStickies(items []StickyDTO, limit int) []StickyDTO {
+	if limit > 0 && len(items) > limit {
+		return items[:limit]
+	}
+	return items
 }
 
 func (e *Engine) ListStickies(ctx context.Context, limit int) ([]StickyDTO, error) {
@@ -206,26 +238,43 @@ func (e *Engine) ListStickies(ctx context.Context, limit int) ([]StickyDTO, erro
 	if limit <= 0 || limit > defaultStickyLimit {
 		limit = defaultStickyLimit
 	}
+	epoch := e.currentIdentityEpoch()
+
 	if sdk := e.sdk(); sdk != nil {
-		if listed, err := sdk.Stickies().List(ctx, limit); err == nil && listed != nil {
-			out := make([]StickyDTO, len(*listed))
+		if listed, err := sdk.Stickies().List(ctx, defaultStickyLimit); err == nil && listed != nil {
+			serverItems := make([]StickyDTO, len(*listed))
 			for i, s := range *listed {
-				out[i] = stickyFromGenerated(s)
+				serverItems[i] = stickyFromGenerated(s)
 			}
-			out = e.overlayPendingStickies(ctx, out)
 			if e.store != nil {
-				if raw, mErr := json.Marshal(out); mErr == nil {
-					_ = e.store.SetMeta(ctx, cachedStickiesMetaKey, string(raw))
+				var merged []StickyDTO
+				txErr := e.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
+					if !e.identityVerified.Load() || e.currentIdentityEpoch() != epoch {
+						return apierr.ErrAuth("verifying account identity")
+					}
+					merged = overlayPendingStickiesTx(ctx, tx, serverItems)
+					return saveCachedStickiesTx(ctx, tx, merged)
+				})
+				if txErr != nil {
+					return nil, txErr
 				}
+				return sliceStickies(merged, limit), nil
 			}
-			return out, nil
+			if !e.identityVerified.Load() || e.currentIdentityEpoch() != epoch {
+				return nil, apierr.ErrAuth("verifying account identity")
+			}
+			return sliceStickies(serverItems, limit), nil
 		}
+	}
+
+	if !e.identityVerified.Load() || e.currentIdentityEpoch() != epoch {
+		return nil, apierr.ErrAuth("verifying account identity")
 	}
 	if e.store != nil {
 		if raw, err := e.store.GetMeta(ctx, cachedStickiesMetaKey); err == nil && raw != "" {
 			var cached []StickyDTO
 			if json.Unmarshal([]byte(raw), &cached) == nil {
-				return cached, nil
+				return sliceStickies(cached, limit), nil
 			}
 		}
 	}

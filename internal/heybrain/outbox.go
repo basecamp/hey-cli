@@ -435,8 +435,8 @@ func (e *Engine) EnqueueAndApplyMutation(ctx context.Context, req MutationReques
 		if payload.StickyID == 0 {
 			return MutationResult{}, apierr.ErrUsage("sticky_id is required")
 		}
-		if payload.StickyPosition == nil || *payload.StickyPosition < 0 {
-			return MutationResult{}, apierr.ErrUsage("sticky_position must be >= 0")
+		if payload.StickyPosition == nil || *payload.StickyPosition < 0 || *payload.StickyPosition > hey.MaxStickyPosition {
+			return MutationResult{}, apierr.ErrUsage("sticky_position out of range")
 		}
 	default:
 		return MutationResult{}, apierr.ErrUsage("unknown mutation kind: " + kind)
@@ -520,6 +520,8 @@ func (e *Engine) EnqueueAndApplyMutation(ctx context.Context, req MutationReques
 			}
 			payload.TempStickyID = sid
 			payload.StickyID = sid
+		case "sticky_update", "sticky_delete", "sticky_move":
+			payload.StickyID = resolveMappedStickyIDTx(ctx, tx, payload.StickyID)
 		}
 
 		encoded, err := json.Marshal(payload)
@@ -541,6 +543,12 @@ func (e *Engine) EnqueueAndApplyMutation(ctx context.Context, req MutationReques
 		inserted, err := store.InsertPendingMutationTx(ctx, tx, &rec)
 		if err != nil {
 			return err
+		}
+		if !inserted && rec.PayloadJSON != "" {
+			var existingPayload store.OutboxPayload
+			if json.Unmarshal([]byte(rec.PayloadJSON), &existingPayload) == nil {
+				payload = existingPayload
+			}
 		}
 		if inserted {
 			if err := store.ApplyOutboxOverlayTx(ctx, tx, rec); err != nil {
@@ -688,6 +696,25 @@ func (e *Engine) flushOutboxLocked(ctx context.Context, respectBackoff bool) (Ou
 
 		var p store.OutboxPayload
 		_ = json.Unmarshal([]byte(m.PayloadJSON), &p)
+
+		// Defer dependent sticky mutations while an earlier sticky_create for that temp ID is still pending.
+		if (m.Kind == "sticky_update" || m.Kind == "sticky_delete" || m.Kind == "sticky_move") && p.StickyID < 0 {
+			blockedByCreate := false
+			for _, other := range latestItems {
+				if other.ID >= m.ID || other.Kind != "sticky_create" {
+					continue
+				}
+				var op store.OutboxPayload
+				if json.Unmarshal([]byte(other.PayloadJSON), &op) == nil && (op.TempStickyID == p.StickyID || op.StickyID == p.StickyID) {
+					blockedByCreate = true
+					break
+				}
+			}
+			if blockedByCreate {
+				result.Deferred++
+				continue
+			}
+		}
 
 		// Safe local coalescing checks.
 		if coalesced := e.tryCoalesceMutation(ctx, *m, p, latestItems, coalescedIDs); coalesced {
@@ -843,21 +870,34 @@ func (e *Engine) tryCoalesceMutation(ctx context.Context, m store.PendingMutatio
 			sid = p.StickyID
 		}
 		if sid < 0 {
-			deletedLater := false
+			var deleteRowID int64
 			for _, other := range all {
 				if other.ID <= m.ID || other.Kind != "sticky_delete" {
 					continue
 				}
 				var op store.OutboxPayload
 				if json.Unmarshal([]byte(other.PayloadJSON), &op) == nil && op.StickyID == sid {
-					deletedLater = true
+					deleteRowID = other.ID
 					break
 				}
 			}
-			if deletedLater {
+			interveningOtherMove := false
+			if deleteRowID > 0 {
+				for _, other := range all {
+					if other.ID <= m.ID || other.ID >= deleteRowID || other.Kind != "sticky_move" {
+						continue
+					}
+					var op store.OutboxPayload
+					if json.Unmarshal([]byte(other.PayloadJSON), &op) == nil && op.StickyID != sid {
+						interveningOtherMove = true
+						break
+					}
+				}
+			}
+			if deleteRowID > 0 && !interveningOtherMove {
 				_ = e.store.DeletePendingMutation(ctx, m.ID)
 				for _, other := range all {
-					if other.ID <= m.ID {
+					if other.ID <= m.ID || other.ID > deleteRowID {
 						continue
 					}
 					switch other.Kind {
@@ -1213,31 +1253,10 @@ func (e *Engine) executeOutboxNonSend(ctx context.Context, m store.PendingMutati
 			return apierr.FromSDK(err)
 		}
 		if created != nil && created.Id > 0 && p.TempStickyID < 0 {
-			if remapErr := e.store.RemapTempStickyID(ctx, p.TempStickyID, created.Id, m.ID); remapErr != nil {
+			dto := stickyFromGenerated(*created)
+			if remapErr := e.store.RemapTempStickyID(ctx, p.TempStickyID, created.Id, dto.CreatedAt, dto.UpdatedAt, m.ID); remapErr != nil {
 				return remapErr
 			}
-			dto := stickyFromGenerated(*created)
-			_ = e.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
-				cached := loadCachedStickiesTx(ctx, tx)
-				replaced := false
-				for i := range cached {
-					if cached[i].ID == p.TempStickyID {
-						cached[i].ID = dto.ID
-						if dto.CreatedAt != "" {
-							cached[i].CreatedAt = dto.CreatedAt
-						}
-						if dto.UpdatedAt != "" {
-							cached[i].UpdatedAt = dto.UpdatedAt
-						}
-						replaced = true
-						break
-					}
-				}
-				if replaced {
-					return saveCachedStickiesTx(ctx, tx, cached)
-				}
-				return nil
-			})
 			e.scheduleNotify(ChangeEvent{Kind: "stickies", Reason: "sticky_create"}, false)
 		}
 		return nil

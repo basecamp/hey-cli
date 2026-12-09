@@ -636,11 +636,44 @@ func (s *Store) RemapTempFolderID(ctx context.Context, tempFolderID, realFolderI
 	})
 }
 
-func (s *Store) RemapTempStickyID(ctx context.Context, tempStickyID, realStickyID int64, outboxIDToDelete int64) error {
+func (s *Store) RemapTempStickyID(ctx context.Context, tempStickyID, realStickyID int64, createdAt, updatedAt string, outboxIDToDelete int64) error {
 	if tempStickyID >= 0 || realStickyID <= 0 {
 		return nil
 	}
 	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)`,
+			"sticky_id_map:"+strconv.FormatInt(tempStickyID, 10), strconv.FormatInt(realStickyID, 10)); err != nil {
+			return err
+		}
+
+		var rawCache string
+		if err := tx.QueryRowContext(ctx, `SELECT value FROM meta WHERE key = 'cached_stickies'`).Scan(&rawCache); err == nil && strings.TrimSpace(rawCache) != "" {
+			var cached []map[string]any
+			if json.Unmarshal([]byte(rawCache), &cached) == nil {
+				changed := false
+				for i := range cached {
+					if idVal, ok := cached[i]["id"].(float64); ok && int64(idVal) == tempStickyID {
+						cached[i]["id"] = realStickyID
+						if createdAt != "" {
+							cached[i]["created_at"] = createdAt
+						}
+						if updatedAt != "" {
+							cached[i]["updated_at"] = updatedAt
+						}
+						changed = true
+						break
+					}
+				}
+				if changed {
+					if b, mErr := json.Marshal(cached); mErr == nil {
+						if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO meta(key, value) VALUES('cached_stickies', ?)`, string(b)); err != nil {
+							return err
+						}
+					}
+				}
+			}
+		}
+
 		rows, err := tx.QueryContext(ctx, `SELECT id, payload_json FROM pending_mutations WHERE id <> ? ORDER BY id ASC`, outboxIDToDelete)
 		if err != nil {
 			return err
@@ -683,6 +716,11 @@ func (s *Store) RemapTempStickyID(ctx context.Context, tempStickyID, realStickyI
 
 		for _, u := range updates {
 			if _, err := tx.ExecContext(ctx, `UPDATE pending_mutations SET payload_json = ? WHERE id = ?`, u.payload, u.id); err != nil {
+				return err
+			}
+		}
+		if outboxIDToDelete > 0 {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM pending_mutations WHERE id = ?`, outboxIDToDelete); err != nil {
 				return err
 			}
 		}
