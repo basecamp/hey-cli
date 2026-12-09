@@ -195,27 +195,39 @@ func TestEventsEditOccurrenceFutureAnsweredWithNoIDIsMade(t *testing.T) {
 		`{"Calendar::Event":[`+occurrenceSeriesJSON+`]}`,
 		`{"Calendar::Countdown":[`+occurrenceCountdownJSON+`]}`,
 		func(*testing.T, url.Values) {})
-	patched := 0
-	answered := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPatch {
-			patched++
+	for name, answer := range map[string]func(http.ResponseWriter){
+		"no id": func(w http.ResponseWriter) {
 			_, _ = io.WriteString(w, `{"id":null,"type":"Calendar::Event","parent_id":4821,"occurrence_id":"4821_2026-09-15","title":"Design review"}`)
-			return
-		}
-		handler.ServeHTTP(w, r)
-	})
+		},
+		"body broken off": func(w http.ResponseWriter) {
+			w.Header().Set("Content-Length", "4096")
+			_, _ = io.WriteString(w, `{"id":9001,"type":"Calendar::Ev`)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			patched := 0
+			answered := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPatch {
+					patched++
+					answer(w)
+					return
+				}
+				handler.ServeHTTP(w, r)
+			})
 
-	response, err := runJSONCommand(t, answered,
-		"event", "edit", "4821", "--occurrence", "4821_2026-09-15", "--apply-to", "future",
-		"--repeat", "every_other_week", "--repeat-times", "3", "--allow-plain-notes")
-	if err != nil {
-		t.Fatalf("execute occurrence edit: %v", err)
-	}
-	if patched != 1 {
-		t.Errorf("patched %d times, want once", patched)
-	}
-	if response.Summary != "Occurrence and the following updated" {
-		t.Errorf("summary = %q", response.Summary)
+			response, err := runJSONCommand(t, answered,
+				"event", "edit", "4821", "--occurrence", "4821_2026-09-15", "--apply-to", "future",
+				"--repeat", "every_other_week", "--repeat-times", "3", "--allow-plain-notes")
+			if err != nil {
+				t.Fatalf("execute occurrence edit: %v", err)
+			}
+			if patched != 1 {
+				t.Errorf("patched %d times, want once", patched)
+			}
+			if response.Summary != "Occurrence and the following updated" {
+				t.Errorf("summary = %q", response.Summary)
+			}
+		})
 	}
 }
 
