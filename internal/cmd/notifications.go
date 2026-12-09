@@ -67,6 +67,7 @@ func newNotificationsListCommand(use, short string) *cobra.Command {
 					}
 					table.print()
 				},
+				output.WithIDField("notifiable_sgid"),
 				output.WithBreadcrumbs(output.Breadcrumb{Action: "off", Command: "hey notifications off <notifiable_sgid>", Description: "Stop notifications from one"}))
 		},
 	}

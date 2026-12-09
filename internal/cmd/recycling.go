@@ -91,6 +91,7 @@ func newRecyclingListCommand(use, short string) *cobra.Command {
 					}
 					table.print()
 				},
+				output.WithIDField("recyclable_sgid"),
 				output.WithBreadcrumbs(output.Breadcrumb{Action: "set", Command: "hey recycling set <recyclable_sgid|feed> <period>", Description: "Recycle a sender's mail"}))
 		},
 	}

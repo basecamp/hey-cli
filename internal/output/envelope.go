@@ -7,6 +7,9 @@ type Response struct {
 	Notice      string         `json:"notice,omitempty"`
 	Breadcrumbs []Breadcrumb   `json:"breadcrumbs,omitempty"`
 	Meta        map[string]any `json:"meta,omitempty"`
+	// IDField is the field --ids-only prints for each item: "id" unless a listing names
+	// its items by another, such as a notifiable_sgid.
+	IDField string `json:"-"`
 }
 
 type ErrorResponse struct {
@@ -24,6 +27,10 @@ type Breadcrumb struct {
 }
 
 type ResponseOption func(*Response)
+
+func WithIDField(field string) ResponseOption {
+	return func(r *Response) { r.IDField = field }
+}
 
 func WithSummary(s string) ResponseOption {
 	return func(r *Response) { r.Summary = s }
