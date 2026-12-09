@@ -7370,7 +7370,7 @@
     },
     "/entries/{entryId}/replies.json": {
       "post": {
-        "description": "Reply to an entry. A delivered reply answers the sent message; one saved as a draft\n(entry.status \"drafted\") answers 204 with no body: the draft's id is in the Location\nheader, which names /messages/{entry_id}. The Go, Rust, Kotlin and Swift reply-draft\nconveniences read it from there; a direct caller reads that header rather than a body.\nA success whose body is empty or does not decode is an empty result, not an error\n(heyLenientSuccess).",
+        "description": "Reply to an entry. A delivered reply answers the sent message; one saved as a draft\n(entry.status \"drafted\") answers 204 with no body: the draft's id is in the Location\nheader, which names /messages/{entry_id}. The Go, Rust, Kotlin and Swift reply-draft\nconveniences read it from there; a direct caller reads that header rather than a body.\nA success whose body is empty or does not decode is an empty result, not an error\n(heyLenientSuccess). A scheduled reply is a draft with a schedule, so it takes\nentry.status \"drafted\" beside the scheduling fields (without it HEY delivers the reply\nnow), and is answered as one.\n\nEvery redirect sent nothing: HEY's answer to a reply never names a HEY World post. HEY enters the\nreply as a draft before it delivers it, and one it then keeps unsent (addressed to no one\nit could deliver to, the account at its sending limit, or a delivery it could not queue)\nis answered with a 303 to the thread with the draft expanded, or to the draft's editor:\nthe draft stays in Drafts. Reading the page it points to would report that as a success,\nso this follows no redirect: a 3xx is an error carrying its status.",
         "operationId": "CreateReply",
         "requestBody": {
           "content": {
@@ -7481,6 +7481,7 @@
           }
         ],
         "x-hey-lenient-success": {},
+        "x-hey-no-redirect": {},
         "x-hey-open-world": true,
         "x-hey-retry": {
           "maxAttempts": 2,
@@ -7589,7 +7590,7 @@
     },
     "/entries/{entryId}/status/active.json": {
       "put": {
-        "description": "Restore an entry from the trash (Entries::StatusController#active): a trashed draft\nbecomes a draft again, and a trashed message that had been sent or received returns to\nits thread. An entry that is not in the trash is left as it is, so asking twice is\nharmless. HEY first delivers an entry Undo Send still holds, as its other status changes\ndo, so this is not a way to call a send back (UndoTopicSend is).\n\nThe entry alone is restored, never its topic. A draft that was the only entry of its\ntopic took the topic to the trash with it (DeleteDraft), and restoring just the entry\nleaves a draft on a trashed topic, which HEY empties from the trash with the rest:\nrestore that one with RestoreTopic, which brings back the topic and the draft together.\nThis operation is for a draft trashed out of a thread that stayed, which RestoreTopic\nleaves in the trash.\n\nHEY answers with a redirect and no body, 303 to the entry's topic. A generated client\nfollows it and reads the thread; Go's wrapper takes the redirect as the answer.\nTypeScript's client follows no redirect: there the 303 arrives as an error whose status\nis 303, and that status is the restore having gone through. A scoped token needs write,\nand send as well when the draft is scheduled to send, since a draft keeps its schedule\nin the trash.",
+        "description": "Restore an entry: HEY makes it active again if it was ever sent or received, and a draft\notherwise, whatever status it is in. A trashed message returns to its thread and a\ntrashed draft is a draft again; an entry in spam comes back the same way, and a message\ncoming back active is entered into its thread again as when it first arrived, which can\napprove the people it was addressed to. HEY changes the entry's status, not its\nthread's.\n\nThe entry alone is restored, never its topic. A draft that was the only entry of its\ntopic took the topic to the trash with it (DeleteDraft), and restoring just the entry\nleaves a draft on a trashed topic, which HEY empties from the trash with the rest:\nrestore that one with RestoreTopic, which brings back the topic and the draft together.\nThis operation is for a draft trashed out of a thread that stayed, which RestoreTopic\nleaves in the trash.\n\nOpen-world, on two counts. Before it changes anything HEY sends on an entry Undo Send\nstill holds, as it does before every entry status change, so this is not a way to call a\nsend back (UndoTopicSend is); the delivery makes the thread active. And a draft keeps its\nschedule in the trash, so a restored scheduled draft goes when it comes due; a scoped\ntoken needs send for that, as well as write. Not resent after a failure, as no open-world\nwrite is.\n\nHEY answers a restore with a redirect and no body, 302 or 303 to the entry's thread,\n/topics/{topicId}. A held message HEY may not send, or one addressed to nobody, goes back\nto Drafts unsent and the restore goes on. HEY answers with other redirects when it\nrestored nothing: to the draft's editor (/messages/{entryId}/edit) when the send of a\nmessage Undo Send holds failed any other way, which it keeps holding, and to the family\nreactivation page when the\naccount's family organizer has to reactivate it. So this follows no redirect, and a 3xx\nis an error carrying its status; only a redirect to /topics/{topicId}, the thread alone,\nis the restore. The Go, Rust, Kotlin and Swift conveniences read the Location and answer\na restore or an error that says which; TypeScript's error carries the Location for a\nredirect on the API's origin.",
         "operationId": "RestoreEntry",
         "parameters": [
           {
@@ -7672,7 +7673,11 @@
           "Entries"
         ],
         "x-hey-destructive": false,
-        "x-hey-open-world": false,
+        "x-hey-idempotent": {
+          "natural": false
+        },
+        "x-hey-no-redirect": {},
+        "x-hey-open-world": true,
         "x-hey-retry": {
           "maxAttempts": 2,
           "baseDelayMs": 1000,
@@ -7687,7 +7692,7 @@
     },
     "/entries/{entryId}/status/spam.json": {
       "put": {
-        "description": "Mark an entry as spam. Denies the sender when every thread from them is already spam.",
+        "description": "Mark an entry as spam. The whole thread goes to spam with it. When the thread was\nactive, HEY also drops every mail-analysis exception its sender had earned, so their mail\nis flagged again as it was before anyone vouched for it; marking the thread not spam\n(MarkTopicHam) stores at most this thread's exception again, never the others, so this is\ndestructive. The sender is screened out for the acting user when every thread from them\nthat the user can see is spam.\n\nOpen-world: before it changes anything HEY sends on an entry Undo Send still holds, as it\ndoes before every entry status change, so marking a message the caller has just sent\ndelivers it now rather than calling it back (UndoTopicSend calls a send back). Not resent\nafter a failure, as no open-world write is.\n\nHEY acknowledges the mark with 204 and no body, and only that. A held message HEY may not\nsend, or one addressed to nobody, goes back to Drafts unsent and the mark goes on. When the\nsend fails any other way, HEY marks nothing, keeps holding the message, and answers a\nredirect to the draft's editor (/messages/{entryId}/edit); an account whose family\norganizer has to reactivate it is answered with a redirect too. Neither is a mark, so this\nfollows no redirect: a 3xx is an error carrying its status.",
         "operationId": "MarkEntrySpam",
         "parameters": [
           {
@@ -7759,8 +7764,12 @@
         "tags": [
           "Entries"
         ],
-        "x-hey-destructive": false,
-        "x-hey-open-world": false,
+        "x-hey-destructive": true,
+        "x-hey-idempotent": {
+          "natural": false
+        },
+        "x-hey-no-redirect": {},
+        "x-hey-open-world": true,
         "x-hey-retry": {
           "maxAttempts": 2,
           "baseDelayMs": 1000,
@@ -8304,7 +8313,7 @@
     },
     "/messages.json": {
       "post": {
-        "description": "Create a new message (start a new topic).\nThe acting sender ID must be included; the Go SDK resolves this automatically.\nEvery message is created drafted on HEY's side; without entry.status the server\ndelivers it and answers the sent message, while entry.status \"drafted\" leaves it as a\ndraft and answers 204 with no body: the draft's id is in the Location header, which\nnames /messages/{entry_id}. The Go, Rust, Kotlin and Swift draft conveniences read it\nfrom there; a direct caller reads that header rather than a body. A success whose body\nis empty or does not decode — that 204, or a delivery whose answer is unreadable — is an\nempty result, not an error (heyLenientSuccess).",
+        "description": "Create a new message (start a new topic).\nThe acting sender ID must be included; the Go SDK resolves this automatically.\nEvery message is created drafted on HEY's side; without entry.status the server\ndelivers it and answers the sent message, while entry.status \"drafted\" leaves it as a\ndraft and answers 204 with no body: the draft's id is in the Location header, which\nnames /messages/{entry_id}. The Go, Rust, Kotlin and Swift draft conveniences read it\nfrom there; a direct caller reads that header rather than a body. A success whose body\nis empty or does not decode — that 204, or a delivery whose answer is unreadable — is an\nempty result, not an error (heyLenientSuccess). A scheduled send is a draft with a\nschedule, so it takes entry.status \"drafted\" beside the scheduling fields (without it HEY\ndelivers the message now), and is answered as one: 204 and its Location. A message addressed to HEY World alone,\nby an author HEY lets publish, is published rather than mailed, and HEY answers with a\n303 to the post (/world/posts/{token}): that redirect is the send. Addressing HEY World\ntakes a session-equivalent token: under a scoped one HEY refuses the request with an\ninsufficient_scope error before it writes anything. An author HEY does not let publish\ngets an ordinary delivery.\n\nAny other redirect sent nothing. HEY enters every new message as a draft before it\ndelivers it, and one it then keeps unsent (addressed to no one it could deliver to, the\naccount at its sending limit, or a delivery it could not queue) is answered with a 303 to\nthe draft's editor: the draft stays in Drafts. Reading the page it points to would report\nthat as a success, so this follows no redirect: a 3xx is an error carrying its status,\nWorld's 303 included. The hand-written send conveniences tell the World post from the\nrest. A forward is a new message too: HEY's forward form posts to the same action, so a\nforward sent here is answered as any other new message is.",
         "operationId": "CreateMessage",
         "requestBody": {
           "content": {
@@ -8383,6 +8392,7 @@
           }
         ],
         "x-hey-lenient-success": {},
+        "x-hey-no-redirect": {},
         "x-hey-open-world": true,
         "x-hey-retry": {
           "maxAttempts": 2,
@@ -8505,7 +8515,7 @@
         "x-hey-untrusted-content": true
       },
       "put": {
-        "description": "Revise a message entry (MessagesController#update). With entry.status \"drafted\" the\nentry is saved as a draft (204 + Location, like CreateMessage, and no body); without\nit a draft is delivered through the undo-delay window and HEY answers the sent\nmessage; a success whose body is empty or does not decode is an empty result, not an\nerror (heyLenientSuccess). A trashed draft is silently restored first.\nThe revision is not a patch: subject, content and any scheduled delivery are rewritten\nfrom this request (an omitted scheduled delivery clears one), while recipients are\nreplaced only when entry.addressed is present.\n\nNot naturally idempotent despite the PUT: without the drafted status this request\n*delivers*, so a transparent retry after an ambiguous first attempt could send the\nmessage again. The client must not retry it.",
+        "description": "Revise a message entry (MessagesController#update). With entry.status \"drafted\" the\nentry is saved as a draft (204 + Location, like CreateMessage, and no body); without\nit a draft is delivered through the undo-delay window and HEY answers the sent\nmessage; a success whose body is empty or does not decode is an empty result, not an\nerror (heyLenientSuccess). A draft addressed to HEY World alone is published rather\nthan mailed, and HEY answers with a 303 to the post (/world/posts/{token}): that\nredirect is the send. A trashed draft that was never sent is restored first.\n\nAny other redirect saved or sent nothing: HEY redirects an entry it will not revise (a\nmessage sent and since trashed) to where it was, and a draft it kept unsent (addressed to\nno one it could deliver to, the account at its sending limit, or a delivery it could not\nqueue) to its editor. Reading the page it points to would report that as a success, so\nthis follows no redirect: a 3xx is an error carrying its status, World's 303 included.\nThe hand-written SendDraft and UpdateDraft conveniences tell the World post from the rest.\nThe revision is not a patch: subject, content and any scheduled delivery are rewritten\nfrom this request (an omitted scheduled delivery clears one), while recipients are\nreplaced only when entry.addressed is present.\n\nNot naturally idempotent despite the PUT: without the drafted status this request\n*delivers*, so a transparent retry after an ambiguous first attempt could send the\nmessage again. The client must not retry it.",
         "operationId": "UpdateMessage",
         "requestBody": {
           "content": {
@@ -8619,6 +8629,7 @@
           "natural": false
         },
         "x-hey-lenient-success": {},
+        "x-hey-no-redirect": {},
         "x-hey-open-world": true,
         "x-hey-retry": {
           "maxAttempts": 2,
@@ -12092,7 +12103,7 @@
         "x-hey-untrusted-content": true
       },
       "patch": {
-        "description": "Rename a topic. HEY normalizes a blank name to \"No subject\" and truncates\nnames to 1024 characters. Returns no content; read the topic to see the saved name.",
+        "description": "Rename a topic. HEY normalizes a blank name to \"No subject\" and truncates\nnames to 1024 characters. Returns no content; read the topic to see the saved name.\n\nA topic merged into another is not renamed: HEY answers with a 303 to the topic it was\nmerged into, whose page would read as a success, so this follows no redirect and the 3xx\nis an error carrying its status.",
         "operationId": "RenameTopic",
         "requestBody": {
           "content": {
@@ -12185,6 +12196,7 @@
           "Topics"
         ],
         "x-hey-destructive": false,
+        "x-hey-no-redirect": {},
         "x-hey-open-world": false,
         "x-hey-retry": {
           "maxAttempts": 2,
@@ -12717,7 +12729,7 @@
     },
     "/topics/{topicId}/status/active.json": {
       "put": {
-        "description": "Restore a topic from the trash or the catch-all",
+        "description": "Restore a topic from the trash or the catch-all. The entries trashed with it come back\ntoo, a draft among them as a draft.\n\nOpen-world: a draft keeps its schedule in the trash, so a restored scheduled draft goes\nwhen it comes due; a scoped token needs send for that, as well as write. Not resent after a\nfailure, as no open-world write is.",
         "operationId": "RestoreTopic",
         "parameters": [
           {
@@ -12751,6 +12763,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError 403 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorResponseContent"
                 }
               }
             }
@@ -12790,7 +12812,10 @@
           "Topics"
         ],
         "x-hey-destructive": false,
-        "x-hey-open-world": false,
+        "x-hey-idempotent": {
+          "natural": false
+        },
+        "x-hey-open-world": true,
         "x-hey-retry": {
           "maxAttempts": 2,
           "baseDelayMs": 1000,
@@ -12805,7 +12830,7 @@
     },
     "/topics/{topicId}/status/ham.json": {
       "put": {
-        "description": "Mark a spam topic as ham. Every other spam topic from the same sender is hammed too.",
+        "description": "Mark a topic as not spam. HEY makes the thread active from whatever status it is in, the\ntrash included, approves its sender for everyone who can see it, and releases every other\nspam thread from that sender that the caller can see. A thread already active is left as\nit is. Marking a thread that was spam can also excuse its sender from the mail-analysis\nwarnings this message raised, so later mail from them is not flagged the same way.\n\nOpen-world: a thread brought out of the trash can hold a draft scheduled to send, which\nHEY holds back only while its thread is in the trash, so the draft goes when it comes\ndue. Not resent after a failure, as no open-world write is. Not destructive: marking the\nthread spam again (MarkEntrySpam) puts it back, and screening the sender out reverses the\napproval.",
         "operationId": "MarkTopicHam",
         "parameters": [
           {
@@ -12878,7 +12903,10 @@
           "Topics"
         ],
         "x-hey-destructive": false,
-        "x-hey-open-world": false,
+        "x-hey-idempotent": {
+          "natural": false
+        },
+        "x-hey-open-world": true,
         "x-hey-retry": {
           "maxAttempts": 2,
           "baseDelayMs": 1000,
@@ -12989,7 +13017,7 @@
     },
     "/topics/{topicId}/undo_send.json": {
       "post": {
-        "description": "Call back the last message the caller sent on a topic, while Undo Send still holds it\n(Topics::UndoSendsController#create). The message returns to Drafts, unsent. HEY picks\nthe message: the caller's last delayed entry on the topic, which need not be the one a\ncaller has in mind when two were sent to one thread within the delay. A reply that broke\nout into a thread of its own is called back on that thread, the one SentMessage's\ntopic_id names, and returns to the thread it answered.\n\nHEY answers a success with a redirect and no body, 303 to the draft: /messages/{entryId}/edit\nfor a new message, /topics/{topicId}?expanded_draft={entryId} for a reply. That Location\nis the only place HEY names the entry it called back. A generated client follows the\nredirect and reads the draft or its thread, which says the undo went through and not\nwhich entry it was; the Go, Rust, Kotlin and Swift conveniences send it without\nfollowing and answer the entry. TypeScript's client follows no redirect: there the 303\narrives as an error whose status is 303, and that status is the undo having gone through.\nWith nothing left to call back (the delay ran out and the message went, or none was held)\nHEY answers 400 and changes nothing. A scoped token needs write.\n\nNever sent again after a failure: a second undo calls back the next delayed entry.",
+        "description": "Call back the last message the caller sent on a topic, while Undo Send still holds it\n(Topics::UndoSendsController#create). The message returns to Drafts, unsent. HEY picks\nthe message: the caller's last delayed entry on the topic, which need not be the one a\ncaller has in mind when two were sent to one thread within the delay. A reply that broke\nout into a thread of its own is called back on that thread, the one SentMessage's\ntopic_id names. It goes back to the thread it answered while the caller can still see that\nthread, and the breakout thread is deleted once that leaves it empty; otherwise it stays a\ndraft on the breakout thread.\n\nHEY answers a success with a redirect and no body, 303 to the draft: /messages/{entryId}/edit\nfor a new message, /topics/{topicId}?expanded_draft={entryId} for a reply. That Location\nis the only place HEY names the entry it called back. A generated client follows the\nredirect and reads the draft or its thread, which says the undo went through and not\nwhich entry it was; the Go, Rust, Kotlin and Swift conveniences send it without\nfollowing and answer the entry. TypeScript's client follows no redirect: there the 303\narrives as an error whose status is 303, and that status is the undo having gone through.\nWith nothing left to call back (the delay ran out and the message went, or none was held)\nHEY answers 400 and changes nothing. A scoped token needs write.\n\nNever sent again after a failure: a second undo calls back the next delayed entry.",
         "operationId": "UndoTopicSend",
         "parameters": [
           {
