@@ -77,7 +77,11 @@ var rpcDirectMethods = map[string]rpcDirect{
 		if err != nil {
 			return nil, err
 		}
-		accountID, _ := strconv.ParseInt(call.selection(p), 10, 64)
+		client, err := clientForAccountSelection(ctx, call.client, call.selection(p))
+		if err != nil {
+			return nil, err
+		}
+		accountID, _ := client.AccountID()
 		return accountSenderItems(identity, accountID), nil
 	},
 
