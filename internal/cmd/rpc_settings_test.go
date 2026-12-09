@@ -263,3 +263,29 @@ func TestRPCWeekStartKeepsTheStoresCopyForBubbleUps(t *testing.T) {
 		t.Errorf("stored week start = %q; want Sunday, 0, so a bubble-up for next week counts from it", day)
 	}
 }
+
+func TestRPCAccountListNamesEachAccountsUserAndSendersFollowTheAccount(t *testing.T) {
+	_, server := newSettingsHEY(t)
+	s := newSettingsRPC(t, server.URL)
+
+	listed, err := s.dispatch(t.Context(), "account.list", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accounts := listed.([]accountListItem)
+	if len(accounts) != 3 || accounts[0].ID != "all" || accounts[1].ID != "5" || accounts[2].ID != "6" {
+		t.Fatalf("account.list = %+v; want All Accounts, 5 and 6", accounts)
+	}
+	if want := (&accountUser{ID: 4, ContactID: 13, Name: "Ada", Email: "ada@example.org"}); !reflect.DeepEqual(accounts[2].User, want) {
+		t.Errorf("account 6's user = %+v, want %+v", accounts[2].User, want)
+	}
+
+	all, err := s.dispatch(t.Context(), "account.senders", nil)
+	if err != nil || len(all.([]accountSenderItem)) != 2 {
+		t.Fatalf("account.senders = %+v, %v; want every sender", all, err)
+	}
+	one, err := s.dispatch(t.Context(), "account.senders", json.RawMessage(`{"account_id":6}`))
+	if err != nil || !reflect.DeepEqual(one, []accountSenderItem{{ID: 13, AccountID: 6, Email: "ada@example.org"}}) {
+		t.Errorf("account.senders for 6 = %+v, %v; want its one sender", one, err)
+	}
+}
