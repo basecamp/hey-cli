@@ -186,6 +186,39 @@ func TestEventsEditOccurrenceFutureChangesTheDaysFromThisOneOn(t *testing.T) {
 	}
 }
 
+// An edit from a day not yet written out, applied to it and the days after, is answered with
+// that day as HEY built it to look up: never saved, so with no id. HEY made the edit before it
+// answered, so it is reported made, with no recording to show, never as a failure that
+// invites the edit again.
+func TestEventsEditOccurrenceFutureAnsweredWithNoIDIsMade(t *testing.T) {
+	handler, _ := occurrenceServer(t, "2026-09-15",
+		`{"Calendar::Event":[`+occurrenceSeriesJSON+`]}`,
+		`{"Calendar::Countdown":[`+occurrenceCountdownJSON+`]}`,
+		func(*testing.T, url.Values) {})
+	patched := 0
+	answered := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPatch {
+			patched++
+			_, _ = io.WriteString(w, `{"id":null,"type":"Calendar::Event","parent_id":4821,"occurrence_id":"4821_2026-09-15","title":"Design review"}`)
+			return
+		}
+		handler.ServeHTTP(w, r)
+	})
+
+	response, err := runJSONCommand(t, answered,
+		"event", "edit", "4821", "--occurrence", "4821_2026-09-15", "--apply-to", "future",
+		"--repeat", "every_other_week", "--repeat-times", "3", "--allow-plain-notes")
+	if err != nil {
+		t.Fatalf("execute occurrence edit: %v", err)
+	}
+	if patched != 1 {
+		t.Errorf("patched %d times, want once", patched)
+	}
+	if response.Summary != "Occurrence and the following updated" {
+		t.Errorf("summary = %q", response.Summary)
+	}
+}
+
 // A day HEY has already written out as a recording of its own carries its own title, times
 // and countdown, and those — not the series' — are what an edit of that day keeps.
 func TestEventsEditOccurrencePrefersTheDayHEYWroteOut(t *testing.T) {
