@@ -75,6 +75,7 @@ type rpcEventEnvelope struct {
 
 type rpcServer struct {
 	eng          *heybrain.Engine
+	account      string
 	out          io.Writer
 	writeMu      sync.Mutex
 	shuttingDown atomic.Bool
@@ -127,6 +128,7 @@ func (c *rpcCommand) run(cmd *cobra.Command, _ []string) error {
 	defer stopSignals()
 
 	srv := &rpcServer{
+		account:    cfg.AccountID,
 		out:        cmd.OutOrStdout(),
 		shutdownCh: make(chan struct{}),
 	}
@@ -577,6 +579,9 @@ func (s *rpcServer) dispatch(ctx context.Context, method string, params json.Raw
 		return h.Screen(params)
 
 	default:
+		if direct, ok := rpcDirectMethods[method]; ok {
+			return s.callDirect(ctx, direct, params)
+		}
 		return nil, apierr.ErrUsage("unknown RPC method: " + method)
 	}
 }

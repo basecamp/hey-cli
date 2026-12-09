@@ -14,6 +14,7 @@ import (
 
 	"github.com/basecamp/hey-cli/internal/apierr"
 	"github.com/basecamp/hey-cli/internal/output"
+	"github.com/basecamp/hey-cli/internal/store"
 )
 
 // accountSettings is what `hey account settings` shows: the identity's date and time
@@ -199,6 +200,7 @@ func newAccountWeekStartCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			writeThroughStore(cmd.Context(), func(s *store.Store) { rememberWeekStart(cmd.Context(), s, day) })
 			word := weekdayWord(day)
 			return writeMutation(cmd, "Weeks start on "+word, map[string]string{"week_start": word},
 				output.WithBreadcrumbs(settingsBreadcrumb))

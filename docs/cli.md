@@ -591,6 +591,20 @@ change applies to the local store at once and waits in an outbox (`pending_mutat
 `outbox.flush` report on and send what is waiting, and a send that cannot go out ends up
 back in Drafts.
 
+Accounts & Settings go to HEY directly rather than through the outbox, so they need HEY
+reachable. Each method is named after the command it mirrors and answers what that
+command's JSON `data` holds: `account.settings`, `account.time_zone`, `account.time_format`,
+`account.week_start`, `account.undo_send` (`on`), `account.senders.default` (`sender` or
+`last_used`), `account.name`, `account.name_tag` (`text` or `off`), `account.autoresponder`
+(`on` to change it, left out to read it), `account.autoresponders`, `contact.groups`,
+`contact.group.show|create|update|delete`, `notifications.list|off|imbox`,
+`recycling.list|set|stop`, `redelivery.list|stop`, `share.list`, `unshare` (`thread_id`),
+`screener.history`, and `screener.approve` and `screener.deny`, which take
+`clearance_ids` and decide on a sender waiting or already screened alike, as the commands
+do. A method on one linked account takes `account_id`, and otherwise acts on the account
+`hey rpc` was started with. A list answers `items` and its `next_page`, which the next
+call passes as `page`.
+
 ## Fast agent
 
 ```bash
