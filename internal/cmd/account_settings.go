@@ -199,23 +199,24 @@ func newAccountWeekStartCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return writeMutation(cmd, "Weeks start on "+day, map[string]string{"week_start": day},
+			word := weekdayWord(day)
+			return writeMutation(cmd, "Weeks start on "+word, map[string]string{"week_start": word},
 				output.WithBreadcrumbs(settingsBreadcrumb))
 		},
 	}
 }
 
 // setWeekStart answers the day HEY stored.
-func setWeekStart(ctx context.Context, client *hey.Client, day string) (string, error) {
+func setWeekStart(ctx context.Context, client *hey.Client, day string) (time.Weekday, error) {
 	requested, err := parseWeekday(day)
 	if err != nil {
-		return "", err
+		return 0, err
 	}
 	stored, err := client.Identity().UpdateFirstWeekDay(ctx, requested)
 	if err != nil {
-		return "", apierr.FromSDK(err)
+		return 0, apierr.FromSDK(err)
 	}
-	return weekdayWord(stored), nil
+	return stored, nil
 }
 
 func parseWeekday(value string) (time.Weekday, error) {
