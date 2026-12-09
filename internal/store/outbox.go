@@ -62,6 +62,12 @@ type OutboxPayload struct {
 	Bundled      *bool  `json:"bundled,omitempty"`
 	NoteMarkdown string `json:"note_markdown,omitempty"`
 	NoteHTML     string `json:"note_html,omitempty"`
+
+	StickyID       int64  `json:"sticky_id,omitempty"`
+	TempStickyID   int64  `json:"temp_sticky_id,omitempty"`
+	StickyBody     string `json:"sticky_body,omitempty"`
+	StickySize     string `json:"sticky_size,omitempty"`
+	StickyPosition *int   `json:"sticky_position,omitempty"`
 }
 
 // activeOutboxState tracks all IDs protected by active pending/in_flight outbox rows
@@ -623,6 +629,60 @@ func (s *Store) RemapTempFolderID(ctx context.Context, tempFolderID, realFolderI
 
 		if outboxIDToDelete > 0 {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM pending_mutations WHERE id = ?`, outboxIDToDelete); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (s *Store) RemapTempStickyID(ctx context.Context, tempStickyID, realStickyID int64, outboxIDToDelete int64) error {
+	if tempStickyID >= 0 || realStickyID <= 0 {
+		return nil
+	}
+	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `SELECT id, payload_json FROM pending_mutations WHERE id <> ? ORDER BY id ASC`, outboxIDToDelete)
+		if err != nil {
+			return err
+		}
+		type remapRow struct {
+			id      int64
+			payload string
+		}
+		var updates []remapRow
+		for rows.Next() {
+			var r remapRow
+			if scanErr := rows.Scan(&r.id, &r.payload); scanErr != nil {
+				_ = rows.Close()
+				return scanErr
+			}
+			var p OutboxPayload
+			if json.Unmarshal([]byte(r.payload), &p) == nil {
+				changed := false
+				if p.StickyID == tempStickyID {
+					p.StickyID = realStickyID
+					changed = true
+				}
+				if p.TempStickyID == tempStickyID {
+					p.TempStickyID = realStickyID
+					changed = true
+				}
+				if changed {
+					if b, mErr := json.Marshal(p); mErr == nil {
+						r.payload = string(b)
+						updates = append(updates, r)
+					}
+				}
+			}
+		}
+		if iterErr := rows.Err(); iterErr != nil {
+			_ = rows.Close()
+			return iterErr
+		}
+		_ = rows.Close()
+
+		for _, u := range updates {
+			if _, err := tx.ExecContext(ctx, `UPDATE pending_mutations SET payload_json = ? WHERE id = ?`, u.payload, u.id); err != nil {
 				return err
 			}
 		}

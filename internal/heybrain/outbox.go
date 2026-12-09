@@ -267,6 +267,10 @@ func (e *Engine) EnqueueAndApplyMutation(ctx context.Context, req MutationReques
 		Bundled:         req.Bundled,
 		NoteMarkdown:    req.NoteMarkdown,
 		NoteHTML:        req.NoteHTML,
+		StickyID:        req.StickyID,
+		StickyBody:      req.StickyBody,
+		StickySize:      req.StickySize,
+		StickyPosition:  req.StickyPosition,
 		CreatedAt:       nowStr,
 	}
 
@@ -402,6 +406,38 @@ func (e *Engine) EnqueueAndApplyMutation(ctx context.Context, req MutationReques
 		if payload.ContactID <= 0 {
 			return MutationResult{}, apierr.ErrUsage("contact_id is required")
 		}
+	case "sticky_create":
+		size, err := normalizeStickySize(payload.StickySize, false)
+		if err != nil {
+			return MutationResult{}, err
+		}
+		if err := validateStickyBody(payload.StickyBody); err != nil {
+			return MutationResult{}, err
+		}
+		payload.StickySize = size
+	case "sticky_update":
+		if payload.StickyID == 0 {
+			return MutationResult{}, apierr.ErrUsage("sticky_id is required")
+		}
+		size, err := normalizeStickySize(payload.StickySize, true)
+		if err != nil {
+			return MutationResult{}, err
+		}
+		if err := validateStickyBody(payload.StickyBody); err != nil {
+			return MutationResult{}, err
+		}
+		payload.StickySize = size
+	case "sticky_delete":
+		if payload.StickyID == 0 {
+			return MutationResult{}, apierr.ErrUsage("sticky_id is required")
+		}
+	case "sticky_move":
+		if payload.StickyID == 0 {
+			return MutationResult{}, apierr.ErrUsage("sticky_id is required")
+		}
+		if payload.StickyPosition == nil || *payload.StickyPosition < 0 {
+			return MutationResult{}, apierr.ErrUsage("sticky_position must be >= 0")
+		}
 	default:
 		return MutationResult{}, apierr.ErrUsage("unknown mutation kind: " + kind)
 	}
@@ -477,6 +513,13 @@ func (e *Engine) EnqueueAndApplyMutation(ctx context.Context, req MutationReques
 				return err
 			}
 			payload.TempEntryID = eid
+		case "sticky_create":
+			sid, err := store.NextTempIDTx(ctx, tx)
+			if err != nil {
+				return err
+			}
+			payload.TempStickyID = sid
+			payload.StickyID = sid
 		}
 
 		encoded, err := json.Marshal(payload)
@@ -523,6 +566,14 @@ func (e *Engine) EnqueueAndApplyMutation(ctx context.Context, req MutationReques
 			}
 			_, _ = tx.ExecContext(ctx, `INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)`,
 				fmt.Sprintf("contact_note:%d", payload.ContactID), noteVal)
+		case "sticky_create", "sticky_update", "sticky_delete", "sticky_move":
+			if inserted {
+				cached := loadCachedStickiesTx(ctx, tx)
+				updated := applyStickyMutationToList(cached, kind, payload)
+				if err := saveCachedStickiesTx(ctx, tx, updated); err != nil {
+					return err
+				}
+			}
 		}
 
 		var cnt int
@@ -535,6 +586,7 @@ func (e *Engine) EnqueueAndApplyMutation(ctx context.Context, req MutationReques
 			TempTopicID:   payload.TempTopicID,
 			TempEntryID:   payload.TempEntryID,
 			TempFolderID:  payload.TempFolderID,
+			TempStickyID:  payload.TempStickyID,
 			PendingCount:  cnt,
 		}
 		return nil
@@ -779,6 +831,42 @@ func (e *Engine) tryCoalesceMutation(ctx context.Context, m store.PendingMutatio
 					if other.ID > m.ID && other.FolderID == fid && (other.Kind == "label_add" || other.Kind == "label_remove") {
 						coalescedIDs[other.ID] = true
 						_ = e.store.DeletePendingMutation(ctx, other.ID)
+					}
+				}
+				return true
+			}
+		}
+
+	case "sticky_create":
+		sid := p.TempStickyID
+		if sid == 0 {
+			sid = p.StickyID
+		}
+		if sid < 0 {
+			deletedLater := false
+			for _, other := range all {
+				if other.ID <= m.ID || other.Kind != "sticky_delete" {
+					continue
+				}
+				var op store.OutboxPayload
+				if json.Unmarshal([]byte(other.PayloadJSON), &op) == nil && op.StickyID == sid {
+					deletedLater = true
+					break
+				}
+			}
+			if deletedLater {
+				_ = e.store.DeletePendingMutation(ctx, m.ID)
+				for _, other := range all {
+					if other.ID <= m.ID {
+						continue
+					}
+					switch other.Kind {
+					case "sticky_update", "sticky_delete", "sticky_move":
+						var op store.OutboxPayload
+						if json.Unmarshal([]byte(other.PayloadJSON), &op) == nil && op.StickyID == sid {
+							coalescedIDs[other.ID] = true
+							_ = e.store.DeletePendingMutation(ctx, other.ID)
+						}
 					}
 				}
 				return true
@@ -1115,6 +1203,94 @@ func (e *Engine) executeOutboxNonSend(ctx context.Context, m store.PendingMutati
 		_, err := sdk.Contacts().SetNote(ctx, p.ContactID, content)
 		return apierr.FromSDK(err)
 
+	case "sticky_create":
+		sdk := e.sdk()
+		if sdk == nil {
+			return errors.New("SDK client is not initialized")
+		}
+		created, err := sdk.Stickies().Create(ctx, p.StickyBody, p.StickySize)
+		if err != nil {
+			return apierr.FromSDK(err)
+		}
+		if created != nil && created.Id > 0 && p.TempStickyID < 0 {
+			if remapErr := e.store.RemapTempStickyID(ctx, p.TempStickyID, created.Id, m.ID); remapErr != nil {
+				return remapErr
+			}
+			dto := stickyFromGenerated(*created)
+			_ = e.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
+				cached := loadCachedStickiesTx(ctx, tx)
+				replaced := false
+				for i := range cached {
+					if cached[i].ID == p.TempStickyID {
+						cached[i].ID = dto.ID
+						if dto.CreatedAt != "" {
+							cached[i].CreatedAt = dto.CreatedAt
+						}
+						if dto.UpdatedAt != "" {
+							cached[i].UpdatedAt = dto.UpdatedAt
+						}
+						replaced = true
+						break
+					}
+				}
+				if replaced {
+					return saveCachedStickiesTx(ctx, tx, cached)
+				}
+				return nil
+			})
+			e.scheduleNotify(ChangeEvent{Kind: "stickies", Reason: "sticky_create"}, false)
+		}
+		return nil
+
+	case "sticky_update":
+		sdk := e.sdk()
+		if sdk == nil {
+			return errors.New("SDK client is not initialized")
+		}
+		if p.StickyID <= 0 {
+			return apierr.ErrUsage("sticky_update requires a synced sticky_id")
+		}
+		updated, err := sdk.Stickies().Update(ctx, p.StickyID, p.StickyBody, p.StickySize)
+		if err != nil {
+			return apierr.FromSDK(err)
+		}
+		if updated != nil && updated.Id > 0 {
+			dto := stickyFromGenerated(*updated)
+			_ = e.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
+				cached := loadCachedStickiesTx(ctx, tx)
+				for i := range cached {
+					if cached[i].ID == dto.ID {
+						if dto.UpdatedAt != "" {
+							cached[i].UpdatedAt = dto.UpdatedAt
+						}
+						return saveCachedStickiesTx(ctx, tx, cached)
+					}
+				}
+				return nil
+			})
+		}
+		return nil
+
+	case "sticky_delete":
+		sdk := e.sdk()
+		if sdk == nil {
+			return errors.New("SDK client is not initialized")
+		}
+		if p.StickyID <= 0 {
+			return nil
+		}
+		return apierr.FromSDK(sdk.Stickies().Delete(ctx, p.StickyID))
+
+	case "sticky_move":
+		sdk := e.sdk()
+		if sdk == nil {
+			return errors.New("SDK client is not initialized")
+		}
+		if p.StickyID <= 0 || p.StickyPosition == nil {
+			return apierr.ErrUsage("sticky_move requires a synced sticky_id and position")
+		}
+		return apierr.FromSDK(sdk.Stickies().Move(ctx, p.StickyID, *p.StickyPosition))
+
 	default:
 		return apierr.ErrUsage("unknown mutation kind: " + m.Kind)
 	}
@@ -1136,6 +1312,15 @@ func (e *Engine) reconcileNonSendRemoteDelete(ctx context.Context, m store.Pendi
 				_, _ = tx.ExecContext(ctx, `DELETE FROM entries WHERE id = ?`, p.TempEntryID)
 				return nil
 			})
+		}
+	case "sticky_update", "sticky_delete", "sticky_move":
+		if p.StickyID != 0 {
+			_ = e.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
+				cached := loadCachedStickiesTx(ctx, tx)
+				updated := applyStickyMutationToList(cached, "sticky_delete", store.OutboxPayload{StickyID: p.StickyID})
+				return saveCachedStickiesTx(ctx, tx, updated)
+			})
+			e.scheduleNotify(ChangeEvent{Kind: "stickies", Reason: "remote_delete"}, false)
 		}
 	}
 }

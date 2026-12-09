@@ -614,6 +614,19 @@ func (s *rpcServer) dispatch(ctx context.Context, method string, params json.Raw
 		}
 		return map[string]any{"items": items}, nil
 
+	case "stickies.list":
+		var p struct {
+			Limit int `json:"limit"`
+		}
+		if err := decodeRPCParams(params, &p); err != nil {
+			return nil, err
+		}
+		items, err := eng.ListStickies(ctx, p.Limit)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"items": items}, nil
+
 	case "bundle.view":
 		var p struct {
 			PostingID int64 `json:"posting_id"`
@@ -711,6 +724,14 @@ func (s *rpcServer) dispatch(ctx context.Context, method string, params json.Raw
 		return s.enqueueWithKind(ctx, "contact_bundle", params)
 	case "contact.note":
 		return s.enqueueWithKind(ctx, "contact_note", params)
+	case "stickies.create":
+		return s.enqueueWithKind(ctx, "sticky_create", params)
+	case "stickies.update":
+		return s.enqueueWithKind(ctx, "sticky_update", params)
+	case "stickies.delete":
+		return s.enqueueWithKind(ctx, "sticky_delete", params)
+	case "stickies.move":
+		return s.enqueueWithKind(ctx, "sticky_move", params)
 
 	case "message.send":
 		var req heybrain.SendMessageRequest
@@ -888,6 +909,14 @@ func rpcAuditArgs(method string, params json.RawMessage) []string {
 		return rpcAuditArgsForMutation("contact_bundle", params)
 	case "contact.note":
 		return rpcAuditArgsForMutation("contact_note", params)
+	case "stickies.create":
+		return rpcAuditArgsForMutation("sticky_create", params)
+	case "stickies.update":
+		return rpcAuditArgsForMutation("sticky_update", params)
+	case "stickies.delete":
+		return rpcAuditArgsForMutation("sticky_delete", params)
+	case "stickies.move":
+		return rpcAuditArgsForMutation("sticky_move", params)
 	case "mutation.enqueue":
 		var req heybrain.MutationRequest
 		if json.Unmarshal(params, &req) == nil && req.Kind != "" {
@@ -988,6 +1017,14 @@ func rpcAuditArgsForMutation(kind string, params json.RawMessage) []string {
 		return []string{"hey", "contact", "bundle", strconv.FormatInt(req.ContactID, 10)}
 	case "contact_note":
 		return []string{"hey", "contact", "note", strconv.FormatInt(req.ContactID, 10)}
+	case "sticky_create":
+		return []string{"hey", "sticky", "create"}
+	case "sticky_update":
+		return []string{"hey", "sticky", "update", strconv.FormatInt(req.StickyID, 10)}
+	case "sticky_delete":
+		return []string{"hey", "sticky", "delete", strconv.FormatInt(req.StickyID, 10)}
+	case "sticky_move":
+		return []string{"hey", "sticky", "move", strconv.FormatInt(req.StickyID, 10)}
 	case "send_compose":
 		return []string{"hey", "compose"}
 	case "send_reply":

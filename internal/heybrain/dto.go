@@ -256,6 +256,14 @@ type CollectionDTO struct {
 	Name string `json:"name"`
 }
 
+type StickyDTO struct {
+	ID        int64  `json:"id"`
+	Body      string `json:"body"`
+	Size      string `json:"size"`
+	CreatedAt string `json:"created_at,omitempty"`
+	UpdatedAt string `json:"updated_at,omitempty"`
+}
+
 // ContactDetailDTO bundles a contact's profile, delivery/note preferences,
 // recent threads, and shared files.
 type ContactDetailDTO struct {
@@ -307,6 +315,10 @@ type MutationRequest struct {
 	Bundled         *bool    `json:"bundled,omitempty"`
 	NoteMarkdown    string   `json:"note_markdown,omitempty"`
 	NoteHTML        string   `json:"note_html,omitempty"`
+	StickyID        int64    `json:"sticky_id,omitempty"`
+	StickyBody      string   `json:"sticky_body,omitempty"`
+	StickySize      string   `json:"sticky_size,omitempty"`
+	StickyPosition  *int     `json:"sticky_position,omitempty"`
 }
 
 // MutationResult summarizes an enqueued optimistic mutation.
@@ -318,6 +330,7 @@ type MutationResult struct {
 	TempTopicID   int64  `json:"temp_topic_id,omitempty"`
 	TempEntryID   int64  `json:"temp_entry_id,omitempty"`
 	TempFolderID  int64  `json:"temp_folder_id,omitempty"`
+	TempStickyID  int64  `json:"temp_sticky_id,omitempty"`
 	PendingCount  int    `json:"pending_count"`
 }
 
