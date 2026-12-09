@@ -58,6 +58,10 @@ func (s *Store) ResetBoxSync(ctx context.Context, boxID int64) (int64, error) {
 
 func (s *Store) CommitBoxPage(ctx context.Context, c BoxPageCommit) error {
 	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		active, err := loadActiveOutboxTx(ctx, tx)
+		if err != nil {
+			return err
+		}
 		syncGen := c.SyncGen
 		if syncGen == 0 && c.BoxID > 0 {
 			if scanErr := tx.QueryRowContext(ctx, `SELECT sync_gen FROM boxes WHERE id = ?`, c.BoxID).Scan(&syncGen); scanErr != nil && !errors.Is(scanErr, sql.ErrNoRows) {
@@ -87,6 +91,9 @@ func (s *Store) CommitBoxPage(ctx context.Context, c BoxPageCommit) error {
 		}
 		if c.Reconcile && c.BoxID > 0 && syncGen > 0 {
 			where := `box_id = ? AND resync_gen < ? AND id > 0`
+			if inList := formatIDInList(active.postingIDs); inList != "" {
+				where += ` AND id NOT IN (` + inList + `)`
+			}
 			pruned, qErr := queryInt64sTx(ctx, tx, `SELECT DISTINCT topic_id FROM postings WHERE `+where+` AND topic_id > 0`, c.BoxID, syncGen)
 			if qErr != nil {
 				return qErr
@@ -101,12 +108,19 @@ func (s *Store) CommitBoxPage(ctx context.Context, c BoxPageCommit) error {
 				return pruneErr
 			}
 		}
+		if overlayErr := reapplyOutboxOverlaysTx(ctx, tx, active); overlayErr != nil {
+			return overlayErr
+		}
 		return rebuildFTSSetTx(ctx, tx, touched)
 	})
 }
 
 func (s *Store) ApplyFeedBatch(ctx context.Context, b FeedBatchCommit) error {
 	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		active, err := loadActiveOutboxTx(ctx, tx)
+		if err != nil {
+			return err
+		}
 		var syncGen int64
 		var storedFeedSince string
 		if b.BoxID > 0 {
@@ -118,7 +132,7 @@ func (s *Store) ApplyFeedBatch(ctx context.Context, b FeedBatchCommit) error {
 		if err != nil {
 			return err
 		}
-		deletes := b.Deletes
+		deletes := filterProtectedIDs(b.Deletes, active.postingIDs)
 		if len(deletes) > 0 {
 			if delErr := deletePostingsTx(ctx, tx, deletes); delErr != nil {
 				return delErr
@@ -130,6 +144,9 @@ func (s *Store) ApplyFeedBatch(ctx context.Context, b FeedBatchCommit) error {
 			`, b.NextFeedSince, b.NextFeedVersion, b.SyncedAt, b.BoxID); execErr != nil {
 				return execErr
 			}
+		}
+		if overlayErr := reapplyOutboxOverlaysTx(ctx, tx, active); overlayErr != nil {
+			return overlayErr
 		}
 		return rebuildFTSSetTx(ctx, tx, touched)
 	})
@@ -242,17 +259,100 @@ func (s *Store) SaveTopicEntries(ctx context.Context, topicID int64, entries []E
 	}})
 }
 
-func (s *Store) ReplaceClearances(ctx context.Context, accountID int64, clearances []ClearanceRecord) error {
+// SaveTopicsEntriesBatch saves entries for multiple topics atomically in a single transaction.
+func (s *Store) SaveTopicsEntriesBatch(ctx context.Context, batches []TopicEntriesBatch) error {
+	if len(batches) == 0 {
+		return nil
+	}
 	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
-		keepIDs := make([]int64, 0, len(clearances))
-		for _, c := range clearances {
-			keepIDs = append(keepIDs, c.ID)
+		active, err := loadActiveOutboxTx(ctx, tx)
+		if err != nil {
+			return err
 		}
-		return syncClearancesDeltaTx(ctx, tx, accountID, clearances, keepIDs, true)
+		stmt, err := tx.PrepareContext(ctx, `
+			INSERT INTO entries(
+				id, topic_id, account_id, kind, sender_name, sender_email,
+				sender_avatar_url, sender_avatar_color, sender_avatar_path,
+				to_list, cc_list, subject, body_html, body_text, created_at, has_body
+			) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET
+				topic_id = excluded.topic_id, account_id = excluded.account_id, kind = excluded.kind,
+				sender_name = excluded.sender_name, sender_email = excluded.sender_email,
+				sender_avatar_url = excluded.sender_avatar_url, sender_avatar_color = excluded.sender_avatar_color,
+				sender_avatar_path = CASE
+					WHEN excluded.sender_avatar_path <> '' THEN excluded.sender_avatar_path
+					WHEN excluded.sender_avatar_url <> '' AND excluded.sender_avatar_url <> entries.sender_avatar_url THEN ''
+					ELSE entries.sender_avatar_path
+				END,
+				to_list = excluded.to_list, cc_list = excluded.cc_list, subject = excluded.subject,
+				body_html = CASE WHEN excluded.has_body = 1 THEN excluded.body_html ELSE entries.body_html END,
+				body_text = CASE WHEN excluded.has_body = 1 THEN excluded.body_text ELSE entries.body_text END,
+				created_at = excluded.created_at, has_body = MAX(entries.has_body, excluded.has_body)
+		`)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = stmt.Close() }()
+
+		for _, b := range batches {
+			if b.TopicID <= 0 {
+				continue
+			}
+			keep := make(map[int64]bool, len(b.Entries))
+			for _, e := range b.Entries {
+				keep[e.ID] = true
+				if _, execErr := stmt.ExecContext(ctx,
+					e.ID, e.TopicID, e.AccountID, e.Kind, e.SenderName, e.SenderEmail,
+					e.SenderAvatarURL, e.SenderAvatarColor, e.SenderAvatarPath,
+					e.ToList, e.CCList, e.Subject, e.BodyHTML, e.BodyText, e.CreatedAt, boolToInt(e.HasBody),
+				); execErr != nil {
+					return fmt.Errorf("upsert entry %d: %w", e.ID, execErr)
+				}
+			}
+			if b.Complete {
+				existingIDs, qErr := queryInt64sTx(ctx, tx, `SELECT id FROM entries WHERE topic_id = ?`, b.TopicID)
+				if qErr != nil {
+					return qErr
+				}
+				for _, eid := range existingIDs {
+					if !keep[eid] && eid > 0 && !active.entryIDs[eid] {
+						if _, delErr := tx.ExecContext(ctx, `DELETE FROM entries WHERE id = ?`, eid); delErr != nil {
+							return delErr
+						}
+					}
+				}
+				if _, updErr := tx.ExecContext(ctx, `UPDATE postings SET hydrated = 1 WHERE topic_id = ?`, b.TopicID); updErr != nil {
+					return updErr
+				}
+			}
+			if ftsErr := rebuildFTSForTopicTx(ctx, tx, b.TopicID); ftsErr != nil {
+				return ftsErr
+			}
+		}
+		return reapplyOutboxOverlaysTx(ctx, tx, active)
 	})
 }
 
-func syncClearancesDeltaTx(ctx context.Context, tx *sql.Tx, accountID int64, upserts []ClearanceRecord, pendingIDs []int64, prune bool) error {
+func (s *Store) ReplaceClearances(ctx context.Context, accountID int64, clearances []ClearanceRecord) error {
+	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		active, err := loadActiveOutboxTx(ctx, tx)
+		if err != nil {
+			return err
+		}
+		keepIDs := make([]int64, 0, len(clearances))
+		filtered := make([]ClearanceRecord, 0, len(clearances))
+		for _, c := range clearances {
+			if active.clearanceIDs[c.ID] {
+				continue
+			}
+			filtered = append(filtered, c)
+			keepIDs = append(keepIDs, c.ID)
+		}
+		return syncClearancesDeltaTx(ctx, tx, accountID, filtered, keepIDs, true, active.clearanceIDs)
+	})
+}
+
+func syncClearancesDeltaTx(ctx context.Context, tx *sql.Tx, accountID int64, upserts []ClearanceRecord, pendingIDs []int64, prune bool, protectedClearances map[int64]bool) error {
 	existing, err := loadClearancesTx(ctx, tx, accountID)
 	if err != nil {
 		return err
@@ -260,6 +360,9 @@ func syncClearancesDeltaTx(ctx context.Context, tx *sql.Tx, accountID int64, ups
 
 	var toUpsert []ClearanceRecord
 	for _, c := range upserts {
+		if protectedClearances[c.ID] {
+			continue
+		}
 		if c.AccountID == 0 {
 			c.AccountID = accountID
 		}
@@ -282,7 +385,7 @@ func syncClearancesDeltaTx(ctx context.Context, tx *sql.Tx, accountID int64, ups
 			keep[id] = true
 		}
 		for id := range existing {
-			if !keep[id] {
+			if !keep[id] || protectedClearances[id] {
 				toDelete = append(toDelete, id)
 			}
 		}
@@ -549,11 +652,11 @@ func (s *Store) UpsertFolders(ctx context.Context, folders []FolderRecord) error
 		return nil
 	}
 	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
-		return syncFoldersTx(ctx, tx, folders, nil, false)
+		return syncFoldersTx(ctx, tx, folders, nil, false, nil)
 	})
 }
 
-func syncFoldersTx(ctx context.Context, tx *sql.Tx, upserts []FolderRecord, keepIDs []int64, prune bool) error {
+func syncFoldersTx(ctx context.Context, tx *sql.Tx, upserts []FolderRecord, keepIDs []int64, prune bool, protectedFolders map[int64]bool) error {
 	existing, err := loadFoldersTx(ctx, tx)
 	if err != nil {
 		return err
@@ -576,6 +679,9 @@ func syncFoldersTx(ctx context.Context, tx *sql.Tx, upserts []FolderRecord, keep
 			keep[id] = true
 		}
 		for id := range existing {
+			if id < 0 || protectedFolders[id] {
+				continue
+			}
 			if !keep[id] {
 				toDelete = append(toDelete, id)
 			}
@@ -650,10 +756,14 @@ func (s *Store) SetPostingsFoldersMap(ctx context.Context, postingFolders map[in
 		return nil
 	}
 	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		active, err := loadActiveOutboxTx(ctx, tx)
+		if err != nil {
+			return err
+		}
 		if err := setPostingFoldersMapTx(ctx, tx, postingFolders); err != nil {
 			return err
 		}
-		return nil
+		return reapplyOutboxOverlaysTx(ctx, tx, active)
 	})
 }
 
@@ -759,6 +869,38 @@ func (s *Store) UpsertContacts(ctx context.Context, contacts []ContactRecord) er
 	})
 }
 
+func (s *Store) execForEachID(ctx context.Context, query string, ids []int64, argsFn func(int64) []any) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		stmt, err := tx.PrepareContext(ctx, query)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = stmt.Close() }()
+		for _, id := range ids {
+			if _, execErr := stmt.ExecContext(ctx, argsFn(id)...); execErr != nil {
+				return execErr
+			}
+		}
+		return nil
+	})
+}
+
+func filterProtectedIDs(ids []int64, protected map[int64]bool) []int64 {
+	if len(ids) == 0 || len(protected) == 0 {
+		return ids
+	}
+	out := make([]int64, 0, len(ids))
+	for _, id := range ids {
+		if !protected[id] {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 func queryInt64sTx(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]int64, error) {
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -784,11 +926,12 @@ func boolToInt(b bool) int {
 }
 
 // ClearUserData deletes all identity-scoped mailbox, thread, clearance, label,
-// contact, and metadata rows in a single write transaction while
+// contact, outbox, and metadata rows in a single write transaction while
 // preserving schema_version.
 func (s *Store) ClearUserData(ctx context.Context) error {
 	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
 		for _, q := range []string{
+			`DELETE FROM pending_mutations`,
 			`DELETE FROM posting_folders`,
 			`DELETE FROM folders`,
 			`DELETE FROM contacts`,
@@ -801,95 +944,6 @@ func (s *Store) ClearUserData(ctx context.Context) error {
 		} {
 			if _, err := tx.ExecContext(ctx, q); err != nil {
 				return err
-			}
-		}
-		return nil
-	})
-}
-
-// SaveTopicsEntriesBatch saves entries for multiple topics atomically in a single transaction.
-func (s *Store) SaveTopicsEntriesBatch(ctx context.Context, batches []TopicEntriesBatch) error {
-	if len(batches) == 0 {
-		return nil
-	}
-	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
-		stmt, err := tx.PrepareContext(ctx, `
-			INSERT INTO entries(
-				id, topic_id, account_id, kind, sender_name, sender_email,
-				sender_avatar_url, sender_avatar_color, sender_avatar_path,
-				to_list, cc_list, subject, body_html, body_text, created_at, has_body
-			) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT(id) DO UPDATE SET
-				topic_id = excluded.topic_id, account_id = excluded.account_id, kind = excluded.kind,
-				sender_name = excluded.sender_name, sender_email = excluded.sender_email,
-				sender_avatar_url = excluded.sender_avatar_url, sender_avatar_color = excluded.sender_avatar_color,
-				sender_avatar_path = CASE
-					WHEN excluded.sender_avatar_path <> '' THEN excluded.sender_avatar_path
-					WHEN excluded.sender_avatar_url <> '' AND excluded.sender_avatar_url <> entries.sender_avatar_url THEN ''
-					ELSE entries.sender_avatar_path
-				END,
-				to_list = excluded.to_list, cc_list = excluded.cc_list, subject = excluded.subject,
-				body_html = CASE WHEN excluded.has_body = 1 THEN excluded.body_html ELSE entries.body_html END,
-				body_text = CASE WHEN excluded.has_body = 1 THEN excluded.body_text ELSE entries.body_text END,
-				created_at = excluded.created_at, has_body = MAX(entries.has_body, excluded.has_body)
-		`)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = stmt.Close() }()
-
-		for _, b := range batches {
-			if b.TopicID <= 0 {
-				continue
-			}
-			keep := make(map[int64]bool, len(b.Entries))
-			for _, e := range b.Entries {
-				keep[e.ID] = true
-				if _, execErr := stmt.ExecContext(ctx,
-					e.ID, e.TopicID, e.AccountID, e.Kind, e.SenderName, e.SenderEmail,
-					e.SenderAvatarURL, e.SenderAvatarColor, e.SenderAvatarPath,
-					e.ToList, e.CCList, e.Subject, e.BodyHTML, e.BodyText, e.CreatedAt, boolToInt(e.HasBody),
-				); execErr != nil {
-					return fmt.Errorf("upsert entry %d: %w", e.ID, execErr)
-				}
-			}
-			if b.Complete {
-				existingIDs, qErr := queryInt64sTx(ctx, tx, `SELECT id FROM entries WHERE topic_id = ?`, b.TopicID)
-				if qErr != nil {
-					return qErr
-				}
-				for _, eid := range existingIDs {
-					if !keep[eid] && eid > 0 {
-						if _, delErr := tx.ExecContext(ctx, `DELETE FROM entries WHERE id = ?`, eid); delErr != nil {
-							return delErr
-						}
-					}
-				}
-				if _, updErr := tx.ExecContext(ctx, `UPDATE postings SET hydrated = 1 WHERE topic_id = ?`, b.TopicID); updErr != nil {
-					return updErr
-				}
-			}
-			if ftsErr := rebuildFTSForTopicTx(ctx, tx, b.TopicID); ftsErr != nil {
-				return ftsErr
-			}
-		}
-		return nil
-	})
-}
-
-func (s *Store) execForEachID(ctx context.Context, query string, ids []int64, argsFn func(int64) []any) error {
-	if len(ids) == 0 {
-		return nil
-	}
-	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
-		stmt, err := tx.PrepareContext(ctx, query)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = stmt.Close() }()
-		for _, id := range ids {
-			if _, execErr := stmt.ExecContext(ctx, argsFn(id)...); execErr != nil {
-				return execErr
 			}
 		}
 		return nil

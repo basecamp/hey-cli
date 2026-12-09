@@ -148,3 +148,30 @@ type TopicEntriesBatch struct {
 	Entries  []EntryRecord
 	Complete bool
 }
+
+// PendingMutationRecord represents a row in the pending_mutations offline outbox table.
+type PendingMutationRecord struct {
+	ID          int64  `json:"id"`
+	ClientOpID  string `json:"client_op_id"`
+	Kind        string `json:"kind"`
+	PostingID   int64  `json:"posting_id"`
+	TopicID     int64  `json:"topic_id"`
+	ClearanceID int64  `json:"clearance_id"`
+	FolderID    int64  `json:"folder_id"`
+	ContactID   int64  `json:"contact_id"`
+	PayloadJSON string `json:"payload_json"`
+	CreatedAt   string `json:"created_at"`
+	Attempts    int    `json:"attempts"`
+	NextRetryAt string `json:"next_retry_at"`
+	LastError   string `json:"last_error"`
+	Status      string `json:"status"`
+}
+
+// OutboxStatusSummary summarizes pending, in_flight, and failed_permanent outbox rows.
+type OutboxStatusSummary struct {
+	Pending         int                     `json:"pending"`
+	InFlight        int                     `json:"in_flight"`
+	FailedPermanent int                     `json:"failed_permanent"`
+	TotalActive     int                     `json:"total_active"`
+	Items           []PendingMutationRecord `json:"items"`
+}

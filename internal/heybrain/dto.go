@@ -241,10 +241,10 @@ type BundleDTO struct {
 	Postings        []PostingDTO `json:"postings"`
 }
 
-// MutationRequest describes a change hey rpc makes on HEY.
+// MutationRequest describes an offline-capable mutation enqueued into the persistent outbox.
 type MutationRequest struct {
 	ClientOpID      string   `json:"client_op_id,omitempty"`
-	Kind            string   `json:"kind"` // move, seen, trash, bubble_up, pop_bubble, screen, label_add, label_remove, label_create, rename, comment, contact_deliver, contact_bundle, contact_note
+	Kind            string   `json:"kind"` // send_compose, send_reply, send_forward, move, seen, trash, bubble_up, pop_bubble, screen, label_add, label_remove, label_create, rename, comment, contact_deliver, contact_bundle, contact_note
 	PostingIDs      []int64  `json:"posting_ids,omitempty"`
 	PostingID       int64    `json:"posting_id,omitempty"`
 	TopicID         int64    `json:"topic_id,omitempty"`
@@ -275,10 +275,26 @@ type MutationRequest struct {
 	NoteHTML        string   `json:"note_html,omitempty"`
 }
 
-// MutationResult answers a change hey rpc made on HEY.
+// MutationResult summarizes an enqueued optimistic mutation.
 type MutationResult struct {
-	Kind    string `json:"kind"`
-	Applied bool   `json:"applied"`
+	OutboxID      int64  `json:"outbox_id"`
+	ClientOpID    string `json:"client_op_id"`
+	Kind          string `json:"kind"`
+	TempPostingID int64  `json:"temp_posting_id,omitempty"`
+	TempTopicID   int64  `json:"temp_topic_id,omitempty"`
+	TempEntryID   int64  `json:"temp_entry_id,omitempty"`
+	TempFolderID  int64  `json:"temp_folder_id,omitempty"`
+	PendingCount  int    `json:"pending_count"`
+}
+
+// OutboxFlushResult summarizes a FlushOutbox pass.
+type OutboxFlushResult struct {
+	Processed int `json:"processed"`
+	Succeeded int `json:"succeeded"`
+	Coalesced int `json:"coalesced"`
+	Deferred  int `json:"deferred"`
+	Failed    int `json:"failed"`
+	Remaining int `json:"remaining"`
 }
 
 // LabelDTO is a HEY label (folder) by id and name.

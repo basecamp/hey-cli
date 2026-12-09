@@ -24,6 +24,7 @@ func TestV4AndV5AndMailStoreToV6MigrationPreservesData(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, stmt := range []string{
+			`DROP TABLE pending_mutations`,
 			`DROP TABLE contacts`,
 			`DROP TABLE posting_folders`,
 			`DROP TABLE folders`,
@@ -78,6 +79,7 @@ func TestV4AndV5AndMailStoreToV6MigrationPreservesData(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, stmt := range []string{
+			`DROP TABLE pending_mutations`,
 			`UPDATE meta SET value = '5' WHERE key = 'schema_version'`,
 			`PRAGMA user_version = 5`,
 		} {
@@ -109,6 +111,11 @@ func TestV4AndV5AndMailStoreToV6MigrationPreservesData(t *testing.T) {
 		c, cOK, err := upgraded.ContactByID(ctx, 301)
 		if err != nil || !cOK || c.EmailAddress != "sender@example.com" {
 			t.Fatalf("contact lost during v5->v6 upgrade: ok=%v err=%v c=%+v", cOK, err, c)
+		}
+		// Ensure pending_mutations & idx_pending_mutations_status exist.
+		var idxName string
+		if err := upgraded.db.QueryRowContext(ctx, `SELECT name FROM sqlite_master WHERE type='index' AND name='idx_pending_mutations_status'`).Scan(&idxName); err != nil {
+			t.Fatalf("missing idx_pending_mutations_status: %v", err)
 		}
 	})
 
@@ -143,4 +150,32 @@ func TestV4AndV5AndMailStoreToV6MigrationPreservesData(t *testing.T) {
 			t.Fatalf("MailStore fixture posting dropped: ok=%v err=%v p=%+v", ok, err, p)
 		}
 	})
+}
+
+// A store the sync-only build created at v6 has no outbox; opening it adds one.
+func TestV6StoreWithoutOutboxGainsIt(t *testing.T) {
+	ctx := t.Context()
+	dbPath := filepath.Join(t.TempDir(), "mail.db")
+	s, err := Open(ctx, Options{DBPath: dbPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{
+		`DROP INDEX idx_pending_mutations_status`,
+		`DROP TABLE pending_mutations`,
+	} {
+		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	_ = s.Close()
+
+	reopened, err := Open(ctx, Options{DBPath: dbPath})
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	defer func() { _ = reopened.Close() }()
+	if n, err := reopened.ActiveOutboxCount(ctx); err != nil || n != 0 {
+		t.Fatalf("expected an empty outbox after reopening, got %d, err=%v", n, err)
+	}
 }

@@ -586,7 +586,10 @@ so switching accounts never leaves one half read.
 
 `hey rpc` serves the store to a desktop client over newline-delimited JSON on stdin and
 stdout from one long-lived process: sync, the watch, local reads, and changes to mail. A
-change is made on HEY when it is asked for, and fails if HEY can't be reached.
+change applies to the local store at once and waits in an outbox (`pending_mutations` in
+`mail.db`) until HEY can be reached, so it works offline; `outbox.status` and
+`outbox.flush` report on and send what is waiting, and a send that cannot go out ends up
+back in Drafts.
 
 ## Calendars
 
