@@ -29,7 +29,7 @@ func TestWatchSyncHandlersFeedApplyResyncAndHydrate(t *testing.T) {
 	dbPath := filepath.Join(dataHome, "hey", "mail.db")
 
 	var updatedBody atomic.Bool
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/identity.json":
@@ -90,7 +90,7 @@ func TestWatchSyncHandlersFeedApplyResyncAndHydrate(t *testing.T) {
 	posting := generated.Posting{
 		Id: 9001, AccountId: 1, BoxId: 24088, Kind: "topic",
 		Name: "Watched thread", Summary: "Live body",
-		AppUrl:    "https://app.hey.com/topics/5511",
+		AppUrl:    server.URL + "/topics/5511",
 		CreatedAt: time.Now().UTC(), ActiveAt: time.Now().UTC(),
 		Creator: generated.Contact{Id: 77, Name: "Sender", EmailAddress: "sender@example.com"},
 	}
@@ -174,7 +174,7 @@ func TestWatchReadBoxDoesNotAdvanceCursorOnSQLiteFailure(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", dataHome)
 	dbPath := filepath.Join(dataHome, "hey", "mail.db")
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path == "/boxes/11/postings/changes.json" {
 			w.Header().Set("Link", `<`+r.URL.Path+`?since=2026-12-05T12%3A05%3A00.000Z&v=2>; rel="next"`)
@@ -227,7 +227,7 @@ func TestSyncOfflineFeedCatchUpAndFullSyncRequiredReconciliation(t *testing.T) {
 
 	var mode atomic.Int32
 	var server *httptest.Server
-	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server = newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/identity.json":

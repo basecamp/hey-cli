@@ -27,7 +27,7 @@ func boxWalkServer(t *testing.T, scopedReads *atomic.Int32) *httptest.Server {
 	}
 
 	var srv *httptest.Server
-	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv = newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		account := r.URL.Query().Get("filtered_account_id")
 		if account != "" && r.URL.Path == "/imbox.json" {
