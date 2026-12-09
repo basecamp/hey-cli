@@ -2261,7 +2261,8 @@ func TestBubbleUpAtSlotSyncListAndOutbox(t *testing.T) {
 			SurpriseMe: true,
 		},
 	}
-	if rec := PostingToStoreRecord(sdkPosting, 16, "bubblebox", 1); rec.BubbleUpAt != "2026-12-09T08:00:00Z" || !rec.BubbleUpSurprise {
+	client := hey.NewClient(&hey.Config{BaseURL: "https://app.hey.com"}, &hey.StaticTokenProvider{Token: "t"})
+	if rec := PostingToStoreRecord(client, sdkPosting, 16, "bubblebox", 1); rec.BubbleUpAt != "2026-12-09T08:00:00Z" || !rec.BubbleUpSurprise {
 		t.Fatalf("PostingToStoreRecord BubbleUp = %+v", rec)
 	}
 
@@ -2269,7 +2270,7 @@ func TestBubbleUpAtSlotSyncListAndOutbox(t *testing.T) {
 		recordedSlot string
 		recordedDate string
 	)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/identity.json":

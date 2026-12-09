@@ -562,7 +562,9 @@ func (s *Store) MovePostings(ctx context.Context, ids []int64, targetBoxID int64
 			bubble_up_surprise = CASE WHEN ? <> 'bubblebox' THEN 0 ELSE bubble_up_surprise END,
 			bundled = 0
 		WHERE id = ?
-	`, ids, func(id int64) []any { return []any{targetBoxID, targetBoxID, targetBoxKind, targetBoxKind, targetBoxKind, targetBoxKind, targetBoxKind, id} })
+	`, ids, func(id int64) []any {
+		return []any{targetBoxID, targetBoxID, targetBoxKind, targetBoxKind, targetBoxKind, targetBoxKind, targetBoxKind, id}
+	})
 }
 
 func (s *Store) DeletePostings(ctx context.Context, ids []int64) error {
