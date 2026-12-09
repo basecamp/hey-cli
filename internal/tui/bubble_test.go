@@ -60,6 +60,30 @@ func TestBubbleNowFromImboxSurvivesEarlierLiveRead(t *testing.T) {
 
 func bubbleClock() time.Time { return time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC) }
 
+func TestBubbleRescheduleHeadingIsNotSelectable(t *testing.T) {
+	for _, height := range []int{12, 30} {
+		t.Run(fmt.Sprint(height), func(t *testing.T) {
+			v := mailWithPostings()
+			v.Resize(100, height)
+			p := newBubblePicker(mail.Posting{ID: 123, BubbledUp: true}, false, bubbleClock)
+			v.openModal(p)
+			if height == 30 {
+				screen := plainText(p.draw(v))
+				title, pop, heading, date := strings.Index(screen, "Bubble up"), strings.Index(screen, "› Pop"), strings.Index(screen, "Reschedule"), strings.Index(screen, "Later today")
+				if title < 0 || pop <= title || heading <= pop || date <= heading {
+					t.Fatal("expected Bubble up title, Pop, then Reschedule and dates")
+				}
+			}
+			for i := 1; i < len(p.choices); i++ {
+				v.HandleContentKey(keyPress("down"))
+				if p.cursor != i || !strings.Contains(plainText(p.draw(v)), "› "+p.choices[i].name) {
+					t.Fatal("date selection did not skip the heading or stay visible")
+				}
+			}
+		})
+	}
+}
+
 func TestBubblePickerOpensFromListAndThread(t *testing.T) {
 	for _, inThread := range []bool{false, true} {
 		v := mailWithPostings()
@@ -114,7 +138,7 @@ func TestBubblePresetsAndCancellation(t *testing.T) {
 			}
 			delete(wants, c.name)
 		}
-		if c.name == "Cancel bubble-up" {
+		if c.name == "Pop" {
 			t.Error("offered cancellation for unscheduled mail")
 		}
 	}
@@ -123,8 +147,21 @@ func TestBubblePresetsAndCancellation(t *testing.T) {
 	}
 	for _, post := range []mail.Posting{{ID: 123, BubbledUp: true}, {ID: 123, BubbleScheduled: true}} {
 		p = newBubblePicker(post, post.BubbleScheduled, bubbleClock)
-		if p.choices[len(p.choices)-1].name != "Cancel bubble-up" {
+		if p.choices[0].name != "Pop" {
 			t.Fatal("missing cancellation")
+		}
+		hasNow := false
+		for _, choice := range p.choices {
+			if choice.action == bubbleNow {
+				hasNow = true
+			}
+		}
+		screen := plainText(p.draw(mailWithPostings()))
+		if !strings.Contains(screen, "Reschedule") || !strings.Contains(screen, "Tomorrow") || strings.Contains(screen, "Reschedule:") {
+			t.Fatal("expected a Reschedule heading with short date labels")
+		}
+		if hasNow == post.BubbledUp {
+			t.Fatalf("Now offered=%v for bubbled-up=%v", hasNow, post.BubbledUp)
 		}
 	}
 	late := newBubblePicker(mail.Posting{ID: 123}, false, func() time.Time { return bubbleClock().Add(8 * time.Hour) })
@@ -139,7 +176,7 @@ func TestBubblePresetsAndCancellation(t *testing.T) {
 }
 
 func TestBubbleRequestsAndFailureRetry(t *testing.T) {
-	for _, name := range []string{"Now", "Later today", "Tomorrow", "This weekend", "Next week", "Choose a date…", "Cancel bubble-up"} {
+	for _, name := range []string{"Now", "Later today", "Tomorrow", "This weekend", "Next week", "Choose a date…", "Pop"} {
 		t.Run(name, func(t *testing.T) {
 			calls := 0
 			status := http.StatusUnprocessableEntity
@@ -185,7 +222,7 @@ func TestBubbleRequestsAndFailureRetry(t *testing.T) {
 			if calls != 1 || v.modal != p || p.problem == "" || p.busy || v.pendingMutations != 0 {
 				t.Fatal("failure did not preserve retryable picker")
 			}
-			if name == "Cancel bubble-up" {
+			if name == "Pop" {
 				if method != http.MethodDelete || !strings.HasPrefix(path, "/postings/bubble_up") {
 					t.Fatalf("cancel request = %s %s", method, path)
 				}
@@ -256,7 +293,7 @@ func TestBubblePickerUsesOverlayRowAndScheduledMetadata(t *testing.T) {
 			}
 			v.HandleContentKey(keyPress("w"))
 			p := modalOf[*bubblePicker](v)
-			if p == nil || p.postingID != 987 || p.choices[len(p.choices)-1].action != bubbleCancel {
+			if p == nil || p.postingID != 987 || p.choices[0].action != bubbleCancel {
 				t.Fatalf("%s picker ignored its own row", source)
 			}
 		})
