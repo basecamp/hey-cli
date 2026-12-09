@@ -28,6 +28,7 @@ import (
 	"github.com/basecamp/hey-cli/internal/auth"
 	"github.com/basecamp/hey-cli/internal/mailhtml"
 	"github.com/basecamp/hey-cli/internal/store"
+	"github.com/basecamp/hey-cli/internal/threadload"
 )
 
 type memCredStore struct {
@@ -2762,5 +2763,108 @@ func TestBubbleUpAtSlotSyncListAndOutbox(t *testing.T) {
 	}
 	if recordedSlot != "custom" || recordedDate != todayDate {
 		t.Fatalf("explicit on_date replay sent slot=%q date=%q, want custom %s", recordedSlot, recordedDate, todayDate)
+	}
+}
+
+func TestAlternativeSenderNameThreadAndSearch(t *testing.T) {
+	ctx := t.Context()
+	tmp := t.TempDir()
+	eng, err := Open(ctx, Config{
+		BaseURL:  "https://app.hey.com",
+		FilesDir: filepath.Join(tmp, "files"),
+		CacheDir: filepath.Join(tmp, "cache"),
+	}, newMemCredStore(), nil)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = eng.Close() }()
+	eng.identityVerified.Store(true)
+
+	sdkPosting := generated.Posting{
+		Id:                    9101,
+		AccountId:             1,
+		BoxId:                 11,
+		Kind:                  "topic",
+		Name:                  "Show a placeholder for SECRET_KEY_BASE",
+		AlternativeSenderName: " Copilot ",
+		Creator: generated.Contact{
+			Id:           63127517,
+			Name:         "GitHub",
+			EmailAddress: "notifications@example.org",
+		},
+		ActiveAt:          time.Date(2026, 12, 9, 9, 4, 0, 0, time.UTC),
+		CreatedAt:         time.Date(2026, 12, 9, 9, 1, 0, 0, time.UTC),
+		VisibleEntryCount: 2,
+		AppUrl:            "https://app.hey.com/topics/9201",
+	}
+	pRec := PostingToStoreRecord(sdkPosting, 11, "imbox", 1)
+	if pRec.SenderName != "GitHub" || pRec.AlternativeSenderName != "Copilot" {
+		t.Fatalf("PostingToStoreRecord sender = (%q, %q)", pRec.SenderName, pRec.AlternativeSenderName)
+	}
+
+	eRec1 := EntryToStoreRecord(9201, 1, generated.Entry{
+		Id:                    9301,
+		Kind:                  "message",
+		AlternativeSenderName: " Rosa Gutierrez ",
+		Creator: generated.Contact{
+			Id:           63127517,
+			Name:         "GitHub",
+			EmailAddress: "notifications@example.org",
+		},
+		CreatedAt: time.Date(2026, 12, 9, 9, 1, 0, 0, time.UTC),
+	}, &generated.Message{
+		Subject: "Show a placeholder for SECRET_KEY_BASE",
+		Content: `<p>Docs update</p><action-text-attachment filename="guide.md" content-type="text/markdown" filesize="128" url="/rails/active_storage/blobs/redirect/abc/guide.md"></action-text-attachment>`,
+	}, threadload.StateHydrated)
+	eRec2 := EntryToStoreRecord(9201, 1, generated.Entry{
+		Id:                    9302,
+		Kind:                  "message",
+		AlternativeSenderName: "Copilot",
+		Creator: generated.Contact{
+			Id:           63127517,
+			Name:         "GitHub",
+			EmailAddress: "notifications@example.org",
+		},
+		CreatedAt: time.Date(2026, 12, 9, 9, 4, 0, 0, time.UTC),
+	}, &generated.Message{
+		Subject: "Show a placeholder for SECRET_KEY_BASE",
+		Content: "<p>Looks good</p>",
+	}, threadload.StateHydrated)
+
+	if err := eng.store.UpsertBoxes(ctx, []store.BoxRecord{{ID: 11, AccountID: 1, Kind: "imbox", Name: "Imbox"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := eng.store.CommitBoxPage(ctx, store.BoxPageCommit{BoxID: 11, Postings: []store.PostingRecord{pRec}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := eng.store.SaveTopicEntries(ctx, 9201, []store.EntryRecord{eRec1, eRec2}, true); err != nil {
+		t.Fatal(err)
+	}
+
+	thread, err := eng.GetThread(ctx, 9201)
+	if err != nil {
+		t.Fatalf("GetThread: %v", err)
+	}
+	if thread.Posting == nil || thread.Posting.SenderName != "GitHub" || thread.Posting.AlternativeSenderName != "Copilot" || thread.Posting.SenderInitials != "C" {
+		t.Fatalf("thread.Posting = %+v", thread.Posting)
+	}
+	if len(thread.Entries) != 2 {
+		t.Fatalf("len(thread.Entries) = %d, want 2", len(thread.Entries))
+	}
+	if thread.Entries[0].SenderName != "GitHub" || thread.Entries[0].AlternativeSenderName != "Rosa Gutierrez" || thread.Entries[0].SenderInitials != "RG" {
+		t.Fatalf("entry[0] = %+v", thread.Entries[0])
+	}
+	if thread.Entries[1].SenderName != "GitHub" || thread.Entries[1].AlternativeSenderName != "Copilot" || thread.Entries[1].SenderInitials != "C" {
+		t.Fatalf("entry[1] = %+v", thread.Entries[1])
+	}
+
+	hits, err := eng.Search(ctx, "Rosa Gutierrez", 10)
+	if err != nil || len(hits) != 1 || hits[0].TopicID != 9201 || hits[0].AlternativeSenderName != "Copilot" {
+		t.Fatalf("Search(Rosa Gutierrez) = %+v, err=%v", hits, err)
+	}
+
+	files, err := eng.SearchFiles(ctx, "Rosa", 10)
+	if err != nil || len(files) != 1 || files[0].SenderName != "Rosa Gutierrez" {
+		t.Fatalf("SearchFiles(Rosa) = %+v, err=%v", files, err)
 	}
 }

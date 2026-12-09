@@ -776,7 +776,7 @@ func (a *Agent) tryTier0Summarize(ctx context.Context, norm string, req TurnRequ
 	var snippets []entrySnippet
 	if a.readDB != nil && t.TopicID > 0 {
 		rows, err := a.readDB.QueryContext(ctx, `
-			SELECT sender_name, sender_email, created_at, body_text
+			SELECT COALESCE(NULLIF(trim(alternative_sender_name), ''), sender_name), sender_email, created_at, body_text
 			FROM entries
 			WHERE topic_id = ?
 			ORDER BY created_at DESC, id DESC
@@ -1121,7 +1121,7 @@ func (a *Agent) lookupPostingByIDOrTopic(ctx context.Context, id int64, tctx Tur
 	if a.readDB != nil {
 		rows, err := queryPostingSummaries(ctx, a.readDB, `
 			SELECT id, topic_id, box_kind, subject, summary,
-				sender_name, sender_email, seen, bubbled_up, active_at, has_attachments
+				COALESCE(NULLIF(trim(alternative_sender_name), ''), sender_name), sender_email, seen, bubbled_up, active_at, has_attachments
 			FROM postings WHERE id = ? LIMIT 1
 		`, id)
 		if err == nil && len(rows) > 0 {
@@ -1138,7 +1138,7 @@ func (a *Agent) lookupPostingByTopicID(ctx context.Context, topicID int64) (Post
 	}
 	rows, err := queryPostingSummaries(ctx, a.readDB, `
 		SELECT id, topic_id, box_kind, subject, summary,
-			sender_name, sender_email, seen, bubbled_up, active_at, has_attachments
+			COALESCE(NULLIF(trim(alternative_sender_name), ''), sender_name), sender_email, seen, bubbled_up, active_at, has_attachments
 		FROM postings WHERE topic_id = ? ORDER BY CASE WHEN box_kind = 'sentbox' THEN 1 ELSE 0 END ASC, id DESC LIMIT 1
 	`, topicID)
 	if err == nil && len(rows) > 0 {
@@ -1223,8 +1223,8 @@ func (a *Agent) hasSenderMatch(ctx context.Context, candidate string) bool {
 	like := "%" + escapeSQLiteLike(strings.ToLower(strings.TrimSpace(candidate))) + "%"
 	var exists int
 	err := a.readDB.QueryRowContext(ctx, `
-		SELECT EXISTS(SELECT 1 FROM postings WHERE lower(sender_name) LIKE ? ESCAPE '\' OR lower(sender_email) LIKE ? ESCAPE '\')
-	`, like, like).Scan(&exists)
+		SELECT EXISTS(SELECT 1 FROM postings WHERE lower(sender_name) LIKE ? ESCAPE '\' OR lower(alternative_sender_name) LIKE ? ESCAPE '\' OR lower(sender_email) LIKE ? ESCAPE '\')
+	`, like, like, like).Scan(&exists)
 	return err == nil && exists != 0
 }
 

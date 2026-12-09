@@ -1,6 +1,9 @@
 package store
 
-import "errors"
+import (
+	"errors"
+	"strings"
+)
 
 // CurrentSchemaVersion is stored in PRAGMA user_version (and meta.schema_version).
 const CurrentSchemaVersion = 6
@@ -48,52 +51,68 @@ type BoxRecord struct {
 
 // PostingRecord represents a row in the postings table.
 type PostingRecord struct {
-	ID                int64
-	AccountID         int64
-	BoxID             int64
-	BoxKind           string
-	TopicID           int64
-	Kind              string
-	Subject           string
-	Summary           string
-	SenderName        string
-	SenderEmail       string
-	SenderContactID   int64
-	SenderAvatarURL   string
-	SenderAvatarColor string
-	SenderAvatarPath  string
-	Seen              bool
-	Bundled           bool
-	BubbledUp         bool
-	BubbleUpAt        string
-	BubbleUpSurprise  bool
-	ActiveAt          string
-	CreatedAt         string
-	EntryCount        int
-	HasAttachments    bool
-	BlockedTrackers   bool
-	AppURL            string
-	Hydrated          bool
+	ID                    int64
+	AccountID             int64
+	BoxID                 int64
+	BoxKind               string
+	TopicID               int64
+	Kind                  string
+	Subject               string
+	Summary               string
+	SenderName            string
+	AlternativeSenderName string
+	SenderEmail           string
+	SenderContactID       int64
+	SenderAvatarURL       string
+	SenderAvatarColor     string
+	SenderAvatarPath      string
+	Seen                  bool
+	Bundled               bool
+	BubbledUp             bool
+	BubbleUpAt            string
+	BubbleUpSurprise      bool
+	ActiveAt              string
+	CreatedAt             string
+	EntryCount            int
+	HasAttachments        bool
+	BlockedTrackers       bool
+	AppURL                string
+	Hydrated              bool
+}
+
+func (p PostingRecord) DisplaySenderName() string {
+	if name := strings.TrimSpace(p.AlternativeSenderName); name != "" {
+		return name
+	}
+	return p.SenderName
 }
 
 // EntryRecord represents a row in the entries table.
 type EntryRecord struct {
-	ID                int64
-	TopicID           int64
-	AccountID         int64
-	Kind              string
-	SenderName        string
-	SenderEmail       string
-	SenderAvatarURL   string
-	SenderAvatarColor string
-	SenderAvatarPath  string
-	ToList            string
-	CCList            string
-	Subject           string
-	BodyHTML          string
-	BodyText          string
-	CreatedAt         string
-	HasBody           bool
+	ID                    int64
+	TopicID               int64
+	AccountID             int64
+	Kind                  string
+	SenderName            string
+	AlternativeSenderName string
+	SenderEmail           string
+	SenderAvatarURL       string
+	SenderAvatarColor     string
+	SenderAvatarPath      string
+	ToList                string
+	CCList                string
+	Subject               string
+	BodyHTML              string
+	BodyText              string
+	CreatedAt             string
+	HasBody               bool
+}
+
+func (e EntryRecord) DisplaySenderName() string {
+	if name := strings.TrimSpace(e.AlternativeSenderName); name != "" {
+		return name
+	}
+	return e.SenderName
 }
 
 // ClearanceRecord represents a row in the clearances table.

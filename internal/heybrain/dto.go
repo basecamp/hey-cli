@@ -58,31 +58,32 @@ type SyncResultDTO struct {
 
 // PostingDTO represents a mailbox row for UI rendering.
 type PostingDTO struct {
-	ID                int64  `json:"id"`
-	AccountID         int64  `json:"account_id"`
-	BoxID             int64  `json:"box_id"`
-	BoxKind           string `json:"box_kind"`
-	TopicID           int64  `json:"topic_id"`
-	Kind              string `json:"kind"`
-	Subject           string `json:"subject"`
-	Summary           string `json:"summary"`
-	SenderName        string `json:"sender_name"`
-	SenderEmail       string `json:"sender_email"`
-	SenderContactID   int64  `json:"sender_contact_id"`
-	SenderAvatarPath  string `json:"sender_avatar_path,omitempty"`
-	SenderAvatarColor string `json:"sender_avatar_color,omitempty"`
-	SenderInitials    string `json:"sender_initials"`
-	Seen              bool   `json:"seen"`
-	BubbledUp         bool   `json:"bubbled_up"`
-	BubbleUpAt        string `json:"bubble_up_at,omitempty"`
-	BubbleUpSurprise  bool   `json:"bubble_up_surprise,omitempty"`
-	ActiveAt          string `json:"active_at"`
-	CreatedAt         string `json:"created_at"`
-	EntryCount        int    `json:"entry_count"`
-	HasAttachments    bool   `json:"has_attachments"`
-	BlockedTrackers   bool   `json:"blocked_trackers"`
-	AppURL            string `json:"app_url,omitempty"`
-	Hydrated          bool   `json:"hydrated"`
+	ID                    int64  `json:"id"`
+	AccountID             int64  `json:"account_id"`
+	BoxID                 int64  `json:"box_id"`
+	BoxKind               string `json:"box_kind"`
+	TopicID               int64  `json:"topic_id"`
+	Kind                  string `json:"kind"`
+	Subject               string `json:"subject"`
+	Summary               string `json:"summary"`
+	SenderName            string `json:"sender_name"`
+	AlternativeSenderName string `json:"alternative_sender_name,omitempty"`
+	SenderEmail           string `json:"sender_email"`
+	SenderContactID       int64  `json:"sender_contact_id"`
+	SenderAvatarPath      string `json:"sender_avatar_path,omitempty"`
+	SenderAvatarColor     string `json:"sender_avatar_color,omitempty"`
+	SenderInitials        string `json:"sender_initials"`
+	Seen                  bool   `json:"seen"`
+	BubbledUp             bool   `json:"bubbled_up"`
+	BubbleUpAt            string `json:"bubble_up_at,omitempty"`
+	BubbleUpSurprise      bool   `json:"bubble_up_surprise,omitempty"`
+	ActiveAt              string `json:"active_at"`
+	CreatedAt             string `json:"created_at"`
+	EntryCount            int    `json:"entry_count"`
+	HasAttachments        bool   `json:"has_attachments"`
+	BlockedTrackers       bool   `json:"blocked_trackers"`
+	AppURL                string `json:"app_url,omitempty"`
+	Hydrated              bool   `json:"hydrated"`
 }
 
 // ImboxStateDTO bundles the Imbox sections and counts for the home screen.
@@ -123,22 +124,23 @@ type SearchResultDTO struct {
 
 // EntryDTO represents a single message/comment entry in a thread.
 type EntryDTO struct {
-	ID                int64  `json:"id"`
-	TopicID           int64  `json:"topic_id"`
-	AccountID         int64  `json:"account_id"`
-	Kind              string `json:"kind"`
-	SenderName        string `json:"sender_name"`
-	SenderEmail       string `json:"sender_email"`
-	SenderAvatarPath  string `json:"sender_avatar_path,omitempty"`
-	SenderAvatarColor string `json:"sender_avatar_color,omitempty"`
-	SenderInitials    string `json:"sender_initials"`
-	ToList            string `json:"to_list,omitempty"`
-	CCList            string `json:"cc_list,omitempty"`
-	Subject           string `json:"subject"`
-	BodyHTML          string `json:"body_html,omitempty"`
-	BodyText          string `json:"body_text,omitempty"`
-	CreatedAt         string `json:"created_at"`
-	HasBody           bool   `json:"has_body"`
+	ID                    int64  `json:"id"`
+	TopicID               int64  `json:"topic_id"`
+	AccountID             int64  `json:"account_id"`
+	Kind                  string `json:"kind"`
+	SenderName            string `json:"sender_name"`
+	AlternativeSenderName string `json:"alternative_sender_name,omitempty"`
+	SenderEmail           string `json:"sender_email"`
+	SenderAvatarPath      string `json:"sender_avatar_path,omitempty"`
+	SenderAvatarColor     string `json:"sender_avatar_color,omitempty"`
+	SenderInitials        string `json:"sender_initials"`
+	ToList                string `json:"to_list,omitempty"`
+	CCList                string `json:"cc_list,omitempty"`
+	Subject               string `json:"subject"`
+	BodyHTML              string `json:"body_html,omitempty"`
+	BodyText              string `json:"body_text,omitempty"`
+	CreatedAt             string `json:"created_at"`
+	HasBody               bool   `json:"has_body"`
 }
 
 // ThreadDTO represents a full thread with entries, labels, and attachments.

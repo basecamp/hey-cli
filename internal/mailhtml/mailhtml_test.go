@@ -335,3 +335,65 @@ func TestSanitizeChallengerSecurityVectors(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderPrefersAlternativeSenderName(t *testing.T) {
+	threadDoc := RenderThreadHTML(ThreadRenderRequest{
+		TopicID: 2215319826,
+		Subject: "Show a placeholder for SECRET_KEY_BASE",
+		Entries: []store.EntryRecord{
+			{
+				ID:                    1,
+				SenderName:            "GitHub",
+				AlternativeSenderName: "Rosa Gutierrez",
+				SenderEmail:           "notifications@example.org",
+				BodyText:              "Opened PR",
+				CreatedAt:             "2026-12-09T09:01:00Z",
+			},
+			{
+				ID:                    2,
+				SenderName:            "GitHub",
+				AlternativeSenderName: "Copilot",
+				SenderEmail:           "notifications@example.org",
+				BodyText:              "Reviewed PR",
+				CreatedAt:             "2026-12-09T09:04:00Z",
+			},
+		},
+	})
+	if !strings.Contains(threadDoc.HTML, `<span class="who">Rosa Gutierrez</span>`) {
+		t.Errorf("expected earlier entry to render Rosa Gutierrez:\n%s", threadDoc.HTML)
+	}
+	if !strings.Contains(threadDoc.HTML, `<span class="who">Copilot</span>`) {
+		t.Errorf("expected latest entry to render Copilot:\n%s", threadDoc.HTML)
+	}
+
+	feedDoc := RenderFeedHTML(FeedRenderRequest{
+		Items: []FeedItemDTO{{
+			Posting: store.PostingRecord{
+				ID:                    10,
+				Subject:               "Weekly Digest",
+				SenderName:            "newsletter.example.com",
+				AlternativeSenderName: "Example Weekly",
+				SenderEmail:           "news@newsletter.example.com",
+				ActiveAt:              "2026-12-09T09:00:00Z",
+			},
+			BodyText: "Hello",
+		}},
+	})
+	if !strings.Contains(feedDoc.HTML, `<span class="feed-name">Example Weekly</span>`) {
+		t.Errorf("expected feed item to render Example Weekly:\n%s", feedDoc.HTML)
+	}
+
+	emailOnlyDoc := RenderThreadHTML(ThreadRenderRequest{
+		TopicID: 2215319827,
+		Subject: "No display name",
+		Entries: []store.EntryRecord{{
+			ID:          3,
+			SenderEmail: "alex@example.com",
+			BodyText:    "Hi",
+			CreatedAt:   "2026-12-09T09:05:00Z",
+		}},
+	})
+	if !strings.Contains(emailOnlyDoc.HTML, `>A</span>`) {
+		t.Errorf("expected email-only avatar initials to be A:\n%s", emailOnlyDoc.HTML)
+	}
+}

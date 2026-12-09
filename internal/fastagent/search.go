@@ -330,8 +330,8 @@ func (a *Agent) runFilteredSearch(ctx context.Context, f parsedSearchFilter, lim
 		}
 		if f.SenderHint != "" {
 			like := "%" + escapeSQLiteLike(strings.ToLower(f.SenderHint)) + "%"
-			clauses = append(clauses, fmt.Sprintf("(lower(%s.sender_name) LIKE ? ESCAPE '\\' OR lower(%s.sender_email) LIKE ? ESCAPE '\\')", alias, alias))
-			args = append(args, like, like)
+			clauses = append(clauses, fmt.Sprintf("(lower(%s.sender_name) LIKE ? ESCAPE '\\' OR lower(%s.alternative_sender_name) LIKE ? ESCAPE '\\' OR lower(%s.sender_email) LIKE ? ESCAPE '\\')", alias, alias, alias))
+			args = append(args, like, like, like)
 		}
 		if folderID != 0 {
 			clauses = append(clauses, fmt.Sprintf("EXISTS (SELECT 1 FROM posting_folders pf WHERE pf.posting_id = %s.id AND pf.folder_id = ?)", alias))
@@ -383,7 +383,7 @@ func (a *Agent) runFilteredSearch(ctx context.Context, f parsedSearchFilter, lim
 	}
 	query := `
 		SELECT p.id, p.topic_id, p.box_kind, p.subject, p.summary,
-			p.sender_name, p.sender_email, p.seen, p.bubbled_up, p.active_at, p.has_attachments
+			COALESCE(NULLIF(trim(p.alternative_sender_name), ''), p.sender_name), p.sender_email, p.seen, p.bubbled_up, p.active_at, p.has_attachments
 		FROM postings p
 		WHERE 1=1` + extraWhere + `
 		ORDER BY p.active_at DESC, p.id DESC
@@ -431,8 +431,8 @@ func (a *Agent) executeQueryPlan(ctx context.Context, plan ConceptualPlan, limit
 				continue
 			}
 			like := "%" + escapeSQLiteLike(sh) + "%"
-			sOr = append(sOr, "(lower(p.sender_name) LIKE ? ESCAPE '\\' OR lower(p.sender_email) LIKE ? ESCAPE '\\')")
-			baseArgs = append(baseArgs, like, like)
+			sOr = append(sOr, "(lower(p.sender_name) LIKE ? ESCAPE '\\' OR lower(p.alternative_sender_name) LIKE ? ESCAPE '\\' OR lower(p.sender_email) LIKE ? ESCAPE '\\')")
+			baseArgs = append(baseArgs, like, like, like)
 		}
 		if len(sOr) > 0 {
 			baseClauses = append(baseClauses, "("+strings.Join(sOr, " OR ")+")")
@@ -473,7 +473,7 @@ func (a *Agent) executeQueryPlan(ctx context.Context, plan ConceptualPlan, limit
 	} else if extraSQL != "" {
 		query := `
 			SELECT p.id, p.topic_id, p.box_kind, p.subject, p.summary,
-				p.sender_name, p.sender_email, p.seen, p.bubbled_up, p.active_at, p.has_attachments
+				COALESCE(NULLIF(trim(p.alternative_sender_name), ''), p.sender_name), p.sender_email, p.seen, p.bubbled_up, p.active_at, p.has_attachments
 			FROM postings p
 			WHERE 1=1` + extraSQL + `
 			ORDER BY p.active_at DESC, p.id DESC
@@ -654,7 +654,7 @@ func (a *Agent) runBoundedFTS(ctx context.Context, ftsExpr, extraWhere string, e
 			LIMIT ?
 		)
 		SELECT p.id, p.topic_id, p.box_kind, p.subject, p.summary,
-			p.sender_name, p.sender_email, p.seen, p.bubbled_up, p.active_at, p.has_attachments
+			COALESCE(NULLIF(trim(p.alternative_sender_name), ''), p.sender_name), p.sender_email, p.seen, p.bubbled_up, p.active_at, p.has_attachments
 		FROM fts_cands c
 		JOIN postings p ON p.topic_id = c.topic_id
 		WHERE 1=1` + extraWhere + `
@@ -673,7 +673,7 @@ func (a *Agent) runBoundedFTS(ctx context.Context, ftsExpr, extraWhere string, e
 	// and stop as soon as `limit` matching postings are collected.
 	streamQuery := `
 		SELECT p.id, p.topic_id, p.box_kind, p.subject, p.summary,
-			p.sender_name, p.sender_email, p.seen, p.bubbled_up, p.active_at, p.has_attachments
+			COALESCE(NULLIF(trim(p.alternative_sender_name), ''), p.sender_name), p.sender_email, p.seen, p.bubbled_up, p.active_at, p.has_attachments
 		FROM mail_fts
 		JOIN postings p ON p.topic_id = mail_fts.rowid
 		WHERE mail_fts MATCH ?` + extraWhere + `
@@ -740,7 +740,7 @@ func (a *Agent) runPostingsFirstFTS(ctx context.Context, ftsExpr, extraWhere str
 	}
 	pQuery := `
 		SELECT p.id, p.topic_id, p.box_kind, p.subject, p.summary,
-			p.sender_name, p.sender_email, p.seen, p.bubbled_up, p.active_at, p.has_attachments
+			COALESCE(NULLIF(trim(p.alternative_sender_name), ''), p.sender_name), p.sender_name, p.sender_email, p.seen, p.bubbled_up, p.active_at, p.has_attachments
 		FROM postings p
 		WHERE p.topic_id > 0` + extraWhere + `
 		ORDER BY p.active_at DESC, p.id DESC
@@ -748,24 +748,53 @@ func (a *Agent) runPostingsFirstFTS(ctx context.Context, ftsExpr, extraWhere str
 	pArgs := make([]any, 0, len(extraArgs)+1)
 	pArgs = append(pArgs, extraArgs...)
 	pArgs = append(pArgs, candLimit)
-	cands, err := queryPostingSummaries(ctx, a.readDB, pQuery, pArgs...)
-	if err != nil || len(cands) == 0 {
-		return cands, err
+	type postingCandidate struct {
+		summary         PostingSummary
+		canonicalSender string
+	}
+	pRows, err := a.readDB.QueryContext(ctx, pQuery, pArgs...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = pRows.Close() }()
+	cands := make([]postingCandidate, 0)
+	for pRows.Next() {
+		var c postingCandidate
+		var seen, bubbled, hasAtt int
+		if scanErr := pRows.Scan(
+			&c.summary.ID, &c.summary.TopicID, &c.summary.BoxKind, &c.summary.Subject, &c.summary.Summary,
+			&c.summary.SenderName, &c.canonicalSender, &c.summary.SenderEmail, &seen, &bubbled, &c.summary.ActiveAt, &hasAtt,
+		); scanErr != nil {
+			return nil, scanErr
+		}
+		c.summary.Seen = seen != 0
+		c.summary.BubbledUp = bubbled != 0
+		c.summary.HasAttachments = hasAtt != 0
+		cands = append(cands, c)
+	}
+	if err := pRows.Err(); err != nil {
+		return nil, err
+	}
+	if len(cands) == 0 {
+		return []PostingSummary{}, nil
 	}
 
 	branches := ftsExprBranches(ftsExpr)
 	if len(branches) == 0 {
-		if len(cands) > limit {
-			return cands[:limit], nil
+		n := min(len(cands), limit)
+		out := make([]PostingSummary, n)
+		for i := range n {
+			out[i] = cands[i].summary
 		}
-		return cands, nil
+		return out, nil
 	}
 
 	matchedTopic := make(map[int64]bool, len(cands))
 	var needEntryCheck []int64
 	seenNeed := make(map[int64]bool, len(cands))
-	for _, p := range cands {
-		meta := p.Subject + " " + p.Summary + " " + p.SenderName + " " + p.SenderEmail
+	for _, c := range cands {
+		p := c.summary
+		meta := p.Subject + " " + p.Summary + " " + p.SenderName + " " + c.canonicalSender + " " + p.SenderEmail
 		if textMatchesFTSBranches(meta, branches) {
 			matchedTopic[p.TopicID] = true
 		} else if !seenNeed[p.TopicID] {
@@ -786,8 +815,8 @@ func (a *Agent) runPostingsFirstFTS(ctx context.Context, ftsExpr, extraWhere str
 			var andSQL []string
 			for _, tok := range andToks {
 				like := "%" + escapeSQLiteLike(tok) + "%"
-				andSQL = append(andSQL, "(lower(e.subject) LIKE ? ESCAPE '\\' OR lower(e.sender_name) LIKE ? ESCAPE '\\' OR lower(e.sender_email) LIKE ? ESCAPE '\\' OR lower(e.body_text) LIKE ? ESCAPE '\\')")
-				args = append(args, like, like, like, like)
+				andSQL = append(andSQL, "(lower(e.subject) LIKE ? ESCAPE '\\' OR lower(e.sender_name) LIKE ? ESCAPE '\\' OR lower(e.alternative_sender_name) LIKE ? ESCAPE '\\' OR lower(e.sender_email) LIKE ? ESCAPE '\\' OR lower(e.body_text) LIKE ? ESCAPE '\\')")
+				args = append(args, like, like, like, like, like)
 			}
 			if len(andSQL) > 0 {
 				orSQL = append(orSQL, "("+strings.Join(andSQL, " AND ")+")")
@@ -817,9 +846,9 @@ func (a *Agent) runPostingsFirstFTS(ctx context.Context, ftsExpr, extraWhere str
 	}
 
 	out := make([]PostingSummary, 0, limit)
-	for _, p := range cands {
-		if matchedTopic[p.TopicID] {
-			out = append(out, p)
+	for _, c := range cands {
+		if matchedTopic[c.summary.TopicID] {
+			out = append(out, c.summary)
 			if len(out) >= limit {
 				break
 			}

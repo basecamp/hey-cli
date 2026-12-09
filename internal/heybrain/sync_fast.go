@@ -1356,12 +1356,13 @@ func syncPostingToRecord(p syncPostingJSON, fallbackBoxID int64, fallbackBoxKind
 		BubbleUpAt:       normalizeSyncTimestamp(rawBubbleUpAt),
 		BubbleUpSurprise: bubbleSurprise,
 		ActiveAt:         activeAt,
-		CreatedAt:       createdAt,
-		EntryCount:      max(p.VisibleEntryCount, 1),
-		HasAttachments:  p.IncludesAttachments,
-		BlockedTrackers: p.BlockedTrackers,
-		AppURL:          p.AppURL,
+		CreatedAt:        createdAt,
+		EntryCount:       max(p.VisibleEntryCount, 1),
+		HasAttachments:   p.IncludesAttachments,
+		BlockedTrackers:  p.BlockedTrackers,
+		AppURL:           p.AppURL,
 	}
+	rec.AlternativeSenderName = strings.TrimSpace(p.AlternativeSenderName)
 	if p.Creator != nil {
 		rec.SenderName = p.Creator.Name
 		rec.SenderEmail = p.Creator.EmailAddress
@@ -1370,7 +1371,7 @@ func syncPostingToRecord(p syncPostingJSON, fallbackBoxID int64, fallbackBoxKind
 		rec.SenderAvatarColor = p.Creator.AvatarBackgroundColor
 	}
 	if rec.SenderName == "" {
-		rec.SenderName = p.AlternativeSenderName
+		rec.SenderName = rec.AlternativeSenderName
 	}
 	return rec
 }
@@ -1407,6 +1408,7 @@ func convertSyncEntries(topicID, accountID int64, entries []syncEntryJSON) []sto
 		if e.Content != "" {
 			rec.BodyText = htmlutil.ToText(e.Content)
 		}
+		rec.AlternativeSenderName = strings.TrimSpace(e.AlternativeSenderName)
 		if contact != nil {
 			if rec.AccountID == 0 {
 				rec.AccountID = contact.AccountID
@@ -1417,7 +1419,7 @@ func convertSyncEntries(topicID, accountID int64, entries []syncEntryJSON) []sto
 			rec.SenderAvatarColor = contact.AvatarBackgroundColor
 		}
 		if rec.SenderName == "" {
-			rec.SenderName = e.AlternativeSenderName
+			rec.SenderName = rec.AlternativeSenderName
 		}
 		if e.Addressed != nil {
 			rec.ToList = formatSyncContacts(e.Addressed.Directly)

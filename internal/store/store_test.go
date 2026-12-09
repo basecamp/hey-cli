@@ -1,6 +1,8 @@
 package store
 
 import (
+	"bytes"
+	"compress/gzip"
 	"errors"
 	"os"
 	"path/filepath"
@@ -346,5 +348,137 @@ func TestNextPriorityUnhydratedImboxTopics(t *testing.T) {
 	want := []int64{1003, 1002, 1001}
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
 		t.Fatalf("NextPriorityUnhydratedImboxTopics = %v, want %v", got, want)
+	}
+}
+
+func TestAlternativeSenderNamePersistedAndIndexed(t *testing.T) {
+	ctx := t.Context()
+	s := openTestStore(t)
+
+	if err := s.UpsertBoxes(ctx, []BoxRecord{{ID: 1, AccountID: 1, Kind: "imbox", Name: "Imbox"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CommitBoxPage(ctx, BoxPageCommit{
+		BoxID: 1,
+		Postings: []PostingRecord{{
+			ID:                    101,
+			AccountID:             1,
+			BoxID:                 1,
+			BoxKind:               "imbox",
+			TopicID:               201,
+			Kind:                  "topic",
+			Subject:               "PR #3371",
+			SenderName:            "GitHub",
+			AlternativeSenderName: "Copilot",
+			SenderEmail:           "notifications@example.org",
+			ActiveAt:              "2026-12-09T09:04:00Z",
+			CreatedAt:             "2026-12-09T09:01:00Z",
+			EntryCount:            2,
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	p, ok, err := s.PostingByID(ctx, 101)
+	if err != nil || !ok {
+		t.Fatalf("PostingByID: ok=%v err=%v", ok, err)
+	}
+	if p.SenderName != "GitHub" || p.AlternativeSenderName != "Copilot" || p.DisplaySenderName() != "Copilot" {
+		t.Fatalf("posting sender = (%q, %q), display = %q", p.SenderName, p.AlternativeSenderName, p.DisplaySenderName())
+	}
+
+	if err := s.SaveTopicEntries(ctx, 201, []EntryRecord{
+		{
+			ID:                    301,
+			TopicID:               201,
+			AccountID:             1,
+			Kind:                  "message",
+			SenderName:            "GitHub",
+			AlternativeSenderName: "Rosa Gutierrez",
+			SenderEmail:           "notifications@example.org",
+			Subject:               "PR #3371",
+			BodyHTML:              "<p>Opened PR</p>",
+			BodyText:              "Opened PR",
+			CreatedAt:             "2026-12-09T09:01:00Z",
+			HasBody:               true,
+		},
+		{
+			ID:                    302,
+			TopicID:               201,
+			AccountID:             1,
+			Kind:                  "message",
+			SenderName:            "GitHub",
+			AlternativeSenderName: "Copilot",
+			SenderEmail:           "notifications@example.org",
+			Subject:               "PR #3371",
+			BodyHTML:              "<p>Reviewed PR</p>",
+			BodyText:              "Reviewed PR",
+			CreatedAt:             "2026-12-09T09:04:00Z",
+			HasBody:               true,
+		},
+	}, true); err != nil {
+		t.Fatal(err)
+	}
+
+	var storedAlt string
+	if err := s.db.QueryRowContext(ctx, `SELECT alternative_sender_name FROM entries WHERE id = 301`).Scan(&storedAlt); err != nil || storedAlt != "Rosa Gutierrez" {
+		t.Fatalf("entry 301 alternative_sender_name = %q, err=%v", storedAlt, err)
+	}
+	var ftsCount int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM mail_fts WHERE mail_fts MATCH '"Rosa"'`).Scan(&ftsCount); err != nil || ftsCount != 1 {
+		t.Fatalf("mail_fts match Rosa = %d, err=%v", ftsCount, err)
+	}
+
+	if err := s.CommitBoxPage(ctx, BoxPageCommit{
+		BoxID: 1,
+		Postings: []PostingRecord{{
+			ID:                    101,
+			AccountID:             1,
+			BoxID:                 1,
+			BoxKind:               "imbox",
+			TopicID:               201,
+			Kind:                  "topic",
+			Subject:               "PR #3371",
+			SenderName:            "GitHub",
+			AlternativeSenderName: "Rosa Gutierrez",
+			SenderEmail:           "notifications@example.org",
+			ActiveAt:              "2026-12-09T09:04:00Z",
+			CreatedAt:             "2026-12-09T09:01:00Z",
+			EntryCount:            2,
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p, ok, err = s.PostingByID(ctx, 101)
+	if err != nil || !ok || p.AlternativeSenderName != "Rosa Gutierrez" {
+		t.Fatalf("updated posting alternative_sender_name = %q, ok=%v err=%v", p.AlternativeSenderName, ok, err)
+	}
+
+	s2 := openTestStore(t)
+	var gzBuf bytes.Buffer
+	gz := gzip.NewWriter(&gzBuf)
+	archiveNDJSON := `{"t":"header","v":1,"server_time":"2026-12-09T10:00:00Z","changes_since":"2026-12-09T10:00:00Z","changes_version":1}` + "\n" +
+		`{"t":"box","id":1,"account_id":1,"kind":"imbox","name":"Imbox"}` + "\n" +
+		`{"t":"posting","id":501,"account_id":1,"box_id":1,"box_kind":"imbox","topic_id":601,"kind":"topic","name":"Deploy docs","creator":{"id":10,"name":"GitHub","email_address":"notifications@example.org"},"alternative_sender_name":"Copilot","active_at":"2026-12-09T09:04:00Z","created_at":"2026-12-09T09:01:00Z"}` + "\n" +
+		`{"t":"entry","id":701,"topic_id":601,"account_id":1,"kind":"message","subject":"Deploy docs","content":"<p>Updated docs</p>","creator":{"id":10,"name":"GitHub","email_address":"notifications@example.org"},"alternative_sender_name":"Rosa Gutierrez","created_at":"2026-12-09T09:01:00Z"}` + "\n" +
+		`{"t":"footer","posting_count":1,"entry_count":1}` + "\n"
+	if _, err := gz.Write([]byte(archiveNDJSON)); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s2.ImportArchive(ctx, &gzBuf); err != nil {
+		t.Fatalf("ImportArchive: %v", err)
+	}
+	ap, ok, err := s2.PostingByID(ctx, 501)
+	if err != nil || !ok || ap.SenderName != "GitHub" || ap.AlternativeSenderName != "Copilot" {
+		t.Fatalf("archived posting = (%q, %q), ok=%v err=%v", ap.SenderName, ap.AlternativeSenderName, ok, err)
+	}
+	if err := s2.db.QueryRowContext(ctx, `SELECT alternative_sender_name FROM entries WHERE id = 701`).Scan(&storedAlt); err != nil || storedAlt != "Rosa Gutierrez" {
+		t.Fatalf("archived entry alternative_sender_name = %q, err=%v", storedAlt, err)
+	}
+	if err := s2.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM mail_fts WHERE mail_fts MATCH '"Rosa"'`).Scan(&ftsCount); err != nil || ftsCount != 1 {
+		t.Fatalf("archived mail_fts match Rosa = %d, err=%v", ftsCount, err)
 	}
 }

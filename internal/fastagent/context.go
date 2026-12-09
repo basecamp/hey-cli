@@ -126,7 +126,7 @@ func (a *Agent) BuildEscalationContext(ctx context.Context, prompt string, tctx 
 		}
 		if topicID > 0 {
 			rows, err := a.readDB.QueryContext(ctx, `
-				SELECT sender_name, sender_email, created_at, body_text
+				SELECT COALESCE(NULLIF(trim(alternative_sender_name), ''), sender_name), sender_email, created_at, body_text
 				FROM entries
 				WHERE topic_id = ?
 				ORDER BY created_at DESC, id DESC

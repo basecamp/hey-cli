@@ -238,7 +238,7 @@ func upsertPostingsTx(ctx context.Context, tx *sql.Tx, postings []PostingRecord,
 	if len(postings) == 0 {
 		return nil, nil
 	}
-	prevStmt, err := tx.PrepareContext(ctx, `SELECT topic_id, subject, sender_name, sender_email, summary FROM postings WHERE id = ?`)
+	prevStmt, err := tx.PrepareContext(ctx, `SELECT topic_id, subject, sender_name, alternative_sender_name, sender_email, summary FROM postings WHERE id = ?`)
 	if err != nil {
 		return nil, err
 	}
@@ -247,14 +247,14 @@ func upsertPostingsTx(ctx context.Context, tx *sql.Tx, postings []PostingRecord,
 	stmt, err := tx.PrepareContext(ctx, `
 		INSERT INTO postings(
 			id, account_id, box_id, box_kind, topic_id, kind, subject, summary,
-			sender_name, sender_email, sender_contact_id, sender_avatar_url,
+			sender_name, alternative_sender_name, sender_email, sender_contact_id, sender_avatar_url,
 			sender_avatar_color, sender_avatar_path, seen, bundled, bubbled_up, bubble_up_at, bubble_up_surprise, active_at,
 			created_at, entry_count, has_attachments, blocked_trackers, app_url, hydrated, resync_gen
-		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			account_id = excluded.account_id, box_id = excluded.box_id, box_kind = excluded.box_kind,
 			topic_id = excluded.topic_id, kind = excluded.kind, subject = excluded.subject, summary = excluded.summary,
-			sender_name = excluded.sender_name, sender_email = excluded.sender_email,
+			sender_name = excluded.sender_name, alternative_sender_name = excluded.alternative_sender_name, sender_email = excluded.sender_email,
 			sender_contact_id = excluded.sender_contact_id, sender_avatar_url = excluded.sender_avatar_url,
 			sender_avatar_color = excluded.sender_avatar_color,
 			sender_avatar_path = CASE
@@ -276,6 +276,7 @@ func upsertPostingsTx(ctx context.Context, tx *sql.Tx, postings []PostingRecord,
 			OR postings.subject <> excluded.subject
 			OR postings.summary <> excluded.summary
 			OR postings.sender_name <> excluded.sender_name
+			OR postings.alternative_sender_name <> excluded.alternative_sender_name
 			OR postings.sender_email <> excluded.sender_email
 			OR postings.sender_contact_id <> excluded.sender_contact_id
 			OR postings.sender_avatar_url <> excluded.sender_avatar_url
@@ -303,8 +304,8 @@ func upsertPostingsTx(ctx context.Context, tx *sql.Tx, postings []PostingRecord,
 	touched := make(map[int64]bool, len(postings))
 	for _, p := range postings {
 		var oldTopicID int64
-		var oldSubject, oldSenderName, oldSenderEmail, oldSummary string
-		scanErr := prevStmt.QueryRowContext(ctx, p.ID).Scan(&oldTopicID, &oldSubject, &oldSenderName, &oldSenderEmail, &oldSummary)
+		var oldSubject, oldSenderName, oldAltSenderName, oldSenderEmail, oldSummary string
+		scanErr := prevStmt.QueryRowContext(ctx, p.ID).Scan(&oldTopicID, &oldSubject, &oldSenderName, &oldAltSenderName, &oldSenderEmail, &oldSummary)
 		var ftsDirty bool
 		switch {
 		case errors.Is(scanErr, sql.ErrNoRows):
@@ -313,7 +314,7 @@ func upsertPostingsTx(ctx context.Context, tx *sql.Tx, postings []PostingRecord,
 			return nil, fmt.Errorf("read existing posting %d: %w", p.ID, scanErr)
 		default:
 			ftsDirty = oldTopicID != p.TopicID || oldSubject != p.Subject ||
-				oldSenderName != p.SenderName || oldSenderEmail != p.SenderEmail || oldSummary != p.Summary
+				oldSenderName != p.SenderName || oldAltSenderName != p.AlternativeSenderName || oldSenderEmail != p.SenderEmail || oldSummary != p.Summary
 			if oldTopicID > 0 && oldTopicID != p.TopicID {
 				touched[oldTopicID] = true
 			}
@@ -321,7 +322,7 @@ func upsertPostingsTx(ctx context.Context, tx *sql.Tx, postings []PostingRecord,
 
 		if _, execErr := stmt.ExecContext(ctx,
 			p.ID, p.AccountID, p.BoxID, p.BoxKind, p.TopicID, p.Kind, p.Subject, p.Summary,
-			p.SenderName, p.SenderEmail, p.SenderContactID, p.SenderAvatarURL, p.SenderAvatarColor, p.SenderAvatarPath,
+			p.SenderName, p.AlternativeSenderName, p.SenderEmail, p.SenderContactID, p.SenderAvatarURL, p.SenderAvatarColor, p.SenderAvatarPath,
 			boolToInt(p.Seen), boolToInt(p.Bundled), boolToInt(p.BubbledUp), p.BubbleUpAt, boolToInt(p.BubbleUpSurprise), p.ActiveAt, p.CreatedAt, p.EntryCount,
 			boolToInt(p.HasAttachments), boolToInt(p.BlockedTrackers), p.AppURL, boolToInt(p.Hydrated), syncGen,
 		); execErr != nil {
@@ -357,13 +358,13 @@ func (s *Store) SaveTopicsEntriesBatch(ctx context.Context, batches []TopicEntri
 		}
 		stmt, err := tx.PrepareContext(ctx, `
 			INSERT INTO entries(
-				id, topic_id, account_id, kind, sender_name, sender_email,
+				id, topic_id, account_id, kind, sender_name, alternative_sender_name, sender_email,
 				sender_avatar_url, sender_avatar_color, sender_avatar_path,
 				to_list, cc_list, subject, body_html, body_text, created_at, has_body
-			) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(id) DO UPDATE SET
 				topic_id = excluded.topic_id, account_id = excluded.account_id, kind = excluded.kind,
-				sender_name = excluded.sender_name, sender_email = excluded.sender_email,
+				sender_name = excluded.sender_name, alternative_sender_name = excluded.alternative_sender_name, sender_email = excluded.sender_email,
 				sender_avatar_url = excluded.sender_avatar_url, sender_avatar_color = excluded.sender_avatar_color,
 				sender_avatar_path = CASE
 					WHEN excluded.sender_avatar_path <> '' THEN excluded.sender_avatar_path
@@ -388,7 +389,7 @@ func (s *Store) SaveTopicsEntriesBatch(ctx context.Context, batches []TopicEntri
 			for _, e := range b.Entries {
 				keep[e.ID] = true
 				if _, execErr := stmt.ExecContext(ctx,
-					e.ID, e.TopicID, e.AccountID, e.Kind, e.SenderName, e.SenderEmail,
+					e.ID, e.TopicID, e.AccountID, e.Kind, e.SenderName, e.AlternativeSenderName, e.SenderEmail,
 					e.SenderAvatarURL, e.SenderAvatarColor, e.SenderAvatarPath,
 					e.ToList, e.CCList, e.Subject, e.BodyHTML, e.BodyText, e.CreatedAt, boolToInt(e.HasBody),
 				); execErr != nil {
@@ -557,8 +558,8 @@ func rebuildFTSForTopicTx(ctx context.Context, tx *sql.Tx, topicID int64) error 
 	if topicID == 0 {
 		return nil
 	}
-	var subject, senderName, senderEmail, summary string
-	if err := tx.QueryRowContext(ctx, `SELECT subject, sender_name, sender_email, summary FROM postings WHERE topic_id = ? ORDER BY CASE WHEN box_kind = 'sentbox' THEN 1 ELSE 0 END ASC, id DESC LIMIT 1`, topicID).Scan(&subject, &senderName, &senderEmail, &summary); err != nil && !errors.Is(err, sql.ErrNoRows) {
+	var subject, senderName, altSenderName, senderEmail, summary string
+	if err := tx.QueryRowContext(ctx, `SELECT subject, sender_name, alternative_sender_name, sender_email, summary FROM postings WHERE topic_id = ? ORDER BY CASE WHEN box_kind = 'sentbox' THEN 1 ELSE 0 END ASC, id DESC LIMIT 1`, topicID).Scan(&subject, &senderName, &altSenderName, &senderEmail, &summary); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
 
@@ -566,22 +567,28 @@ func rebuildFTSForTopicTx(ctx context.Context, tx *sql.Tx, topicID int64) error 
 	if senderName != "" {
 		senders = append(senders, senderName)
 	}
+	if altSenderName != "" && altSenderName != senderName {
+		senders = append(senders, altSenderName)
+	}
 	if senderEmail != "" {
 		senders = append(senders, senderEmail)
 	}
 
-	rows, err := tx.QueryContext(ctx, `SELECT sender_name, sender_email, subject, body_text FROM entries WHERE topic_id = ? ORDER BY created_at ASC, id ASC`, topicID)
+	rows, err := tx.QueryContext(ctx, `SELECT sender_name, alternative_sender_name, sender_email, subject, body_text FROM entries WHERE topic_id = ? ORDER BY created_at ASC, id ASC`, topicID)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var eName, eEmail, eSubj, eBody string
-		if scanErr := rows.Scan(&eName, &eEmail, &eSubj, &eBody); scanErr != nil {
+		var eName, eAltName, eEmail, eSubj, eBody string
+		if scanErr := rows.Scan(&eName, &eAltName, &eEmail, &eSubj, &eBody); scanErr != nil {
 			return scanErr
 		}
 		if eName != "" {
 			senders = append(senders, eName)
+		}
+		if eAltName != "" && eAltName != eName {
+			senders = append(senders, eAltName)
 		}
 		if eEmail != "" {
 			senders = append(senders, eEmail)
@@ -641,7 +648,9 @@ func (s *Store) MovePostings(ctx context.Context, ids []int64, targetBoxID int64
 			bubble_up_at = CASE WHEN ? <> 'bubblebox' THEN '' ELSE bubble_up_at END,
 			bubble_up_surprise = CASE WHEN ? <> 'bubblebox' THEN 0 ELSE bubble_up_surprise END
 		WHERE id = ?
-	`, ids, func(id int64) []any { return []any{targetBoxID, targetBoxID, targetBoxKind, targetBoxKind, targetBoxKind, targetBoxKind, targetBoxKind, id} })
+	`, ids, func(id int64) []any {
+		return []any{targetBoxID, targetBoxID, targetBoxKind, targetBoxKind, targetBoxKind, targetBoxKind, targetBoxKind, id}
+	})
 }
 
 func (s *Store) DeletePostings(ctx context.Context, ids []int64) error {

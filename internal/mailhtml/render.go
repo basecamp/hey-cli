@@ -117,12 +117,13 @@ func RenderThreadHTML(req ThreadRenderRequest) RenderedDocument {
 			entryID = int64(i + 1)
 		}
 		scopeClass := fmt.Sprintf("hey-entry-%d", entryID)
-		sender := e.SenderName
+		displayName := e.DisplaySenderName()
+		sender := displayName
 		if sender == "" {
 			sender = e.SenderEmail
 		}
 		addAvatar(e.SenderAvatarPath)
-		avatarHTML := renderAvatarSpan(e.SenderName, e.SenderEmail, e.SenderAvatarColor, e.SenderAvatarPath, avatarBase, 24)
+		avatarHTML := renderAvatarSpan(displayName, e.SenderEmail, e.SenderAvatarColor, e.SenderAvatarPath, avatarBase, 24)
 		dateStr := formatLedgerTimestamp(e.CreatedAt)
 
 		var safeBody string
@@ -287,12 +288,13 @@ func RenderFeedHTML(req FeedRenderRequest) RenderedDocument {
 		if itemID <= 0 {
 			itemID = int64(i + 1)
 		}
-		sender := p.SenderName
+		displayName := p.DisplaySenderName()
+		sender := displayName
 		if sender == "" {
 			sender = p.SenderEmail
 		}
 		addAvatar(p.SenderAvatarPath)
-		avatarHTML := renderAvatarSpan(p.SenderName, p.SenderEmail, p.SenderAvatarColor, p.SenderAvatarPath, avatarBase, 30)
+		avatarHTML := renderAvatarSpan(displayName, p.SenderEmail, p.SenderAvatarColor, p.SenderAvatarPath, avatarBase, 30)
 		dateStr := formatLedgerTimestamp(p.ActiveAt)
 		scopeClass := fmt.Sprintf("hey-feed-%d", itemID)
 

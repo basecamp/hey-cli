@@ -311,10 +311,10 @@ func (s *Store) ImportArchive(ctx context.Context, r io.Reader) (ArchiveImportRe
 		postingStmt, err := tx.PrepareContext(ctx, `
 			INSERT INTO postings(
 				id, account_id, box_id, box_kind, topic_id, kind, subject, summary,
-				sender_name, sender_email, sender_contact_id, sender_avatar_url,
+				sender_name, alternative_sender_name, sender_email, sender_contact_id, sender_avatar_url,
 				sender_avatar_color, sender_avatar_path, seen, bundled, bubbled_up, bubble_up_at, bubble_up_surprise, active_at,
 				created_at, entry_count, has_attachments, blocked_trackers, app_url, hydrated, resync_gen
-			) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0)
+			) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0)
 			ON CONFLICT(id) DO NOTHING
 		`)
 		if err != nil {
@@ -332,11 +332,12 @@ func (s *Store) ImportArchive(ctx context.Context, r io.Reader) (ArchiveImportRe
 
 		entryStmt, err := tx.PrepareContext(ctx, `
 			INSERT INTO entries(
-				id, topic_id, account_id, kind, sender_name, sender_email,
+				id, topic_id, account_id, kind, sender_name, alternative_sender_name, sender_email,
 				sender_avatar_url, sender_avatar_color, sender_avatar_path,
 				to_list, cc_list, subject, body_html, body_text, created_at, has_body
-			) VALUES(?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, 1)
+			) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, 1)
 			ON CONFLICT(id) DO UPDATE SET
+				alternative_sender_name = CASE WHEN entries.alternative_sender_name = '' THEN excluded.alternative_sender_name ELSE entries.alternative_sender_name END,
 				body_html = excluded.body_html,
 				body_text = excluded.body_text,
 				has_body = 1
@@ -394,7 +395,7 @@ func (s *Store) ImportArchive(ctx context.Context, r io.Reader) (ArchiveImportRe
 					if !active.postingIDs[p.ID] {
 						res, execErr := postingStmt.ExecContext(ctx,
 							p.ID, p.AccountID, p.BoxID, p.BoxKind, p.TopicID, p.Kind, p.Subject, p.Summary,
-							p.SenderName, p.SenderEmail, p.SenderContactID, p.SenderAvatarURL, p.SenderAvatarColor,
+							p.SenderName, p.AlternativeSenderName, p.SenderEmail, p.SenderContactID, p.SenderAvatarURL, p.SenderAvatarColor,
 							boolToInt(p.Seen), boolToInt(p.Bundled), boolToInt(p.BubbledUp), p.BubbleUpAt, boolToInt(p.BubbleUpSurprise), p.ActiveAt, p.CreatedAt, p.EntryCount,
 							boolToInt(p.HasAttachments), boolToInt(p.BlockedTrackers), p.AppURL,
 						)
@@ -420,7 +421,7 @@ func (s *Store) ImportArchive(ctx context.Context, r io.Reader) (ArchiveImportRe
 				case archiveItemEntry:
 					e := item.entry
 					res, execErr := entryStmt.ExecContext(ctx,
-						e.ID, e.TopicID, e.AccountID, e.Kind, e.SenderName, e.SenderEmail,
+						e.ID, e.TopicID, e.AccountID, e.Kind, e.SenderName, e.AlternativeSenderName, e.SenderEmail,
 						e.SenderAvatarURL, e.SenderAvatarColor, e.ToList, e.CCList,
 						e.Subject, e.BodyHTML, e.BodyText, e.CreatedAt,
 					)
@@ -496,16 +497,18 @@ func (s *Store) ImportArchive(ctx context.Context, r io.Reader) (ArchiveImportRe
 				SELECT topic_id,
 				       MAX(p_subject) AS p_subject,
 				       MAX(p_sender_name) AS p_sender_name,
+				       MAX(p_alt_sender_name) AS p_alt_sender_name,
 				       MAX(p_sender_email) AS p_sender_email,
 				       MAX(p_summary) AS p_summary
 				FROM (
 					SELECT p.topic_id, p.subject AS p_subject, p.sender_name AS p_sender_name,
+					       p.alternative_sender_name AS p_alt_sender_name,
 					       p.sender_email AS p_sender_email, p.summary AS p_summary
 					FROM postings p
 					WHERE p.topic_id <> 0
 					  AND NOT EXISTS (SELECT 1 FROM mail_fts f WHERE f.rowid = p.topic_id)
 					UNION ALL
-					SELECT e.topic_id, '' AS p_subject, '' AS p_sender_name, '' AS p_sender_email, '' AS p_summary
+					SELECT e.topic_id, '' AS p_subject, '' AS p_sender_name, '' AS p_alt_sender_name, '' AS p_sender_email, '' AS p_summary
 					FROM entries e
 					WHERE e.topic_id <> 0
 					  AND EXISTS (SELECT 1 FROM postings p2 WHERE p2.topic_id = e.topic_id)
@@ -516,7 +519,7 @@ func (s *Store) ImportArchive(ctx context.Context, r io.Reader) (ArchiveImportRe
 			entry_agg AS (
 				SELECT e.topic_id,
 				       MIN(CASE WHEN e.subject <> '' THEN e.subject END) AS e_subject,
-				       GROUP_CONCAT(NULLIF(TRIM(e.sender_name || ' ' || e.sender_email), ''), ' ') AS e_senders,
+				       GROUP_CONCAT(NULLIF(TRIM(e.sender_name || ' ' || CASE WHEN e.alternative_sender_name <> e.sender_name THEN e.alternative_sender_name ELSE '' END || ' ' || e.sender_email), ''), ' ') AS e_senders,
 				       GROUP_CONCAT(CASE WHEN e.body_text <> '' THEN e.body_text END, char(10)) AS e_body
 				FROM entries e
 				WHERE e.topic_id IN (SELECT topic_id FROM missing_topics)
@@ -525,7 +528,7 @@ func (s *Store) ImportArchive(ctx context.Context, r io.Reader) (ArchiveImportRe
 			SELECT m.topic_id,
 			       m.topic_id,
 			       CASE WHEN m.p_subject <> '' THEN m.p_subject ELSE COALESCE(a.e_subject, '') END,
-			       TRIM(COALESCE(m.p_sender_name, '') || ' ' || COALESCE(m.p_sender_email, '') || ' ' || COALESCE(a.e_senders, '')),
+			       TRIM(COALESCE(m.p_sender_name, '') || ' ' || CASE WHEN COALESCE(m.p_alt_sender_name, '') <> COALESCE(m.p_sender_name, '') THEN COALESCE(m.p_alt_sender_name, '') ELSE '' END || ' ' || COALESCE(m.p_sender_email, '') || ' ' || COALESCE(a.e_senders, '')),
 			       COALESCE(m.p_summary, ''),
 			       COALESCE(a.e_body, '')
 			FROM missing_topics m
@@ -690,12 +693,13 @@ func decodeArchiveLine(raw []byte) (archiveItem, error) {
 			BubbleUpAt:       normalizeArchiveTimestamp(rawBubbleUpAt),
 			BubbleUpSurprise: bubbleSurprise,
 			ActiveAt:         activeAt,
-			CreatedAt:       createdAt,
-			EntryCount:      max(p.VisibleEntryCount, 1),
-			HasAttachments:  p.IncludesAttachments,
-			BlockedTrackers: p.BlockedTrackers,
-			AppURL:          p.AppURL,
+			CreatedAt:        createdAt,
+			EntryCount:       max(p.VisibleEntryCount, 1),
+			HasAttachments:   p.IncludesAttachments,
+			BlockedTrackers:  p.BlockedTrackers,
+			AppURL:           p.AppURL,
 		}
+		rec.AlternativeSenderName = strings.TrimSpace(p.AlternativeSenderName)
 		if p.Creator != nil {
 			rec.SenderName = p.Creator.Name
 			rec.SenderEmail = p.Creator.EmailAddress
@@ -704,7 +708,7 @@ func decodeArchiveLine(raw []byte) (archiveItem, error) {
 			rec.SenderAvatarColor = p.Creator.AvatarBackgroundColor
 		}
 		if rec.SenderName == "" {
-			rec.SenderName = p.AlternativeSenderName
+			rec.SenderName = rec.AlternativeSenderName
 		}
 		return archiveItem{kind: archiveItemPosting, posting: rec, folderIDs: p.FolderIDs}, nil
 
@@ -734,6 +738,7 @@ func decodeArchiveLine(raw []byte) (archiveItem, error) {
 		if e.Content != "" {
 			rec.BodyText = htmlutil.ToText(e.Content)
 		}
+		rec.AlternativeSenderName = strings.TrimSpace(e.AlternativeSenderName)
 		if contact != nil {
 			if rec.AccountID == 0 {
 				rec.AccountID = contact.AccountID
@@ -744,7 +749,7 @@ func decodeArchiveLine(raw []byte) (archiveItem, error) {
 			rec.SenderAvatarColor = contact.AvatarBackgroundColor
 		}
 		if rec.SenderName == "" {
-			rec.SenderName = e.AlternativeSenderName
+			rec.SenderName = rec.AlternativeSenderName
 		}
 		if e.Addressed != nil {
 			rec.ToList = formatArchiveContacts(e.Addressed.Directly)

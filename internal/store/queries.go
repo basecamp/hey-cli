@@ -11,7 +11,7 @@ import (
 const boxSelectCols = `id, account_id, kind, name, next_history_url, next_incremental_url, feed_since, feed_version, sync_gen, fully_synced, synced_at`
 
 const postingSelectCols = `id, account_id, box_id, box_kind, topic_id, kind, subject, summary,
-	sender_name, sender_email, sender_contact_id, sender_avatar_url,
+	sender_name, alternative_sender_name, sender_email, sender_contact_id, sender_avatar_url,
 	sender_avatar_color, sender_avatar_path, seen, bubbled_up, bubble_up_at, bubble_up_surprise, active_at,
 	created_at, entry_count, has_attachments, blocked_trackers, app_url, hydrated`
 
@@ -439,7 +439,7 @@ func scanPosting(row interface{ Scan(...any) error }) (PostingRecord, error) {
 	var seen, bubbled, bubbleSurprise, hasAtt, blocked, hydrated int
 	err := row.Scan(
 		&p.ID, &p.AccountID, &p.BoxID, &p.BoxKind, &p.TopicID, &p.Kind, &p.Subject, &p.Summary,
-		&p.SenderName, &p.SenderEmail, &p.SenderContactID, &p.SenderAvatarURL,
+		&p.SenderName, &p.AlternativeSenderName, &p.SenderEmail, &p.SenderContactID, &p.SenderAvatarURL,
 		&p.SenderAvatarColor, &p.SenderAvatarPath, &seen, &bubbled, &p.BubbleUpAt, &bubbleSurprise, &p.ActiveAt,
 		&p.CreatedAt, &p.EntryCount, &hasAtt, &blocked, &p.AppURL, &hydrated,
 	)
