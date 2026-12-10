@@ -28,6 +28,9 @@ type accountListItem struct {
 	Purpose string `json:"purpose,omitempty"`
 	Status  string `json:"status,omitempty"`
 	Active  bool   `json:"active"`
+	// User is the identity's user in the account, as its contact there: who the account
+	// presents you as.
+	User *accountUser `json:"user,omitempty"`
 }
 
 func newAccountsCommand() *accountsCommand {
@@ -48,7 +51,9 @@ func newAccountsCommand() *accountsCommand {
 	accountsCommand.cmd.AddCommand(newAccountTimeFormatCommand())
 	accountsCommand.cmd.AddCommand(newAccountWeekStartCommand())
 	accountsCommand.cmd.AddCommand(newAccountUndoSendCommand())
+	accountsCommand.cmd.AddCommand(newAccountProfileCommand())
 	accountsCommand.cmd.AddCommand(newAccountNameCommand())
+	accountsCommand.cmd.AddCommand(newAccountAvatarCommand())
 	accountsCommand.cmd.AddCommand(newAccountNameTagCommand())
 	accountsCommand.cmd.AddCommand(newAccountAutoresponderCommand())
 	accountsCommand.cmd.AddCommand(newAccountAutorespondersCommand())
@@ -216,9 +221,33 @@ func linkedAccountList(identity *generated.Identity, selected string) []accountL
 			Purpose: string(account.Purpose),
 			Status:  string(account.Status),
 			Active:  selected == id,
+			User:    linkedAccountUser(identity.AllUsers, account.Id),
 		})
 	}
 	return accounts
+}
+
+type accountUser struct {
+	ID        int64  `json:"id"`
+	ContactID int64  `json:"contact_id"`
+	Name      string `json:"name"`
+	Email     string `json:"email_address"`
+	AvatarURL string `json:"avatar_url,omitempty"`
+}
+
+func linkedAccountUser(users []generated.User, accountID int64) *accountUser {
+	for _, user := range users {
+		if user.AccountId == accountID {
+			return &accountUser{
+				ID:        user.Id,
+				ContactID: user.Contact.Id,
+				Name:      user.Contact.Name,
+				Email:     user.Contact.EmailAddress,
+				AvatarURL: user.Contact.AvatarUrl,
+			}
+		}
+	}
+	return nil
 }
 
 func linkedAccountAccessible(account generated.Account) bool {

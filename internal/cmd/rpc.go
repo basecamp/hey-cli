@@ -75,6 +75,7 @@ type rpcEventEnvelope struct {
 
 type rpcServer struct {
 	eng          *heybrain.Engine
+	account      string
 	out          io.Writer
 	writeMu      sync.Mutex
 	shuttingDown atomic.Bool
@@ -127,6 +128,7 @@ func (c *rpcCommand) run(cmd *cobra.Command, _ []string) error {
 	defer stopSignals()
 
 	srv := &rpcServer{
+		account:    cfg.AccountID,
 		out:        cmd.OutOrStdout(),
 		shutdownCh: make(chan struct{}),
 	}
@@ -146,6 +148,9 @@ func (c *rpcCommand) run(cmd *cobra.Command, _ []string) error {
 		return fmt.Errorf("open heybrain engine: %w", err)
 	}
 	srv.eng = eng
+	if registeredAgentHandler != nil {
+		eng.SetAgentHandler(registeredAgentHandler(eng))
+	}
 
 	pendingCount, _ := eng.PendingOutboxCount(ctx)
 	srv.writeLine(rpcEventEnvelope{
@@ -280,6 +285,10 @@ loop:
 		return nil
 	}
 }
+
+// registeredAgentHandler lets hey agent (agent.go) attach the fast agent to hey rpc's
+// engine.
+var registeredAgentHandler func(eng *heybrain.Engine) heybrain.AgentHandler
 
 func (s *rpcServer) dispatch(ctx context.Context, method string, params json.RawMessage) (any, error) {
 	eng := s.eng
@@ -541,7 +550,38 @@ func (s *rpcServer) dispatch(ctx context.Context, method string, params json.Raw
 		}
 		return map[string]any{"ignored": p.Ignore}, nil
 
+	case "agent.turn":
+		h := eng.AgentHandler()
+		if h == nil {
+			return nil, apierr.ErrUsage("agent handler not initialized")
+		}
+		return h.Turn(params)
+
+	case "agent.search":
+		h := eng.AgentHandler()
+		if h == nil {
+			return nil, apierr.ErrUsage("agent handler not initialized")
+		}
+		var p struct {
+			Query string `json:"query"`
+			Limit int    `json:"limit"`
+		}
+		if err := decodeRPCParams(params, &p); err != nil {
+			return nil, err
+		}
+		return h.Search(p.Query, p.Limit)
+
+	case "agent.screen":
+		h := eng.AgentHandler()
+		if h == nil {
+			return nil, apierr.ErrUsage("agent handler not initialized")
+		}
+		return h.Screen(params)
+
 	default:
+		if direct, ok := rpcDirectMethods[method]; ok {
+			return s.callDirect(ctx, direct, params)
+		}
 		return nil, apierr.ErrUsage("unknown RPC method: " + method)
 	}
 }

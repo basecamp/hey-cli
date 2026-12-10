@@ -57,6 +57,8 @@ var schemaDDL = []string{
 		sender_avatar_path TEXT NOT NULL DEFAULT '',
 		seen INTEGER NOT NULL DEFAULT 0,
 		bubbled_up INTEGER NOT NULL DEFAULT 0,
+		bubble_up_at TEXT NOT NULL DEFAULT '',
+		bubble_up_surprise INTEGER NOT NULL DEFAULT 0,
 		active_at TEXT NOT NULL DEFAULT '',
 		created_at TEXT NOT NULL DEFAULT '',
 		entry_count INTEGER NOT NULL DEFAULT 1,
@@ -70,6 +72,7 @@ var schemaDDL = []string{
 		posting_json TEXT NOT NULL DEFAULT '',
 		muted INTEGER NOT NULL DEFAULT 0,
 		box_group_id INTEGER NOT NULL DEFAULT 0,
+		bundled INTEGER NOT NULL DEFAULT 0,
 		updated_at TEXT NOT NULL DEFAULT ''
 	)`,
 	`CREATE TABLE entries (
@@ -246,7 +249,10 @@ var additiveColumns = []columnSpec{
 	{"postings", "posting_json", "TEXT NOT NULL DEFAULT ''"},
 	{"postings", "muted", "INTEGER NOT NULL DEFAULT 0"},
 	{"postings", "box_group_id", "INTEGER NOT NULL DEFAULT 0"},
+	{"postings", "bundled", "INTEGER NOT NULL DEFAULT 0"},
 	{"postings", "updated_at", "TEXT NOT NULL DEFAULT ''"},
+	{"postings", "bubble_up_at", "TEXT NOT NULL DEFAULT ''"},
+	{"postings", "bubble_up_surprise", "INTEGER NOT NULL DEFAULT 0"},
 	{"entries", "sender_avatar_color", "TEXT NOT NULL DEFAULT ''"},
 	{"entries", "sender_avatar_path", "TEXT NOT NULL DEFAULT ''"},
 	{"entries", "sender_contact_id", "INTEGER NOT NULL DEFAULT 0"},
@@ -302,6 +308,40 @@ func (s *Store) hasAllIncrementalIndexes(ctx context.Context) bool {
 		   OR (type = 'table' AND name IN ('folders', 'posting_folders', 'contacts', 'pending_mutations'))
 	`).Scan(&count)
 	return err == nil && count == len(incrementalIndexDDL)+4
+}
+
+func (s *Store) hasAllAdditiveColumns(ctx context.Context) bool {
+	checked := make(map[string]map[string]bool)
+	for _, spec := range additiveColumns {
+		cols, ok := checked[spec.table]
+		if !ok {
+			rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`PRAGMA table_info(%s)`, spec.table))
+			if err != nil {
+				return false
+			}
+			cols = make(map[string]bool)
+			for rows.Next() {
+				var cid, notNull, pk int
+				var name, ctype string
+				var dflt sql.NullString
+				if err = rows.Scan(&cid, &name, &ctype, &notNull, &dflt, &pk); err != nil {
+					_ = rows.Close()
+					return false
+				}
+				cols[name] = true
+			}
+			err = rows.Err()
+			_ = rows.Close()
+			if err != nil {
+				return false
+			}
+			checked[spec.table] = cols
+		}
+		if !cols[spec.col] {
+			return false
+		}
+	}
+	return true
 }
 
 func hasTableTx(ctx context.Context, tx *sql.Tx, table string) (bool, error) {
@@ -377,7 +417,7 @@ func (s *Store) initSchema(ctx context.Context) error {
 	if ver > CurrentSchemaVersion {
 		return fmt.Errorf("%w: database is v%d, supported up to v%d", ErrSchemaVersionTooNew, ver, CurrentSchemaVersion)
 	}
-	if ver == CurrentSchemaVersion && s.hasAllIncrementalIndexes(ctx) {
+	if ver == CurrentSchemaVersion && s.hasAllIncrementalIndexes(ctx) && s.hasAllAdditiveColumns(ctx) {
 		return nil
 	}
 
@@ -391,10 +431,15 @@ func (s *Store) initSchema(ctx context.Context) error {
 		}
 
 		switch {
-		case txVer == 4 || txVer == 5 || (txVer == 0 && isMailStoreCompatibleTx(ctx, tx)):
-			// Non-destructive transactional upgrade for v4, v5, and MailStore-compatible DBs.
+		case (txVer >= 4 && txVer < CurrentSchemaVersion) || (txVer == 0 && isMailStoreCompatibleTx(ctx, tx)):
+			// Non-destructive transactional upgrade for v4-v6 and MailStore-compatible DBs.
 			if err := ensureAdditiveSchemaTx(ctx, tx); err != nil {
 				return fmt.Errorf("migrate v%d to v%d: %w", txVer, CurrentSchemaVersion, err)
+			}
+			if txVer < 7 {
+				if err := resyncBundlingBoxesTx(ctx, tx); err != nil {
+					return fmt.Errorf("migrate v%d to v%d: %w", txVer, CurrentSchemaVersion, err)
+				}
 			}
 			if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO meta(key, value) VALUES('schema_version', ?)`, strconv.Itoa(CurrentSchemaVersion)); err != nil {
 				return fmt.Errorf("set schema_version: %w", err)
@@ -434,4 +479,13 @@ func (s *Store) initSchema(ctx context.Context) error {
 		}
 		return nil
 	})
+}
+
+// Stores before v7 kept bundled postings from the changes feed without marking
+// them, so the Imbox and Paper Trail walk their history again and the walk's
+// reconcile drops them. A bundled posting returns, marked, only when it next
+// changes on the server; a bundle's contents are always read from HEY.
+func resyncBundlingBoxesTx(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `UPDATE boxes SET fully_synced = 0, next_history_url = '', sync_gen = sync_gen + 1 WHERE kind IN ('imbox', 'trailbox')`)
+	return err
 }

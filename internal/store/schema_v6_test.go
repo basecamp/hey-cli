@@ -44,8 +44,8 @@ func TestV4AndV5AndMailStoreToV6MigrationPreservesData(t *testing.T) {
 		defer func() { _ = upgraded.Close() }()
 
 		var ver int
-		if err := upgraded.db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&ver); err != nil || ver != 6 {
-			t.Fatalf("user_version = %d err=%v, want 6", ver, err)
+		if err := upgraded.db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&ver); err != nil || ver != CurrentSchemaVersion {
+			t.Fatalf("user_version = %d err=%v, want %d", ver, err, CurrentSchemaVersion)
 		}
 		p, ok, err := upgraded.PostingByTopicID(ctx, 5001)
 		if err != nil || !ok || p.Subject != "Keep v4 posting" {
@@ -96,8 +96,8 @@ func TestV4AndV5AndMailStoreToV6MigrationPreservesData(t *testing.T) {
 		defer func() { _ = upgraded.Close() }()
 
 		var ver int
-		if err := upgraded.db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&ver); err != nil || ver != 6 {
-			t.Fatalf("user_version = %d err=%v, want 6", ver, err)
+		if err := upgraded.db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&ver); err != nil || ver != CurrentSchemaVersion {
+			t.Fatalf("user_version = %d err=%v, want %d", ver, err, CurrentSchemaVersion)
 		}
 		p, ok, err := upgraded.PostingByTopicID(ctx, 6001)
 		if err != nil || !ok || p.Subject != "Keep v5 posting" {
@@ -177,5 +177,83 @@ func TestV6StoreWithoutOutboxGainsIt(t *testing.T) {
 	defer func() { _ = reopened.Close() }()
 	if n, err := reopened.ActiveOutboxCount(ctx); err != nil || n != 0 {
 		t.Fatalf("expected an empty outbox after reopening, got %d, err=%v", n, err)
+	}
+}
+
+func TestBubbleUpAtMigrationAndPersistence(t *testing.T) {
+	ctx := t.Context()
+	dbPath := filepath.Join(t.TempDir(), "mail.db")
+	s, err := Open(ctx, Options{DBPath: dbPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpsertBoxes(ctx, []BoxRecord{
+		{ID: 11, AccountID: 1, Kind: "imbox", Name: "Imbox", FullySynced: true, FeedSince: "2026-12-08T10:00:00Z"},
+		{ID: 16, AccountID: 1, Kind: "bubblebox", Name: "Bubble Up", FullySynced: true, FeedSince: "2026-12-08T10:00:00Z"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE boxes SET fully_synced = 1, feed_since = '2026-12-08T10:00:00Z'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CommitBoxPage(ctx, BoxPageCommit{
+		BoxID: 16,
+		Postings: []PostingRecord{
+			{ID: 201, AccountID: 1, BoxID: 16, BoxKind: "bubblebox", TopicID: 601, Kind: "topic", Subject: "Follow up", ActiveAt: "2026-12-07T10:00:00Z", BubbleUpAt: "2026-12-09T08:00:00Z", EntryCount: 1},
+		},
+		FullySynced: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `ALTER TABLE postings DROP COLUMN bubble_up_at`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `ALTER TABLE postings DROP COLUMN bubble_up_surprise`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE meta SET value = '7' WHERE key = 'schema_version'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `PRAGMA user_version = 7`); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
+
+	reopened, err := Open(ctx, Options{DBPath: dbPath})
+	if err != nil {
+		t.Fatalf("reopen v7 DB without bubble_up_at: %v", err)
+	}
+	defer func() { _ = reopened.Close() }()
+
+	imbox, ok, err := reopened.BoxByID(ctx, 11)
+	if err != nil || !ok || !imbox.FullySynced {
+		t.Fatalf("v7->v8 upgrade should not reset imbox sync state: ok=%v err=%v box=%+v", ok, err, imbox)
+	}
+
+	if err := reopened.ScheduleBubble(ctx, []int64{201}, "2026-12-10T08:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	p, ok, err := reopened.PostingByID(ctx, 201)
+	if err != nil || !ok || p.BoxKind != "bubblebox" || p.BubbledUp || !p.Seen || p.BubbleUpSurprise || p.Bundled || p.BubbleUpAt != "2026-12-10T08:00:00Z" {
+		t.Fatalf("after ScheduleBubble: ok=%v err=%v p=%+v", ok, err, p)
+	}
+
+	if err := reopened.SetBubble(ctx, []int64{201}, true); err != nil {
+		t.Fatal(err)
+	}
+	p, ok, err = reopened.PostingByID(ctx, 201)
+	if err != nil || !ok || p.BoxKind != "imbox" || !p.BubbledUp || p.BubbleUpAt != "" || p.BubbleUpSurprise {
+		t.Fatalf("after SetBubble(true): ok=%v err=%v p=%+v", ok, err, p)
+	}
+
+	if err := reopened.ScheduleBubble(ctx, []int64{201}, "2026-12-11T08:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	if err := reopened.MovePostings(ctx, []int64{201}, 11, "imbox"); err != nil {
+		t.Fatal(err)
+	}
+	p, ok, err = reopened.PostingByID(ctx, 201)
+	if err != nil || !ok || p.BoxKind != "imbox" || p.BubbleUpAt != "" || p.BubbleUpSurprise {
+		t.Fatalf("after MovePostings out of bubblebox: ok=%v err=%v p=%+v", ok, err, p)
 	}
 }

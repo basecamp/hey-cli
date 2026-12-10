@@ -41,6 +41,9 @@ func TestNotificationsWrites(t *testing.T) {
 		data    any
 		request settingsRequest
 	}{
+		{[]string{"notifications", "on", "grace-sgid"}, "Notifications turned on",
+			map[string]any{"notifiable_sgid": "grace-sgid", "notifying": true},
+			settingsRequest{Method: "PUT", Path: "/my/notification_bells/grace-sgid"}},
 		{[]string{"notifications", "off", "grace-sgid"}, "Notifications turned off",
 			map[string]any{"notifiable_sgid": "grace-sgid", "notifying": false},
 			settingsRequest{Method: "DELETE", Path: "/my/notification_bells/grace-sgid"}},

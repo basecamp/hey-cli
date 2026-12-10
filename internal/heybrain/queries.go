@@ -21,8 +21,8 @@ import (
 
 const postingSelectCols = `
 	id, account_id, box_id, box_kind, topic_id, kind, subject, summary,
-	sender_name, sender_email, sender_contact_id, sender_avatar_url,
-	sender_avatar_color, sender_avatar_path, seen, bubbled_up, active_at,
+	sender_name, alternative_sender_name, sender_email, sender_contact_id, sender_avatar_url,
+	sender_avatar_color, sender_avatar_path, seen, bubbled_up, bubble_up_at, bubble_up_surprise, active_at,
 	created_at, entry_count, has_attachments, blocked_trackers, app_url, hydrated
 `
 
@@ -217,7 +217,7 @@ func (e *Engine) ListLabelPostings(ctx context.Context, folderID int64, limit, o
 	items, err := e.queryPostings(ctx, `
 		SELECT p.id, p.account_id, p.box_id, p.box_kind, p.topic_id, p.kind, p.subject, p.summary,
 			p.sender_name, p.sender_email, p.sender_contact_id, p.sender_avatar_url,
-			p.sender_avatar_color, p.sender_avatar_path, p.seen, p.bubbled_up, p.active_at,
+			p.sender_avatar_color, p.sender_avatar_path, p.seen, p.bubbled_up, p.bubble_up_at, p.bubble_up_surprise, p.active_at,
 			p.created_at, p.entry_count, p.has_attachments, p.blocked_trackers, p.app_url, p.hydrated
 		FROM posting_folders pf
 		JOIN postings p ON p.id = pf.posting_id
@@ -734,7 +734,7 @@ func (e *Engine) SearchFiles(ctx context.Context, query string, limit int) ([]Fi
 		if !hasCursor {
 			rowsQuery = `
 				SELECT e.id, e.topic_id, e.sender_name, e.sender_email, e.subject, e.body_html, e.created_at,
-					COALESCE((SELECT p.subject FROM postings p WHERE p.topic_id = e.topic_id ORDER BY p.active_at DESC LIMIT 1), e.subject)
+					COALESCE((SELECT p.subject FROM postings p WHERE p.topic_id = e.topic_id AND p.kind <> 'bundle' ORDER BY p.active_at DESC LIMIT 1), e.subject)
 				FROM entries e
 				WHERE e.body_html LIKE '%data-trix-attachment%' OR e.body_html LIKE '%action-text-attachment%'
 				ORDER BY e.created_at DESC, e.id DESC
@@ -744,7 +744,7 @@ func (e *Engine) SearchFiles(ctx context.Context, query string, limit int) ([]Fi
 		} else {
 			rowsQuery = `
 				SELECT e.id, e.topic_id, e.sender_name, e.sender_email, e.subject, e.body_html, e.created_at,
-					COALESCE((SELECT p.subject FROM postings p WHERE p.topic_id = e.topic_id ORDER BY p.active_at DESC LIMIT 1), e.subject)
+					COALESCE((SELECT p.subject FROM postings p WHERE p.topic_id = e.topic_id AND p.kind <> 'bundle' ORDER BY p.active_at DESC LIMIT 1), e.subject)
 				FROM entries e
 				WHERE (e.body_html LIKE '%data-trix-attachment%' OR e.body_html LIKE '%action-text-attachment%')
 					AND (e.created_at < ? OR (e.created_at = ? AND e.id < ?))
@@ -813,7 +813,7 @@ func (e *Engine) SearchFiles(ctx context.Context, query string, limit int) ([]Fi
 
 func (e *Engine) entriesForTopic(ctx context.Context, topicID int64) ([]store.EntryRecord, error) {
 	rows, err := e.readDB.QueryContext(ctx, `
-		SELECT id, topic_id, account_id, kind, sender_name, sender_email,
+		SELECT id, topic_id, account_id, kind, sender_name, alternative_sender_name, sender_email,
 			sender_avatar_url, sender_avatar_color, sender_avatar_path,
 			to_list, cc_list, subject, body_html, body_text, created_at, has_body
 		FROM entries
@@ -830,7 +830,7 @@ func (e *Engine) entriesForTopic(ctx context.Context, topicID int64) ([]store.En
 		var r store.EntryRecord
 		var hasBody int
 		if scanErr := rows.Scan(
-			&r.ID, &r.TopicID, &r.AccountID, &r.Kind, &r.SenderName, &r.SenderEmail,
+			&r.ID, &r.TopicID, &r.AccountID, &r.Kind, &r.SenderName, &r.AlternativeSenderName, &r.SenderEmail,
 			&r.SenderAvatarURL, &r.SenderAvatarColor, &r.SenderAvatarPath,
 			&r.ToList, &r.CCList, &r.Subject, &r.BodyHTML, &r.BodyText, &r.CreatedAt, &hasBody,
 		); scanErr != nil {
@@ -864,17 +864,18 @@ func (e *Engine) queryPostingRecords(ctx context.Context, query string, args ...
 	var out []store.PostingRecord
 	for rows.Next() {
 		var p store.PostingRecord
-		var seen, bubbled, hasAtt, blocked, hydrated int
+		var seen, bubbled, bubbleSurprise, hasAtt, blocked, hydrated int
 		if scanErr := rows.Scan(
 			&p.ID, &p.AccountID, &p.BoxID, &p.BoxKind, &p.TopicID, &p.Kind, &p.Subject, &p.Summary,
-			&p.SenderName, &p.SenderEmail, &p.SenderContactID, &p.SenderAvatarURL,
-			&p.SenderAvatarColor, &p.SenderAvatarPath, &seen, &bubbled, &p.ActiveAt,
+			&p.SenderName, &p.AlternativeSenderName, &p.SenderEmail, &p.SenderContactID, &p.SenderAvatarURL,
+			&p.SenderAvatarColor, &p.SenderAvatarPath, &seen, &bubbled, &p.BubbleUpAt, &bubbleSurprise, &p.ActiveAt,
 			&p.CreatedAt, &p.EntryCount, &hasAtt, &blocked, &p.AppURL, &hydrated,
 		); scanErr != nil {
 			return nil, scanErr
 		}
 		p.Seen = seen != 0
 		p.BubbledUp = bubbled != 0
+		p.BubbleUpSurprise = bubbleSurprise != 0
 		p.HasAttachments = hasAtt != 0
 		p.BlockedTrackers = blocked != 0
 		p.Hydrated = hydrated != 0
@@ -884,53 +885,59 @@ func (e *Engine) queryPostingRecords(ctx context.Context, query string, args ...
 }
 
 func postingRecordToDTO(p store.PostingRecord) PostingDTO {
-	key := nonEmpty(p.SenderEmail, p.SenderName)
+	displayName := nonEmpty(p.AlternativeSenderName, p.SenderName)
+	key := nonEmpty(p.SenderEmail, displayName)
 	return PostingDTO{
-		ID:                p.ID,
-		AccountID:         p.AccountID,
-		BoxID:             p.BoxID,
-		BoxKind:           p.BoxKind,
-		TopicID:           p.TopicID,
-		Kind:              p.Kind,
-		Subject:           p.Subject,
-		Summary:           p.Summary,
-		SenderName:        p.SenderName,
-		SenderEmail:       p.SenderEmail,
-		SenderContactID:   p.SenderContactID,
-		SenderAvatarPath:  p.SenderAvatarPath,
-		SenderAvatarColor: mailhtml.ResolveAvatarColor(p.SenderAvatarColor, key),
-		SenderInitials:    mailhtml.InitialsFor(p.SenderName, p.SenderEmail),
-		Seen:              p.Seen,
-		BubbledUp:         p.BubbledUp,
-		ActiveAt:          p.ActiveAt,
-		CreatedAt:         p.CreatedAt,
-		EntryCount:        p.EntryCount,
-		HasAttachments:    p.HasAttachments,
-		BlockedTrackers:   p.BlockedTrackers,
-		AppURL:            p.AppURL,
-		Hydrated:          p.Hydrated,
+		ID:                    p.ID,
+		AccountID:             p.AccountID,
+		BoxID:                 p.BoxID,
+		BoxKind:               p.BoxKind,
+		TopicID:               p.TopicID,
+		Kind:                  p.Kind,
+		Subject:               p.Subject,
+		Summary:               p.Summary,
+		SenderName:            p.SenderName,
+		AlternativeSenderName: p.AlternativeSenderName,
+		SenderEmail:           p.SenderEmail,
+		SenderContactID:       p.SenderContactID,
+		SenderAvatarPath:      p.SenderAvatarPath,
+		SenderAvatarColor:     mailhtml.ResolveAvatarColor(p.SenderAvatarColor, key),
+		SenderInitials:        mailhtml.InitialsFor(displayName, p.SenderEmail),
+		Seen:                  p.Seen,
+		BubbledUp:             p.BubbledUp,
+		BubbleUpAt:            p.BubbleUpAt,
+		BubbleUpSurprise:      p.BubbleUpSurprise,
+		ActiveAt:              p.ActiveAt,
+		CreatedAt:             p.CreatedAt,
+		EntryCount:            p.EntryCount,
+		HasAttachments:        p.HasAttachments,
+		BlockedTrackers:       p.BlockedTrackers,
+		AppURL:                p.AppURL,
+		Hydrated:              p.Hydrated,
 	}
 }
 
 func entryRecordToDTO(e store.EntryRecord) EntryDTO {
-	key := nonEmpty(e.SenderEmail, e.SenderName)
+	displayName := nonEmpty(e.AlternativeSenderName, e.SenderName)
+	key := nonEmpty(e.SenderEmail, displayName)
 	return EntryDTO{
-		ID:                e.ID,
-		TopicID:           e.TopicID,
-		AccountID:         e.AccountID,
-		Kind:              e.Kind,
-		SenderName:        e.SenderName,
-		SenderEmail:       e.SenderEmail,
-		SenderAvatarPath:  e.SenderAvatarPath,
-		SenderAvatarColor: mailhtml.ResolveAvatarColor(e.SenderAvatarColor, key),
-		SenderInitials:    mailhtml.InitialsFor(e.SenderName, e.SenderEmail),
-		ToList:            e.ToList,
-		CCList:            e.CCList,
-		Subject:           e.Subject,
-		BodyHTML:          e.BodyHTML,
-		BodyText:          e.BodyText,
-		CreatedAt:         e.CreatedAt,
-		HasBody:           e.HasBody,
+		ID:                    e.ID,
+		TopicID:               e.TopicID,
+		AccountID:             e.AccountID,
+		Kind:                  e.Kind,
+		SenderName:            e.SenderName,
+		AlternativeSenderName: e.AlternativeSenderName,
+		SenderEmail:           e.SenderEmail,
+		SenderAvatarPath:      e.SenderAvatarPath,
+		SenderAvatarColor:     mailhtml.ResolveAvatarColor(e.SenderAvatarColor, key),
+		SenderInitials:        mailhtml.InitialsFor(displayName, e.SenderEmail),
+		ToList:                e.ToList,
+		CCList:                e.CCList,
+		Subject:               e.Subject,
+		BodyHTML:              e.BodyHTML,
+		BodyText:              e.BodyText,
+		CreatedAt:             e.CreatedAt,
+		HasBody:               e.HasBody,
 	}
 }
 

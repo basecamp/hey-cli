@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 )
@@ -15,7 +16,8 @@ const settingsIdentity = `{"id":1,"name":"Ada","time_zone":"Europe/Zagreb","time
 	`"accounts":[{"id":5,"name":"Personal","status":"active"},{"id":6,"name":"Work","status":"active","purpose":"work"}],` +
 	`"all_users":[{"id":3,"account_id":5,"contact":{"id":12,"name":"Ada","email_address":"ada@example.com"}},` +
 	`{"id":4,"account_id":6,"contact":{"id":13,"name":"Ada","email_address":"ada@example.org"}}],` +
-	`"senders":[{"id":12,"account_id":5,"email_address":"ada@example.com","default":true},{"id":13,"account_id":6,"email_address":"ada@example.org"}]}`
+	`"senders":[{"id":12,"account_id":5,"email_address":"ada@example.com","default":true},{"id":13,"account_id":6,"email_address":"ada@example.org","contactable_type":"User"},` +
+	`{"id":14,"account_id":6,"email_address":"press@example.org","contactable_type":"Extenzion"}]}`
 
 // settingsHEY is HEY's Accounts & Settings as far as these tests need it. It records
 // every request but the identity reads, with its JSON body, and every list answers a
@@ -38,7 +40,12 @@ func (h *settingsHEY) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if path != "/identity" {
 		request := settingsRequest{Method: r.Method, Path: path, Page: page}
 		if raw, _ := io.ReadAll(r.Body); len(raw) > 0 {
-			_ = json.Unmarshal(raw, &request.Body)
+			if strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
+				form, _ := url.ParseQuery(string(raw))
+				request.Body = form
+			} else {
+				_ = json.Unmarshal(raw, &request.Body)
+			}
 		}
 		h.mu.Lock()
 		h.requests = append(h.requests, request)
@@ -97,10 +104,22 @@ func (h *settingsHEY) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "DELETE /topics/42/publication":
 		w.Header().Set("Location", "/topics/42")
 		w.WriteHeader(http.StatusSeeOther)
+	case "POST /rails/active_storage/direct_uploads":
+		_, _ = io.WriteString(w, `{"signed_id":"signed-avatar","attachable_sgid":"sgid-avatar","direct_upload":{"url":"http://`+r.Host+`/storage/avatar","headers":{"Content-Type":"image/png"}}}`)
+	case "PUT /contacts/13/uploaded_avatar":
+		_, _ = io.WriteString(w, `{"id":13,"name":"Ada","email_address":"ada@example.org","avatar_url":"https://example.org/avatars/13?v=2"}`)
+	case "GET /contacts/13/user.json", "GET /contacts/13/user":
+		_, _ = io.WriteString(w, `{"contact":{"id":13,"name":"Ada","email_address":"ada@example.org","avatar_url":"https://example.org/avatars/13"},`+
+			`"name_tag":{"enabled":true,"content":"<div>Countess of <strong>Lovelace</strong></div>","limit":300}}`)
 	case "PATCH /clearances/91":
 		_, _ = io.WriteString(w, `{"id":91,"status":"denied","petitioner":{"id":51,"name":"Glenn","email_address":"glenn@example.com"}}`)
 	case "PATCH /clearances/bulk":
 		_, _ = io.WriteString(w, `{"clearances":[{"id":91,"status":"approved","petitioner":{"id":51,"name":"Glenn"}},{"id":92,"status":"approved","petitioner":{"id":52,"name":"Spammer"}}]}`)
+	case "GET /snippets":
+		_, _ = io.WriteString(w, snippetsJSON)
+	case "POST /snippets", "PATCH /snippets/3", "DELETE /snippets/3":
+		w.Header().Set("Location", "/snippets")
+		w.WriteHeader(http.StatusFound)
 	default:
 		if r.Method == http.MethodGet {
 			http.NotFound(w, r)

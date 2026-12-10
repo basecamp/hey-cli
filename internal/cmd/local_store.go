@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"strconv"
 	"time"
 
 	"github.com/basecamp/hey-cli/internal/config"
@@ -70,4 +71,11 @@ func invalidateTopicWriteThrough(ctx context.Context, topicIDs ...int64) {
 			_ = s.InvalidateTopic(ctx, tid, "")
 		}
 	})
+}
+
+// rememberWeekStart keeps the store's copy of the identity's week start in step with a
+// change, since scheduling a bubble-up for next week reads it, and sync refreshes it only
+// with the identity.
+func rememberWeekStart(ctx context.Context, s *store.Store, day time.Weekday) {
+	_ = s.SetMeta(ctx, "user_first_week_day", strconv.Itoa(int(day)))
 }

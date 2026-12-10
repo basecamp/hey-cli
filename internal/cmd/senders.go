@@ -87,6 +87,25 @@ type accountSenderItem struct {
 	AccountID int64  `json:"account_id"`
 	Email     string `json:"email"`
 	Default   bool   `json:"default"`
+	// Extension is a HEY for Domains extension address rather than one of the account's own.
+	Extension bool `json:"extension"`
+}
+
+// accountSenderItems are the identity's sender addresses, limited to one linked account
+// when accountID names one.
+func accountSenderItems(identity *generated.Identity, accountID int64) []accountSenderItem {
+	senders := configuredSenders(identity, accountID)
+	items := make([]accountSenderItem, 0, len(senders))
+	for _, sender := range senders {
+		items = append(items, accountSenderItem{
+			ID:        sender.Id,
+			AccountID: sender.AccountId,
+			Email:     sender.EmailAddress,
+			Default:   sender.Default,
+			Extension: sender.ContactableType == "Extenzion",
+		})
+	}
+	return items
 }
 
 func newAccountSendersCommand() *cobra.Command {
@@ -94,7 +113,7 @@ func newAccountSendersCommand() *cobra.Command {
 		Use:         "senders",
 		Short:       "List configured sender addresses",
 		Args:        cobra.NoArgs,
-		Annotations: map[string]string{"agent_notes": "Lists sender IDs, account IDs, email addresses, and account-default flags. --account limits the list; use an email or sender ID with compose --from, reply --from or draft edit --from. Does not change the default."},
+		Annotations: map[string]string{"agent_notes": "Lists sender IDs, account IDs, email addresses, account-default flags, and extension: true for a HEY for Domains extension address, false for one of the account's own. --account limits the list; use an email or sender ID with compose --from, reply --from or draft edit --from. Does not change the default."},
 		Example:     "  hey account senders\n  hey account senders --account 12345 --json",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := requireAuth(); err != nil {
@@ -112,10 +131,7 @@ func newAccountSendersCommand() *cobra.Command {
 				return err
 			}
 			accountID, _ := client.AccountID()
-			items := []accountSenderItem{}
-			for _, sender := range configuredSenders(identity, accountID) {
-				items = append(items, accountSenderItem{ID: sender.Id, AccountID: sender.AccountId, Email: sender.EmailAddress, Default: sender.Default})
-			}
+			items := accountSenderItems(identity, accountID)
 			if writer.IsStyled() {
 				table := newTable(cmd.OutOrStdout())
 				table.addRow([]string{"ID", "Account", "Email", "Default"})

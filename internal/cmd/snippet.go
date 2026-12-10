@@ -1,12 +1,14 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/basecamp/hey-sdk/go/pkg/generated"
+	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
 
 	"github.com/basecamp/hey-cli/internal/apierr"
 	"github.com/basecamp/hey-cli/internal/htmlutil"
@@ -157,15 +159,8 @@ func (c *snippetCreateCommand) run(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	name := strings.TrimSpace(c.name)
-	if name == "" {
-		return apierr.ErrUsage("--name is required")
-	}
-	content := snippetContent(c.content, c.contentHTML)
-	if strings.TrimSpace(content) == "" {
-		return apierr.ErrUsage("--content is required")
-	}
-	if err := sdk.Snippets().Create(cmd.Context(), name, content); err != nil {
-		return apierr.FromSDK(err)
+	if err := createSnippet(cmd.Context(), sdk, name, snippetContent(c.content, c.contentHTML)); err != nil {
+		return err
 	}
 	return writeMutation(cmd, fmt.Sprintf("Snippet %q created", name), map[string]any{"name": name},
 		output.WithBreadcrumbs(output.Breadcrumb{Action: "list", Command: "hey snippet list", Description: "Find the new snippet ID"}),
@@ -205,26 +200,48 @@ func (c *snippetUpdateCommand) run(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	nameChanged := cmd.Flags().Changed("name")
-	contentChanged := cmd.Flags().Changed("content") || cmd.Flags().Changed("content-html")
-	if !nameChanged && !contentChanged {
+	var name, content *string
+	if cmd.Flags().Changed("name") {
+		name = &c.name
+	}
+	if cmd.Flags().Changed("content") || cmd.Flags().Changed("content-html") {
+		changed := snippetContent(c.content, c.contentHTML)
+		content = &changed
+	}
+	if err := updateSnippet(cmd.Context(), sdk, snippetID, name, content); err != nil {
+		return err
+	}
+	return writeMutation(cmd, fmt.Sprintf("Snippet %d updated", snippetID), map[string]any{"id": snippetID})
+}
+
+// createSnippet adds a snippet named name, whose content is HTML.
+func createSnippet(ctx context.Context, client *hey.Client, name, content string) error {
+	if name = strings.TrimSpace(name); name == "" {
+		return apierr.ErrUsage("--name is required")
+	}
+	if strings.TrimSpace(content) == "" {
+		return apierr.ErrUsage("--content is required")
+	}
+	return apierr.FromSDK(client.Snippets().Create(ctx, name, content))
+}
+
+// updateSnippet changes a snippet's name, its HTML content, or both; nil leaves one alone.
+func updateSnippet(ctx context.Context, client *hey.Client, snippetID int64, name, content *string) error {
+	if name == nil && content == nil {
 		return apierr.ErrUsage("provide --name, --content or --content-html")
 	}
-	name := c.name
-	if nameChanged {
-		name = strings.TrimSpace(name)
-		if name == "" {
+	var newName, newContent string
+	if name != nil {
+		if newName = strings.TrimSpace(*name); newName == "" {
 			return apierr.ErrUsage("--name cannot be empty")
 		}
 	}
-	content := snippetContent(c.content, c.contentHTML)
-	if contentChanged && strings.TrimSpace(content) == "" {
-		return apierr.ErrUsage("--content cannot be empty")
+	if content != nil {
+		if newContent = *content; strings.TrimSpace(newContent) == "" {
+			return apierr.ErrUsage("--content cannot be empty")
+		}
 	}
-	if err := sdk.Snippets().Update(cmd.Context(), snippetID, name, content); err != nil {
-		return apierr.FromSDK(err)
-	}
-	return writeMutation(cmd, fmt.Sprintf("Snippet %d updated", snippetID), map[string]any{"id": snippetID})
+	return apierr.FromSDK(client.Snippets().Update(ctx, snippetID, newName, newContent))
 }
 
 // snippetContent is the snippet body to send: the Markdown converted, or the raw HTML

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/basecamp/hey-sdk/go/pkg/generated"
@@ -80,7 +81,7 @@ func TestLinkedAccountListIncludesAccessibleAccounts(t *testing.T) {
 		},
 		AllUsers: []generated.User{
 			{Id: 11, AccountId: 1, Contact: generated.Contact{Id: 101, EmailAddress: "jane@example.com"}},
-			{Id: 33, AccountId: 3, Contact: generated.Contact{Id: 303, EmailAddress: "jane@company.example"}},
+			{Id: 33, AccountId: 3, Contact: generated.Contact{Id: 303, Name: "Jane Doe", EmailAddress: "jane@company.example", AvatarUrl: "https://app.hey.com/avatars/303"}},
 		},
 	}
 
@@ -96,6 +97,13 @@ func TestLinkedAccountListIncludesAccessibleAccounts(t *testing.T) {
 	}
 	if accounts[2].ID != "3" || accounts[2].Email != "jane@company.example" || !accounts[2].Active {
 		t.Errorf("work row = %#v", accounts[2])
+	}
+	want := &accountUser{ID: 33, ContactID: 303, Name: "Jane Doe", Email: "jane@company.example", AvatarURL: "https://app.hey.com/avatars/303"}
+	if !reflect.DeepEqual(accounts[2].User, want) {
+		t.Errorf("work row's user = %#v, want %#v", accounts[2].User, want)
+	}
+	if accounts[0].User != nil {
+		t.Errorf("All Accounts row has a user: %#v", accounts[0].User)
 	}
 }
 

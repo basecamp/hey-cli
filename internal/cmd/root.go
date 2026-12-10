@@ -263,6 +263,7 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(newWatchCommand().cmd)
 	root.AddCommand(newSyncCommand().cmd)
 	root.AddCommand(newRPCCommand().cmd)
+	root.AddCommand(newAgentCommand())
 	root.AddCommand(newSeenCommand().cmd)
 	root.AddCommand(newUnseenCommand().cmd)
 	root.AddCommand(newMoveCommand().cmd)
@@ -320,10 +321,10 @@ func commandUsesAccountScope(cmd *cobra.Command) bool {
 	switch parts[1] {
 	case "account", "auth", "commands", "config", "doctor", "login", "logout", "profile", "setup", "shell-completion", "skill", "upgrade", "version":
 		return false
-	case "mcp", "rpc":
+	case "agent", "mcp", "rpc":
 		// hey mcp scopes its own clients, on its own credential (mcp.go), and hey rpc
-		// opens its own engine (rpc.go): the shared client the pre-run would scope
-		// carries the CLI's.
+		// and hey agent open their own engine (rpc.go, agent.go): the shared client
+		// the pre-run would scope carries the CLI's.
 		return false
 	default:
 		return true

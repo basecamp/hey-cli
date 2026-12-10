@@ -98,17 +98,68 @@ func (e *Engine) TrashPostings(ctx context.Context, postingIDs []int64) error {
 	return nil
 }
 
-// BubbleUp schedules or immediately bubbles up postingIDs.
+func (e *Engine) bubbleUpFirstWeekDay(ctx context.Context) time.Weekday {
+	if e != nil && e.store != nil {
+		if rawDay, err := e.store.GetMeta(ctx, "user_first_week_day"); err == nil && rawDay != "" {
+			if n, pErr := strconv.Atoi(rawDay); pErr == nil && n >= int(time.Sunday) && n <= int(time.Saturday) {
+				return time.Weekday(n)
+			}
+		}
+	}
+	return time.Sunday
+}
+
+func bubbleUpAtForSlot(now time.Time, slot, onDate string, firstWeekDay time.Weekday) (string, error) {
+	utc := now.UTC()
+	dayStart := time.Date(utc.Year(), utc.Month(), utc.Day(), 0, 0, 0, 0, time.UTC)
+	switch strings.ToLower(strings.TrimSpace(slot)) {
+	case "now":
+		return "", nil
+	case "later_today":
+		return dayStart.Add(18 * time.Hour).Format(time.RFC3339), nil
+	case "tomorrow":
+		return dayStart.AddDate(0, 0, 1).Add(8 * time.Hour).Format(time.RFC3339), nil
+	case "weekend":
+		daysUntilSat := (int(time.Saturday) - int(utc.Weekday()) + 7) % 7
+		if daysUntilSat == 0 {
+			daysUntilSat = 7
+		}
+		return dayStart.AddDate(0, 0, daysUntilSat).Add(8 * time.Hour).Format(time.RFC3339), nil
+	case "next_week":
+		daysSinceWeekStart := (int(utc.Weekday()) - int(firstWeekDay) + 7) % 7
+		daysUntilNextWeek := 7 - daysSinceWeekStart
+		return dayStart.AddDate(0, 0, daysUntilNextWeek).Add(8 * time.Hour).Format(time.RFC3339), nil
+	case "on_date":
+		parsed, err := time.Parse("2006-01-02", strings.TrimSpace(onDate))
+		if err != nil {
+			return "", apierr.ErrUsage("invalid bubble_on date (expected YYYY-MM-DD)")
+		}
+		if parsed.Format("2006-01-02") == dayStart.Format("2006-01-02") {
+			return dayStart.Add(18 * time.Hour).Format(time.RFC3339), nil
+		}
+		return time.Date(parsed.Year(), parsed.Month(), parsed.Day(), 8, 0, 0, 0, time.UTC).Format(time.RFC3339), nil
+	default:
+		return "", apierr.ErrUsage("unknown bubble_up slot: " + slot)
+	}
+}
+
 func (e *Engine) BubbleUp(ctx context.Context, postingIDs []int64, slot string, onDate string) error {
 	if len(postingIDs) == 0 {
 		return nil
+	}
+	normalizedSlot := strings.ToLower(strings.TrimSpace(slot))
+	now := time.Now().UTC()
+	scheduledAt, err := bubbleUpAtForSlot(now, normalizedSlot, onDate, e.bubbleUpFirstWeekDay(ctx))
+	if err != nil {
+		return err
 	}
 	client, err := e.clientForPostings(ctx, postingIDs)
 	if err != nil {
 		return err
 	}
 
-	switch strings.ToLower(strings.TrimSpace(slot)) {
+	boxKind := "bubblebox"
+	switch normalizedSlot {
 	case "now":
 		if err := client.Postings().BubbleUpNow(ctx, postingIDs...); err != nil {
 			return apierr.FromSDK(err)
@@ -116,29 +167,38 @@ func (e *Engine) BubbleUp(ctx context.Context, postingIDs []int64, slot string, 
 		if err := e.store.SetBubble(ctx, postingIDs, true); err != nil {
 			return err
 		}
+		boxKind = "imbox"
 	case "later_today":
 		if err := client.Postings().ScheduleBubbleUpFor(ctx, hey.BubbleUpLaterToday, postingIDs...); err != nil {
 			return apierr.FromSDK(err)
+		}
+		if err := e.store.ScheduleBubble(ctx, postingIDs, scheduledAt); err != nil {
+			return err
 		}
 	case "tomorrow":
 		if err := client.Postings().ScheduleBubbleUpFor(ctx, hey.BubbleUpTomorrow, postingIDs...); err != nil {
 			return apierr.FromSDK(err)
 		}
+		if err := e.store.ScheduleBubble(ctx, postingIDs, scheduledAt); err != nil {
+			return err
+		}
 	case "weekend":
 		if err := client.Postings().ScheduleBubbleUpFor(ctx, hey.BubbleUpThisWeekend, postingIDs...); err != nil {
 			return apierr.FromSDK(err)
+		}
+		if err := e.store.ScheduleBubble(ctx, postingIDs, scheduledAt); err != nil {
+			return err
 		}
 	case "next_week":
 		if err := client.Postings().ScheduleBubbleUpFor(ctx, hey.BubbleUpNextWeek, postingIDs...); err != nil {
 			return apierr.FromSDK(err)
 		}
-	case "on_date":
-		parsed, pErr := time.Parse("2006-01-02", strings.TrimSpace(onDate))
-		if pErr != nil {
-			return apierr.ErrUsage("invalid bubble_on date (expected YYYY-MM-DD)")
+		if err := e.store.ScheduleBubble(ctx, postingIDs, scheduledAt); err != nil {
+			return err
 		}
-		dateStr := parsed.Format("2006-01-02")
-		if dateStr == time.Now().UTC().Format("2006-01-02") {
+	case "on_date":
+		dateStr := strings.TrimSpace(onDate)
+		if dateStr == now.Format("2006-01-02") {
 			if err := client.Postings().ScheduleBubbleUpFor(ctx, hey.BubbleUpLaterToday, postingIDs...); err != nil {
 				return apierr.FromSDK(err)
 			}
@@ -147,10 +207,11 @@ func (e *Engine) BubbleUp(ctx context.Context, postingIDs []int64, slot string, 
 				return apierr.FromSDK(err)
 			}
 		}
-	default:
-		return apierr.ErrUsage("unknown bubble_up slot: " + slot)
+		if err := e.store.ScheduleBubble(ctx, postingIDs, scheduledAt); err != nil {
+			return err
+		}
 	}
-	e.scheduleNotify(ChangeEvent{Kind: "mutation", BoxKind: "imbox", Reason: "bubble_up"}, true)
+	e.scheduleNotify(ChangeEvent{Kind: "mutation", BoxKind: boxKind, Reason: "bubble_up"}, true)
 	return nil
 }
 

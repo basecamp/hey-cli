@@ -21,10 +21,13 @@ hey account autoresponder --message
 hey account autoresponders
 hey account autoresponders --all
 hey account autoresponders --page
+hey account avatar
+hey account avatar --remove
 hey account list
 hey account name
 hey account name-tag
 hey account name-tag --off
+hey account profile
 hey account senders
 hey account senders default
 hey account senders default --last-used
@@ -34,6 +37,14 @@ hey account time-zone
 hey account undo-send
 hey account use
 hey account week-start
+hey agent
+hey agent --box
+hey agent --db
+hey agent --limit
+hey agent --local-llm-url
+hey agent --no-execute
+hey agent --posting
+hey agent --topic
 hey attachment
 hey attachment list
 hey attachment list --allow-partial
@@ -329,6 +340,7 @@ hey notifications list
 hey notifications list --all
 hey notifications list --page
 hey notifications off
+hey notifications on
 hey profile
 hey profile create
 hey profile create --account

@@ -30,13 +30,14 @@ type notificationChange struct {
 }
 
 const notificationsAgentNotes = "Lists what sends you push notifications: the Imbox, on or off, on the first page, then every thread, contact, domain and collection with its bell on. " +
-	"Turn one off with hey notifications off <notifiable_sgid>, and the Imbox with hey notifications imbox on|off. " +
-	"A thread's or contact's bell cannot be turned on here: no thread or contact read gives its notifiable_sgid, so that is done in HEY. " +
+	"Turn one off or back on with hey notifications off|on <notifiable_sgid>, and the Imbox with hey notifications imbox on|off. " +
+	"Only a bell this list gave the notifiable_sgid of can be turned back on: no thread or contact read carries it, so a bell never turned on is turned on in HEY. " +
 	"--page continues from the next_page cursor of an earlier listing."
 
 func newNotificationsCommand() *cobra.Command {
 	notificationsCommand := newNotificationsListCommand("notifications", "Manage push notifications")
 	notificationsCommand.AddCommand(newNotificationsListCommand("list", "List what sends you push notifications"))
+	notificationsCommand.AddCommand(newNotificationsOnCommand())
 	notificationsCommand.AddCommand(newNotificationsOffCommand())
 	notificationsCommand.AddCommand(newNotificationsImboxCommand())
 	return notificationsCommand
@@ -96,20 +97,42 @@ func notificationsReader(client *hey.Client) pageReader[notification] {
 	}
 }
 
+func newNotificationsOnCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "on <notifiable_sgid>",
+		Short: "Turn push notifications from a thread, contact, domain or collection back on",
+		Args:  usageExactOneArg(),
+		Annotations: map[string]string{
+			"agent_notes": "Takes a notifiable_sgid from hey notifications, for example to undo hey notifications off.",
+		},
+		Example: "  hey notifications on BAh7CEkiCGdpZAY6BkVU...",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := requireAuth(); err != nil {
+				return err
+			}
+			change, err := switchNotifications(cmd.Context(), rootSDK, args[0], true)
+			if err != nil {
+				return err
+			}
+			return writeMutation(cmd, "Notifications turned on", change)
+		},
+	}
+}
+
 func newNotificationsOffCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "off <notifiable_sgid>",
 		Short: "Stop push notifications from a thread, contact, domain or collection",
 		Args:  usageExactOneArg(),
 		Annotations: map[string]string{
-			"agent_notes": "Takes a notifiable_sgid from hey notifications. Turning a bell back on is done in HEY, except the Imbox's: hey notifications imbox on.",
+			"agent_notes": "Takes a notifiable_sgid from hey notifications. hey notifications on turns it back on.",
 		},
 		Example: "  hey notifications off BAh7CEkiCGdpZAY6BkVU...",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := requireAuth(); err != nil {
 				return err
 			}
-			change, err := turnNotificationsOff(cmd.Context(), rootSDK, args[0])
+			change, err := switchNotifications(cmd.Context(), rootSDK, args[0], false)
 			if err != nil {
 				return err
 			}
@@ -118,15 +141,21 @@ func newNotificationsOffCommand() *cobra.Command {
 	}
 }
 
-func turnNotificationsOff(ctx context.Context, client *hey.Client, sgid string) (notificationChange, error) {
+func switchNotifications(ctx context.Context, client *hey.Client, sgid string, on bool) (notificationChange, error) {
 	sgid = strings.TrimSpace(sgid)
 	if sgid == "" {
 		return notificationChange{}, apierr.ErrUsageHint("a notifiable_sgid is required", "hey notifications")
 	}
-	if err := client.Identity().DisableNotificationBell(ctx, sgid); err != nil {
+	var err error
+	if on {
+		err = client.Identity().EnableNotificationBell(ctx, sgid)
+	} else {
+		err = client.Identity().DisableNotificationBell(ctx, sgid)
+	}
+	if err != nil {
 		return notificationChange{}, apierr.FromSDK(err)
 	}
-	return notificationChange{NotifiableSGID: sgid}, nil
+	return notificationChange{NotifiableSGID: sgid, Notifying: on}, nil
 }
 
 func newNotificationsImboxCommand() *cobra.Command {

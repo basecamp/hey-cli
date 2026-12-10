@@ -204,13 +204,15 @@ func (s *Syncer) VerifyAndBind(ctx context.Context) ([]int64, error) {
 	if avatarURL == "" {
 		avatarURL = identity.AvatarUrl
 	}
-	if err := s.Store.BindIdentity(ctx, NormalizedBaseURL(s.BaseURL), identity.Id, map[string]string{
-		"user_name":         name,
-		"user_email":        identity.PrimaryContact.EmailAddress,
-		"user_avatar_url":   avatarURL,
-		"user_avatar_color": identity.PrimaryContact.AvatarBackgroundColor,
-		"user_initials":     identity.PrimaryContact.Initials,
-	}); err != nil {
+	meta := map[string]string{
+		"user_name":           name,
+		"user_email":          identity.PrimaryContact.EmailAddress,
+		"user_avatar_url":     avatarURL,
+		"user_avatar_color":   identity.PrimaryContact.AvatarBackgroundColor,
+		"user_initials":       identity.PrimaryContact.Initials,
+		"user_first_week_day": strconv.Itoa(int(identity.FirstWeekDay)),
+	}
+	if err := s.Store.BindIdentity(ctx, NormalizedBaseURL(s.BaseURL), identity.Id, meta); err != nil {
 		return nil, err
 	}
 	return StoreAccounts(identity), nil
@@ -554,7 +556,7 @@ func (s *Syncer) stepNextHistoryPage(ctx context.Context, accounts []int64) (did
 		}
 		return pending[i].box.ID < pending[j].box.ID
 	})
-	chosen := pending[int(s.historyBoxCursor.Add(1)-1)%len(pending)]
+	chosen := pending[(s.historyBoxCursor.Add(1)-1)%uint64(len(pending))]
 	client, cErr := s.boxClient(ctx, chosen.walkAs)
 	if cErr != nil {
 		return false, false, cErr
@@ -1247,27 +1249,31 @@ func PostingToStoreRecord(client *hey.Client, p generated.Posting, boxID int64, 
 		activeAt = p.CreatedAt
 	}
 	return store.PostingRecord{
-		ID:                p.Id,
-		AccountID:         accID,
-		BoxID:             bID,
-		BoxKind:           boxKind,
-		TopicID:           mail.TopicIDOf(client, p),
-		Kind:              kind,
-		Subject:           p.Name,
-		Summary:           p.Summary,
-		SenderName:        p.Creator.Name,
-		SenderEmail:       p.Creator.EmailAddress,
-		SenderContactID:   p.Creator.Id,
-		SenderAvatarURL:   p.Creator.AvatarUrl,
-		SenderAvatarColor: p.Creator.AvatarBackgroundColor,
-		Seen:              p.Seen,
-		BubbledUp:         p.BubbledUp,
-		ActiveAt:          formatRFC3339OrEmpty(activeAt),
-		CreatedAt:         formatRFC3339OrEmpty(p.CreatedAt),
-		EntryCount:        max(int(p.VisibleEntryCount), 1),
-		HasAttachments:    p.IncludesAttachments,
-		BlockedTrackers:   p.BlockedTrackers,
-		AppURL:            p.AppUrl,
+		ID:                    p.Id,
+		AccountID:             accID,
+		BoxID:                 bID,
+		BoxKind:               boxKind,
+		TopicID:               mail.TopicIDOf(client, p),
+		Kind:                  kind,
+		Subject:               p.Name,
+		Summary:               p.Summary,
+		SenderName:            p.Creator.Name,
+		AlternativeSenderName: strings.TrimSpace(p.AlternativeSenderName),
+		SenderEmail:           p.Creator.EmailAddress,
+		SenderContactID:       p.Creator.Id,
+		SenderAvatarURL:       p.Creator.AvatarUrl,
+		SenderAvatarColor:     p.Creator.AvatarBackgroundColor,
+		Seen:                  p.Seen,
+		BubbledUp:             p.BubbledUp,
+		BubbleUpAt:            formatRFC3339OrEmpty(p.BubbleUpSchedule.BubbleUpAt.UTC()),
+		BubbleUpSurprise:      p.BubbleUpSchedule.SurpriseMe,
+		ActiveAt:              formatRFC3339OrEmpty(activeAt),
+		CreatedAt:             formatRFC3339OrEmpty(p.CreatedAt),
+		EntryCount:            max(int(p.VisibleEntryCount), 1),
+		HasAttachments:        p.IncludesAttachments,
+		BlockedTrackers:       p.BlockedTrackers,
+		AppURL:                p.AppUrl,
+		Bundled:               p.Bundled,
 	}
 }
 
@@ -1294,6 +1300,7 @@ func ClearanceToStoreRecord(c generated.Clearance, accountID int64) store.Cleara
 // EntryToStoreRecord converts an SDK Entry + Message + State to store.EntryRecord.
 func EntryToStoreRecord(topicID, accountID int64, entry generated.Entry, msg *generated.Message, state threadload.State) store.EntryRecord {
 	creator, createdAt, subject := entry.Creator, entry.CreatedAt, entry.Subject
+	altSenderName := strings.TrimSpace(entry.AlternativeSenderName)
 	var bodyHTML, bodyText, toList, ccList string
 	hasBody := false
 	if msg != nil {
@@ -1314,21 +1321,22 @@ func EntryToStoreRecord(topicID, accountID int64, entry generated.Entry, msg *ge
 		toList, ccList = formatContactList(msg.Addressed.Directly), formatContactList(msg.Addressed.Copied)
 	}
 	return store.EntryRecord{
-		ID:                entry.Id,
-		TopicID:           topicID,
-		AccountID:         accountID,
-		Kind:              entry.Kind,
-		SenderName:        creator.Name,
-		SenderEmail:       creator.EmailAddress,
-		SenderAvatarURL:   creator.AvatarUrl,
-		SenderAvatarColor: creator.AvatarBackgroundColor,
-		ToList:            toList,
-		CCList:            ccList,
-		Subject:           subject,
-		BodyHTML:          bodyHTML,
-		BodyText:          bodyText,
-		CreatedAt:         formatRFC3339OrEmpty(createdAt),
-		HasBody:           hasBody,
+		ID:                    entry.Id,
+		TopicID:               topicID,
+		AccountID:             accountID,
+		Kind:                  entry.Kind,
+		SenderName:            creator.Name,
+		AlternativeSenderName: altSenderName,
+		SenderEmail:           creator.EmailAddress,
+		SenderAvatarURL:       creator.AvatarUrl,
+		SenderAvatarColor:     creator.AvatarBackgroundColor,
+		ToList:                toList,
+		CCList:                ccList,
+		Subject:               subject,
+		BodyHTML:              bodyHTML,
+		BodyText:              bodyText,
+		CreatedAt:             formatRFC3339OrEmpty(createdAt),
+		HasBody:               hasBody,
 	}
 }
 
