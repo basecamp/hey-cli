@@ -598,15 +598,12 @@ func (e *Engine) ListCollections(ctx context.Context) ([]CollectionDTO, error) {
 // ThreadCollections returns the collections a thread is in, read from HEY: the store doesn't
 // keep a thread's collections.
 func (e *Engine) ThreadCollections(ctx context.Context, topicID int64) ([]CollectionDTO, error) {
-	if !e.identityVerified.Load() {
-		return nil, apierr.ErrAuth("verifying account identity")
-	}
 	if topicID <= 0 {
 		return nil, apierr.ErrUsage("topic_id is required")
 	}
-	client := e.sdk()
-	if client == nil {
-		return nil, apierr.ErrAuth("not signed in")
+	client, err := e.APIClient()
+	if err != nil {
+		return nil, err
 	}
 	topic, err := client.Topics().Get(ctx, topicID)
 	if err != nil {

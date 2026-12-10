@@ -197,3 +197,63 @@ func TestThreadCollectionsReadsTheTopicFromHEY(t *testing.T) {
 		t.Fatalf("topic 0 error = %v, want a usage error", err)
 	}
 }
+
+func TestCreateCollectionFailsWhenTheReadBackFails(t *testing.T) {
+	var srv = newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/collections":
+			w.Header().Set("Location", "/collections")
+			w.WriteHeader(http.StatusFound)
+		case r.Method == http.MethodGet && r.URL.Path == "/collections.json":
+			http.Error(w, "boom", http.StatusInternalServerError)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	eng := openTestEngine(t, srv.URL, nil)
+	defer func() { _ = eng.Close() }()
+	_ = eng.LoginWithToken("tok")
+	eng.identityVerified.Store(true)
+	if err := eng.store.SetMeta(t.Context(), "cached_collections", `[{"id":12,"name":"Kitchen remodel"}]`); err != nil {
+		t.Fatal(err)
+	}
+
+	created, err := eng.CreateCollection(t.Context(), "Kitchen remodel")
+	if err == nil {
+		t.Fatalf("CreateCollection = %+v, want the read-back error instead of the cached collection", created)
+	}
+}
+
+func TestCollectionWritesWaitForAVerifiedIdentity(t *testing.T) {
+	var requests int
+	var srv = newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	eng := openTestEngine(t, srv.URL, nil)
+	defer func() { _ = eng.Close() }()
+	_ = eng.LoginWithToken("tok")
+	eng.identityVerified.Store(false)
+	before := requests
+
+	_, createErr := eng.CreateCollection(t.Context(), "Kitchen remodel")
+	_, threadErr := eng.ThreadCollections(t.Context(), 5001)
+	for name, err := range map[string]error{
+		"create":  createErr,
+		"update":  eng.UpdateCollection(t.Context(), 55, "Kitchen renovation", ""),
+		"delete":  eng.DeleteCollection(t.Context(), 55),
+		"threads": threadErr,
+	} {
+		var authErr *apierr.Error
+		if !errors.As(err, &authErr) || authErr.Code != apierr.CodeAuth {
+			t.Errorf("%s error = %v, want an auth error", name, err)
+		}
+	}
+	if requests != before {
+		t.Errorf("unverified writes sent %d requests", requests-before)
+	}
+}

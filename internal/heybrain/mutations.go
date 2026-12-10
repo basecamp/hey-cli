@@ -454,28 +454,28 @@ func (e *Engine) RemoveFromCollection(ctx context.Context, topicID, collectionID
 }
 
 // CreateCollection makes a new collection named name. HEY doesn't answer with the new
-// collection, so it is read back from the list: the highest ID with that name is the newest.
+// collection, so it is read back from HEY's list: the highest ID with that name is the newest.
 func (e *Engine) CreateCollection(ctx context.Context, name string) (CollectionDTO, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return CollectionDTO{}, apierr.ErrUsage("collection name is required")
 	}
-	sdk := e.sdk()
-	if sdk == nil {
-		return CollectionDTO{}, apierr.ErrNetwork(errors.New("SDK client is not initialized"))
-	}
-	accountID, _ := sdk.AccountID()
-	if err := sdk.Collections().Create(ctx, hey.CreateCollectionParams{Name: name, AccountID: accountID}); err != nil {
-		return CollectionDTO{}, apierr.FromSDK(err)
-	}
-	collections, err := e.ListCollections(ctx)
+	client, err := e.APIClient()
 	if err != nil {
 		return CollectionDTO{}, err
 	}
+	accountID, _ := client.AccountID()
+	if err := client.Collections().Create(ctx, hey.CreateCollectionParams{Name: name, AccountID: accountID}); err != nil {
+		return CollectionDTO{}, apierr.FromSDK(err)
+	}
+	listed, err := client.Collections().List(ctx)
+	if err != nil {
+		return CollectionDTO{}, apierr.FromSDK(err)
+	}
 	var created CollectionDTO
-	for _, c := range collections {
-		if c.Name == name && c.ID > created.ID {
-			created = c
+	for _, c := range *listed {
+		if c.Name == name && c.Id > created.ID {
+			created = CollectionDTO{ID: c.Id, Name: c.Name}
 		}
 	}
 	if created.ID == 0 {
@@ -494,11 +494,11 @@ func (e *Engine) UpdateCollection(ctx context.Context, collectionID int64, name,
 	if name == "" && summary == "" {
 		return apierr.ErrUsage("name or summary is required")
 	}
-	sdk := e.sdk()
-	if sdk == nil {
-		return apierr.ErrNetwork(errors.New("SDK client is not initialized"))
+	client, err := e.APIClient()
+	if err != nil {
+		return err
 	}
-	if err := sdk.Collections().Update(ctx, collectionID, hey.UpdateCollectionParams{Name: name, Summary: summary}); err != nil {
+	if err := client.Collections().Update(ctx, collectionID, hey.UpdateCollectionParams{Name: name, Summary: summary}); err != nil {
 		return apierr.FromSDK(err)
 	}
 	return nil
@@ -509,11 +509,11 @@ func (e *Engine) DeleteCollection(ctx context.Context, collectionID int64) error
 	if collectionID <= 0 {
 		return apierr.ErrUsage("collection_id is required")
 	}
-	sdk := e.sdk()
-	if sdk == nil {
-		return apierr.ErrNetwork(errors.New("SDK client is not initialized"))
+	client, err := e.APIClient()
+	if err != nil {
+		return err
 	}
-	if err := sdk.Collections().Delete(ctx, collectionID); err != nil {
+	if err := client.Collections().Delete(ctx, collectionID); err != nil {
 		return apierr.FromSDK(err)
 	}
 	return nil
