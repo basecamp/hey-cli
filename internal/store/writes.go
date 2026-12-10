@@ -979,3 +979,47 @@ func (s *Store) ClearUserData(ctx context.Context) error {
 		return nil
 	})
 }
+
+// UnboxedTopicIDs lists the threads with cached entries that nothing else holds: no posting in
+// a box, no Screener clearance and no pending change, such as threads opened from Spam. Pending
+// sends keep their entries under negative ids and are left out too.
+func (s *Store) UnboxedTopicIDs(ctx context.Context) ([]int64, error) {
+	var ids []int64
+	err := s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `
+			SELECT DISTINCT topic_id FROM entries
+			WHERE topic_id > 0
+				AND topic_id NOT IN (SELECT topic_id FROM postings)
+				AND topic_id NOT IN (SELECT topic_id FROM clearances)
+				AND topic_id NOT IN (SELECT topic_id FROM pending_mutations)`)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var id int64
+			if err := rows.Scan(&id); err != nil {
+				return err
+			}
+			ids = append(ids, id)
+		}
+		return rows.Err()
+	})
+	return ids, err
+}
+
+// ForgetTopics deletes the cached entries of threads and takes them out of search, for
+// threads that no longer exist on HEY.
+func (s *Store) ForgetTopics(ctx context.Context, topicIDs []int64) error {
+	if len(topicIDs) == 0 {
+		return nil
+	}
+	return s.withWriteTx(ctx, func(tx *sql.Tx) error {
+		for _, tid := range topicIDs {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM entries WHERE topic_id = ?`, tid); err != nil {
+				return err
+			}
+		}
+		return pruneOrphanedFTSTx(ctx, tx, topicIDs)
+	})
+}

@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -357,5 +358,60 @@ func TestNextUnhydratedTopicsPrioritizesBubbledAndUnseenImbox(t *testing.T) {
 		if got[i] != want[i] {
 			t.Fatalf("NextUnhydratedTopics[%d] = %d (full=%v), want %v", i, got[i], got, want)
 		}
+	}
+}
+
+func TestForgetUnboxedTopicsLeavesBoxedAndScreenerThreads(t *testing.T) {
+	ctx := t.Context()
+	s := openTestStore(t)
+
+	if err := s.CommitBoxPage(ctx, BoxPageCommit{
+		Postings: []PostingRecord{
+			{ID: 1, AccountID: 1, BoxID: 1, BoxKind: "imbox", TopicID: 901, Kind: "topic", Subject: "Imbox", ActiveAt: "2026-12-05T12:00:00Z", EntryCount: 1},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReplaceClearances(ctx, 1, []ClearanceRecord{
+		{ID: 50, AccountID: 1, TopicID: 903, SenderName: "First Timer", Subject: "Hi", CreatedAt: "2026-12-05T11:00:00Z"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, topic := range []int64{901, 903, 5001} {
+		if err := s.SaveTopicEntries(ctx, topic, []EntryRecord{
+			{ID: topic*10 + 1, TopicID: topic, AccountID: 1, Kind: "message", BodyText: "Body", HasBody: true},
+		}, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	unboxed, err := s.UnboxedTopicIDs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(unboxed) != "[5001]" {
+		t.Fatalf("UnboxedTopicIDs = %v, want [5001]", unboxed)
+	}
+	if err := s.ForgetTopics(ctx, unboxed); err != nil {
+		t.Fatal(err)
+	}
+
+	counts := map[int64]int{}
+	for _, topic := range []int64{901, 903, 5001} {
+		var n int
+		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM entries WHERE topic_id = ?`, topic).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		counts[topic] = n
+	}
+	if fmt.Sprint(counts) != "map[901:1 903:1 5001:0]" {
+		t.Fatalf("entries per topic = %v", counts)
+	}
+	var indexed int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM mail_fts WHERE rowid = 5001`).Scan(&indexed); err != nil {
+		t.Fatal(err)
+	}
+	if indexed != 0 {
+		t.Fatalf("thread 5001 still in search")
 	}
 }

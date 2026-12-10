@@ -23,6 +23,7 @@ func (e *Engine) ListSpam(ctx context.Context, page string) (ThreadPageDTO, erro
 	for i, topic := range listed.Topics {
 		items[i] = topicToPostingDTO(topic)
 	}
+	e.rememberSpamTopics(items)
 	return ThreadPageDTO{TotalCount: listed.TotalCount, NextPage: listed.NextPage, Items: items}, nil
 }
 
@@ -42,16 +43,23 @@ func (e *Engine) MarkNotSpam(ctx context.Context, topicID int64) error {
 	return nil
 }
 
-// EmptySpam permanently deletes everything in Spam.
+// EmptySpam permanently deletes everything in Spam, and the copies of spam threads opened
+// here: they no longer exist on HEY, so their cached messages go too, and a load still in
+// flight can't write them back.
 func (e *Engine) EmptySpam(ctx context.Context) error {
 	client, err := e.APIClient()
 	if err != nil {
 		return err
 	}
-	if err := client.Topics().EmptySpam(ctx); err != nil {
+	if err = client.Topics().EmptySpam(ctx); err != nil {
 		return apierr.FromSDK(err)
 	}
-	return nil
+	unboxed, err := e.store.UnboxedTopicIDs(ctx)
+	if err != nil {
+		return err
+	}
+	e.bumpTopicGens(append(e.listedSpamTopicIDs(), unboxed...))
+	return e.store.ForgetTopics(ctx, unboxed)
 }
 
 func topicToPostingDTO(topic generated.Topic) PostingDTO {
@@ -71,7 +79,24 @@ func topicToPostingDTO(topic generated.Topic) PostingDTO {
 		Seen:              true,
 		ActiveAt:          formatRFC3339OrEmpty(topic.ActiveAt),
 		CreatedAt:         formatRFC3339OrEmpty(topic.CreatedAt),
-		EntryCount:        len(topic.Entries),
 		AppURL:            topic.AppUrl,
 	}
+}
+
+func (e *Engine) rememberSpamTopics(items []PostingDTO) {
+	e.hydrateMu.Lock()
+	defer e.hydrateMu.Unlock()
+	for _, item := range items {
+		e.spamTopicIDs[item.TopicID] = struct{}{}
+	}
+}
+
+func (e *Engine) listedSpamTopicIDs() []int64 {
+	e.hydrateMu.Lock()
+	defer e.hydrateMu.Unlock()
+	ids := make([]int64, 0, len(e.spamTopicIDs))
+	for id := range e.spamTopicIDs {
+		ids = append(ids, id)
+	}
+	return ids
 }

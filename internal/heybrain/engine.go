@@ -76,6 +76,7 @@ type Engine struct {
 	identityResetMu sync.RWMutex
 	identityEpoch   uint64
 	topicGen        map[int64]uint64
+	spamTopicIDs    map[int64]struct{}
 	hydrateInflight map[int64]*hydrateFlight
 
 	beforeSaveCommitHook func()       // optional test hook right before commit lock/epoch check
@@ -203,6 +204,7 @@ func Open(ctx context.Context, cfg Config, listener ChangeListener) (*Engine, er
 		rootCtx:         rootCtx,
 		rootCancel:      rootCancel,
 		topicGen:        make(map[int64]uint64),
+		spamTopicIDs:    make(map[int64]struct{}),
 		hydrateInflight: make(map[int64]*hydrateFlight),
 		topicSaveLocks:  make(map[int64]*sync.Mutex),
 		listener:        listener,
@@ -835,6 +837,7 @@ func (e *Engine) resetLocalUserDataLocked(ctx context.Context) error {
 	e.hydrateMu.Lock()
 	e.identityEpoch++
 	clear(e.topicGen)
+	clear(e.spamTopicIDs)
 	e.hydrateMu.Unlock()
 
 	var draftErr error

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/basecamp/hey-cli/internal/apierr"
+	"github.com/basecamp/hey-cli/internal/store"
 )
 
 func TestListSpamReadsOnePageAtATime(t *testing.T) {
@@ -24,7 +25,7 @@ func TestListSpamReadsOnePageAtATime(t *testing.T) {
 			_, _ = w.Write([]byte(`{"title":"Spam","topics":[{"id":5001,"account_id":1,"name":"You won a prize","app_url":"https://app.hey.com/topics/5001",` +
 				`"active_at":"2026-12-03T10:00:00Z","created_at":"2026-12-02T10:00:00Z",` +
 				`"creator":{"id":77,"name":"Prize Desk","email_address":"prizes@example.com","initials":"PD","avatar_background_color":"#f00"},` +
-				`"latest_entry":{"id":9001,"summary":"Claim it now"},"entries":[{"id":9000},{"id":9001}]}]}`))
+				`"latest_entry":{"id":9001,"summary":"Claim it now"}}]}`))
 		case "2":
 			_, _ = w.Write([]byte(`{"title":"Spam","topics":[{"id":5002,"account_id":2,"name":"Cheap watches","creator":{"id":78,"name":"Watch Shop"}}]}`))
 		default:
@@ -50,7 +51,7 @@ func TestListSpamReadsOnePageAtATime(t *testing.T) {
 		ID: 5001, AccountID: 1, TopicID: 5001, Kind: "topic", Subject: "You won a prize", Summary: "Claim it now",
 		SenderName: "Prize Desk", SenderEmail: "prizes@example.com", SenderContactID: 77, SenderAvatarColor: "#f00",
 		SenderInitials: "PD", Seen: true, ActiveAt: "2026-12-03T10:00:00Z", CreatedAt: "2026-12-02T10:00:00Z",
-		EntryCount: 2, AppURL: srv.URL + "/topics/5001",
+		AppURL: srv.URL + "/topics/5001",
 	}
 	if got != want {
 		t.Fatalf("row = %+v\nwant  %+v", got, want)
@@ -88,8 +89,17 @@ func TestNotSpamAndEmptySpam(t *testing.T) {
 	if err := eng.MarkNotSpam(t.Context(), 5001); err != nil {
 		t.Fatalf("MarkNotSpam: %v", err)
 	}
+	// A spam thread opened here leaves its messages in the cache; emptying Spam takes them out.
+	if err := eng.store.SaveTopicEntries(t.Context(), 5002, []store.EntryRecord{
+		{ID: 9002, TopicID: 5002, AccountID: 1, Kind: "message", BodyText: "Claim it now", HasBody: true},
+	}, true); err != nil {
+		t.Fatal(err)
+	}
 	if err := eng.EmptySpam(t.Context()); err != nil {
 		t.Fatalf("EmptySpam: %v", err)
+	}
+	if left, err := eng.store.UnboxedTopicIDs(t.Context()); err != nil || len(left) != 0 {
+		t.Fatalf("cached spam threads after emptying = %v, %v", left, err)
 	}
 	if got := strings.Join(requests[before:], ", "); got != "PUT /topics/5001/status/ham.json, DELETE /topics/spam/all.json" {
 		t.Fatalf("requests = %s", got)
