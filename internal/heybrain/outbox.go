@@ -251,6 +251,7 @@ func (e *Engine) EnqueueAndApplyMutation(ctx context.Context, req MutationReques
 		Slot:            strings.ToLower(strings.TrimSpace(req.Slot)),
 		OnDate:          strings.TrimSpace(req.OnDate),
 		Decision:        strings.TrimSpace(req.Decision),
+		Spam:            req.Spam,
 		Name:            strings.TrimSpace(req.Name),
 		EntryID:         req.EntryID,
 		From:            strings.TrimSpace(req.From),
@@ -315,6 +316,9 @@ func (e *Engine) EnqueueAndApplyMutation(ctx context.Context, req MutationReques
 		}
 		if req.TargetBoxKind != "" && payload.TargetBoxKind == "" {
 			return MutationResult{}, apierr.ErrUsage("invalid screener destination box: " + req.TargetBoxKind)
+		}
+		if payload.Spam && payload.Decision != string(hey.ClearanceDenied) {
+			return MutationResult{}, apierr.ErrUsage("only a screened-out sender can be marked as spam")
 		}
 	case "label_add":
 		if len(pids) == 0 || payload.FolderID == 0 {
@@ -936,6 +940,7 @@ func (e *Engine) executeOutboxNonSend(ctx context.Context, m store.PendingMutati
 			}
 			opts.DesignationBoxID = boxID
 		}
+		opts.Spam = p.Spam
 		_, err = client.Clearances().Screen(ctx, p.ClearanceID, generated.ClearanceStatus(p.Decision), opts)
 		return apierr.FromSDK(err)
 

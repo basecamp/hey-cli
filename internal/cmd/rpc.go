@@ -484,6 +484,37 @@ func (s *rpcServer) dispatch(ctx context.Context, method string, params json.Raw
 		return s.enqueueWithKind(ctx, "bubble_up", params)
 	case "triage.pop_bubble":
 		return s.enqueueWithKind(ctx, "pop_bubble", params)
+	case "screener.spam_all":
+		var p struct {
+			ClearanceIDs []int64 `json:"clearance_ids"`
+		}
+		if err := decodeRPCParams(params, &p); err != nil {
+			return nil, err
+		}
+		if err := eng.ScreenAllAsSpam(ctx, p.ClearanceIDs); err != nil {
+			return nil, err
+		}
+		return map[string]any{"screened": len(p.ClearanceIDs)}, nil
+
+	case "spam_corps.status":
+		enlisted, err := eng.SpamCorpsStatus(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"enlisted": enlisted}, nil
+
+	case "spam_corps.join":
+		if err := eng.JoinSpamCorps(ctx); err != nil {
+			return nil, err
+		}
+		return map[string]any{"enlisted": true}, nil
+
+	case "spam_corps.leave":
+		if err := eng.LeaveSpamCorps(ctx); err != nil {
+			return nil, err
+		}
+		return map[string]any{"enlisted": false}, nil
+
 	case "screener.screen":
 		return s.enqueueWithKind(ctx, "screen", params)
 	case "labels.add":

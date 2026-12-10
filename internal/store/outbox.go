@@ -27,6 +27,7 @@ type OutboxPayload struct {
 	OnDate        string `json:"on_date,omitempty"`
 	BubbleUpAt    string `json:"bubble_up_at,omitempty"`
 	Decision      string `json:"decision,omitempty"`
+	Spam          bool   `json:"spam,omitempty"`
 
 	// Labels / Rename
 	Name         string `json:"name,omitempty"`

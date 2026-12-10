@@ -250,20 +250,22 @@ type BundleDTO struct {
 
 // MutationRequest describes an offline-capable mutation enqueued into the persistent outbox.
 type MutationRequest struct {
-	ClientOpID      string   `json:"client_op_id,omitempty"`
-	Kind            string   `json:"kind"` // send_compose, send_reply, send_forward, move, seen, trash, bubble_up, pop_bubble, screen, label_add, label_remove, label_create, rename, comment, contact_deliver, contact_bundle, contact_note
-	PostingIDs      []int64  `json:"posting_ids,omitempty"`
-	PostingID       int64    `json:"posting_id,omitempty"`
-	TopicID         int64    `json:"topic_id,omitempty"`
-	EntryID         int64    `json:"entry_id,omitempty"`
-	ClearanceID     int64    `json:"clearance_id,omitempty"`
-	FolderID        int64    `json:"folder_id,omitempty"`
-	ContactID       int64    `json:"contact_id,omitempty"`
-	TargetBoxKind   string   `json:"target_box_kind,omitempty"`
-	Seen            *bool    `json:"seen,omitempty"`
-	Slot            string   `json:"slot,omitempty"`
-	OnDate          string   `json:"on_date,omitempty"`
-	Decision        string   `json:"decision,omitempty"`
+	ClientOpID    string  `json:"client_op_id,omitempty"`
+	Kind          string  `json:"kind"` // send_compose, send_reply, send_forward, move, seen, trash, bubble_up, pop_bubble, screen, label_add, label_remove, label_create, rename, comment, contact_deliver, contact_bundle, contact_note
+	PostingIDs    []int64 `json:"posting_ids,omitempty"`
+	PostingID     int64   `json:"posting_id,omitempty"`
+	TopicID       int64   `json:"topic_id,omitempty"`
+	EntryID       int64   `json:"entry_id,omitempty"`
+	ClearanceID   int64   `json:"clearance_id,omitempty"`
+	FolderID      int64   `json:"folder_id,omitempty"`
+	ContactID     int64   `json:"contact_id,omitempty"`
+	TargetBoxKind string  `json:"target_box_kind,omitempty"`
+	Seen          *bool   `json:"seen,omitempty"`
+	Slot          string  `json:"slot,omitempty"`
+	OnDate        string  `json:"on_date,omitempty"`
+	Decision      string  `json:"decision,omitempty"`
+	// Spam, with a "denied" screen decision, also marks what the sender has waiting as spam.
+	Spam            bool     `json:"spam,omitempty"`
 	Name            string   `json:"name,omitempty"`
 	From            string   `json:"from,omitempty"`
 	ActingSenderID  int64    `json:"acting_sender_id,omitempty"`
