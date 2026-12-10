@@ -56,7 +56,11 @@ func TestRPCSnippets(t *testing.T) {
 			t.Errorf("%s(%s) was accepted", method, params)
 		}
 	}
-	for _, params := range []string{`{"name":" ","content":"Hi"}`, `{"name":"Greeting","content_html":" "}`} {
+	for _, params := range []string{
+		`{"name":" ","content":"Hi"}`,
+		`{"name":"Greeting","content_html":" "}`,
+		`{"name":"Greeting","content":"","content_html":"<div>Hi</div>"}`,
+	} {
 		if _, err := s.dispatch(t.Context(), "snippet.create", json.RawMessage(params)); err == nil {
 			t.Errorf("snippet.create(%s) was accepted", params)
 		}
