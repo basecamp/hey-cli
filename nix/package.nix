@@ -18,7 +18,7 @@ buildGoModule.override { inherit go; } (finalAttrs: {
 
   # To update: run `make update-nix-hash` (Docker). It rewrites this quoted
   # value in place, so keep it a string literal rather than lib.fakeHash.
-  vendorHash = "sha256-x1PjmWU/MwM2jJ5VGt210DHiMw7Q9ayrxzwD8VX+wcg=";
+  vendorHash = "sha256-+ZZP7yOrwjxxQ+tEDkGHBl9mRuR/HGz92cIEEGk24SE=";
 
   subPackages = [ "cmd/hey" ];
 
