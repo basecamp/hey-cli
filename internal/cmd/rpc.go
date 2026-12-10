@@ -348,6 +348,33 @@ func (s *rpcServer) dispatch(ctx context.Context, method string, params json.Raw
 		}
 		return eng.GetThread(ctx, p.TopicID)
 
+	case "spam.list":
+		var p struct {
+			Page string `json:"page"`
+		}
+		if err := decodeRPCParams(params, &p); err != nil {
+			return nil, err
+		}
+		return eng.ListSpam(ctx, p.Page)
+
+	case "spam.empty":
+		if err := eng.EmptySpam(ctx); err != nil {
+			return nil, err
+		}
+		return map[string]any{"emptied": true}, nil
+
+	case "thread.not_spam":
+		var p struct {
+			TopicID int64 `json:"topic_id"`
+		}
+		if err := decodeRPCParams(params, &p); err != nil {
+			return nil, err
+		}
+		if err := eng.MarkNotSpam(ctx, p.TopicID); err != nil {
+			return nil, err
+		}
+		return map[string]any{"not_spam": true}, nil
+
 	case "labels.list":
 		items, err := eng.ListLabels(ctx)
 		if err != nil {

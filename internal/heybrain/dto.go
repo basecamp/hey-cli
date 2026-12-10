@@ -317,3 +317,11 @@ type AgentHandler interface {
 	Search(query string, limit int) (any, error)
 	Screen(ctx json.RawMessage) (any, error)
 }
+
+// ThreadPageDTO is one page of a thread list HEY keeps outside the boxes, such as Spam. Each
+// thread comes as a posting-shaped row whose id is the thread's own.
+type ThreadPageDTO struct {
+	TotalCount int          `json:"total_count"`
+	NextPage   string       `json:"next_page,omitempty"`
+	Items      []PostingDTO `json:"items"`
+}
