@@ -134,6 +134,7 @@ func newCollectionCommand() *collectionCommand {
 	command.cmd.AddCommand(newCollectionCreateCommand().cmd)
 	command.cmd.AddCommand(newCollectionRemoveCommand().cmd)
 	command.cmd.AddCommand(newCollectionUpdateCommand().cmd)
+	command.cmd.AddCommand(newCollectionDeleteCommand().cmd)
 	return command
 }
 
@@ -298,6 +299,40 @@ func (c *collectionUpdateCommand) run(cmd *cobra.Command, args []string) error {
 	}
 
 	return writeCollectionMutation(cmd, fmt.Sprintf("Collection %d updated", collectionID))
+}
+
+type collectionDeleteCommand struct {
+	cmd *cobra.Command
+}
+
+func newCollectionDeleteCommand() *collectionDeleteCommand {
+	collectionDeleteCommand := &collectionDeleteCommand{}
+	collectionDeleteCommand.cmd = &cobra.Command{
+		Use:   "delete <id>",
+		Short: "Delete a collection",
+		Annotations: map[string]string{
+			"agent_notes": "Deletes the collection only; the threads in it stay where they are.",
+		},
+		Example: `  hey collection delete 123`,
+		RunE:    collectionDeleteCommand.run,
+		Args:    usageExactOneArg(),
+	}
+	return collectionDeleteCommand
+}
+
+func (c *collectionDeleteCommand) run(cmd *cobra.Command, args []string) error {
+	if err := requireAuth(); err != nil {
+		return err
+	}
+	collectionID, err := parsePositiveID(args[0], "collection")
+	if err != nil {
+		return err
+	}
+	if err := sdk.Collections().Delete(cmd.Context(), collectionID); err != nil {
+		return apierr.FromSDK(err)
+	}
+
+	return writeCollectionMutation(cmd, fmt.Sprintf("Collection %d deleted", collectionID))
 }
 
 type collectionAddCommand struct {

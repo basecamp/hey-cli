@@ -114,6 +114,7 @@ hey collection add
 hey collection add --to
 hey collection create
 hey collection create --summary
+hey collection delete
 hey collection list
 hey collection list --all
 hey collection list --limit

@@ -42,6 +42,7 @@ keep that cursor and, for every view but Sent, `X-Total-Count`.
 | `/collections/{id}.json` | GET | SDK `Collections().GetPage` | `hey collection view <id>`, Mail TUI collections | covered |
 | `/collections` | POST | SDK `Collections().Create` | `hey collection create` | covered |
 | `/collections/{id}.json` | PATCH | SDK `Collections().Update` | `hey collection update` | covered |
+| `/collections/{id}` | DELETE | SDK `Collections().Delete` | `hey collection delete` | covered |
 | `/topics/{id}/collecting` | POST | SDK `Collections().AddTopic` | `hey collection add`, TUI `n/N` | covered |
 | `/topics/{id}/collecting` | DELETE | SDK `Collections().RemoveTopic` | `hey collection remove`, TUI `n/N` | covered |
 | `/advanced_search.json` | GET | SDK `Search().Search`, `Search().SearchPage` | `hey search`, TUI `/` or `s/S` | covered |

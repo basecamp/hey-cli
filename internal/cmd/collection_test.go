@@ -272,6 +272,15 @@ func TestCollectionMutationCommands(t *testing.T) {
 			},
 		},
 		{
+			name: "delete", args: []string{"collection", "delete", "12"},
+			method: http.MethodDelete, path: "/collections/12", wantSummary: "Collection 12 deleted",
+			check: func(t *testing.T, r *http.Request) {
+				if r.ContentLength > 0 {
+					t.Errorf("delete sent a body of %d bytes", r.ContentLength)
+				}
+			},
+		},
+		{
 			name: "add", args: []string{"collection", "add", "501", "--to", "12"},
 			method: http.MethodPost, path: "/topics/501/collecting", wantSummary: "1 thread added to collection 12",
 			check: func(t *testing.T, r *http.Request) {
@@ -337,6 +346,7 @@ func TestCollectionValidationMakesNoRequest(t *testing.T) {
 		{args: []string{"collection", "update", "12"}, want: "at least one"},
 		{args: []string{"collection", "update", "12", "--name", "   "}, want: "collection name is required"},
 		{args: []string{"collection", "update", "12", "--summary", "   "}, want: "collection summary is required"},
+		{args: []string{"collection", "delete", "bad"}, want: "invalid collection ID"},
 		{args: []string{"collection", "add", "501"}, want: "collection is required"},
 		{args: []string{"collection", "add", "bad", "--to", "12"}, want: "invalid topic ID"},
 		{args: []string{"collection", "add", "501", "501", "--to", "12"}, want: "duplicate topic ID"},

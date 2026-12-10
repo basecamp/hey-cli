@@ -3,6 +3,7 @@ package heybrain
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -70,4 +71,129 @@ func subjectsAndTopics(items []PostingDTO) string {
 		parts[i] = fmt.Sprintf("%s/%d/%d", p.Subject, p.TopicID, p.AccountID)
 	}
 	return strings.Join(parts, " ")
+}
+
+func TestCreateCollectionReturnsTheNewCollection(t *testing.T) {
+	var posted string
+	var srv = newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/collections":
+			_ = r.ParseForm()
+			posted = r.PostForm.Get("collection[name]")
+			w.Header().Set("Location", "/collections")
+			w.WriteHeader(http.StatusFound)
+		case r.Method == http.MethodGet && r.URL.Path == "/collections.json":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`[{"id":12,"name":"Kitchen remodel"},{"id":90,"name":"Kitchen remodel"},{"id":34,"name":"Project Apollo"}]`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	eng := openTestEngine(t, srv.URL, nil)
+	defer func() { _ = eng.Close() }()
+	_ = eng.LoginWithToken("tok")
+	eng.identityVerified.Store(true)
+
+	created, err := eng.CreateCollection(t.Context(), "  Kitchen remodel ")
+	if err != nil {
+		t.Fatalf("CreateCollection: %v", err)
+	}
+	if posted != "Kitchen remodel" || created != (CollectionDTO{ID: 90, Name: "Kitchen remodel"}) {
+		t.Fatalf("posted %q, created %+v", posted, created)
+	}
+
+	_, err = eng.CreateCollection(t.Context(), " ")
+	var usage *apierr.Error
+	if !errors.As(err, &usage) || usage.Code != apierr.CodeUsage {
+		t.Fatalf("blank name error = %v", err)
+	}
+}
+
+func TestUpdateAndDeleteCollection(t *testing.T) {
+	var requests []string
+	var srv = newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		requests = append(requests, r.Method+" "+r.URL.Path+" "+string(raw))
+		switch {
+		case r.Method == http.MethodPatch && r.URL.Path == "/collections/55.json":
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodDelete && r.URL.Path == "/collections/55":
+			w.Header().Set("Location", "/collections")
+			w.WriteHeader(http.StatusFound)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	eng := openTestEngine(t, srv.URL, nil)
+	defer func() { _ = eng.Close() }()
+	_ = eng.LoginWithToken("tok")
+	eng.identityVerified.Store(true)
+
+	if err := eng.UpdateCollection(t.Context(), 55, " Kitchen renovation ", ""); err != nil {
+		t.Fatalf("UpdateCollection name: %v", err)
+	}
+	if err := eng.UpdateCollection(t.Context(), 55, "", "Contractor decisions"); err != nil {
+		t.Fatalf("UpdateCollection summary: %v", err)
+	}
+	if err := eng.DeleteCollection(t.Context(), 55); err != nil {
+		t.Fatalf("DeleteCollection: %v", err)
+	}
+	want := []string{
+		`PATCH /collections/55.json {"collection":{"name":"Kitchen renovation"}}`,
+		`PATCH /collections/55.json {"collection":{"summary":"Contractor decisions"}}`,
+		`DELETE /collections/55 `,
+	}
+	if strings.Join(requests, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("requests =\n%s", strings.Join(requests, "\n"))
+	}
+
+	for name, err := range map[string]error{
+		"blank update": eng.UpdateCollection(t.Context(), 55, " ", " "),
+		"update id 0":  eng.UpdateCollection(t.Context(), 0, "Kitchen", ""),
+		"delete id 0":  eng.DeleteCollection(t.Context(), 0),
+	} {
+		var usage *apierr.Error
+		if !errors.As(err, &usage) || usage.Code != apierr.CodeUsage {
+			t.Errorf("%s error = %v, want a usage error", name, err)
+		}
+	}
+	if len(requests) != 3 {
+		t.Errorf("usage errors sent requests: %v", requests[3:])
+	}
+}
+
+func TestThreadCollectionsReadsTheTopicFromHEY(t *testing.T) {
+	var srv = newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || strings.TrimSuffix(r.URL.Path, ".json") != "/topics/5001" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":5001,"name":"Cabinet quote","collections":[{"id":55,"name":"Kitchen remodel"},{"id":34,"name":"Project Apollo"}]}`))
+	}))
+	defer srv.Close()
+
+	eng := openTestEngine(t, srv.URL, nil)
+	defer func() { _ = eng.Close() }()
+	_ = eng.LoginWithToken("tok")
+	eng.identityVerified.Store(true)
+
+	got, err := eng.ThreadCollections(t.Context(), 5001)
+	if err != nil {
+		t.Fatalf("ThreadCollections: %v", err)
+	}
+	want := []CollectionDTO{{ID: 55, Name: "Kitchen remodel"}, {ID: 34, Name: "Project Apollo"}}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("collections = %v, want %v", got, want)
+	}
+
+	_, err = eng.ThreadCollections(t.Context(), 0)
+	var usage *apierr.Error
+	if !errors.As(err, &usage) || usage.Code != apierr.CodeUsage {
+		t.Fatalf("topic 0 error = %v, want a usage error", err)
+	}
 }

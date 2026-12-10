@@ -595,6 +595,30 @@ func (e *Engine) ListCollections(ctx context.Context) ([]CollectionDTO, error) {
 	return []CollectionDTO{}, nil
 }
 
+// ThreadCollections returns the collections a thread is in, read from HEY: the store doesn't
+// keep a thread's collections.
+func (e *Engine) ThreadCollections(ctx context.Context, topicID int64) ([]CollectionDTO, error) {
+	if !e.identityVerified.Load() {
+		return nil, apierr.ErrAuth("verifying account identity")
+	}
+	if topicID <= 0 {
+		return nil, apierr.ErrUsage("topic_id is required")
+	}
+	client := e.sdk()
+	if client == nil {
+		return nil, apierr.ErrAuth("not signed in")
+	}
+	topic, err := client.Topics().Get(ctx, topicID)
+	if err != nil {
+		return nil, apierr.FromSDK(err)
+	}
+	out := make([]CollectionDTO, len(topic.Collections))
+	for i, c := range topic.Collections {
+		out[i] = CollectionDTO{ID: c.Id, Name: c.Name}
+	}
+	return out, nil
+}
+
 // ViewCollection reads one page of a collection's threads from HEY. Collections are not
 // synced into the store, so there is no offline copy to fall back on.
 func (e *Engine) ViewCollection(ctx context.Context, collectionID int64, page string) (CollectionPageDTO, error) {

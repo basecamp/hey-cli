@@ -290,6 +290,7 @@ hey collection list                  # list collections and their IDs
 hey collection view 321 --all        # list every thread in a collection
 hey collection create "Kitchen remodel" --summary "Plans and decisions"
 hey collection update 321 --name "Kitchen renovation"
+hey collection delete 321            # delete a collection; its threads stay
 hey collection add 987 --to 321      # add a topic ID to a collection
 hey collection remove 987 --from 321 # remove a topic ID from a collection
 hey set-aside view                   # list Set Aside threads with their group

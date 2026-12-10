@@ -390,7 +390,19 @@ func (s *rpcServer) dispatch(ctx context.Context, method string, params json.Raw
 		return eng.GetContactDetail(ctx, p.ContactID)
 
 	case "collections.list":
-		items, err := eng.ListCollections(ctx)
+		var p struct {
+			TopicID int64 `json:"topic_id"`
+		}
+		if err := decodeRPCParams(params, &p); err != nil {
+			return nil, err
+		}
+		var items []heybrain.CollectionDTO
+		var err error
+		if p.TopicID > 0 {
+			items, err = eng.ThreadCollections(ctx, p.TopicID)
+		} else {
+			items, err = eng.ListCollections(ctx)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -515,6 +527,41 @@ func (s *rpcServer) dispatch(ctx context.Context, method string, params json.Raw
 			DraftID:         req.DraftID,
 			NoNameTag:       req.NoNameTag,
 		})
+
+	case "collection.create":
+		var p struct {
+			Name string `json:"name"`
+		}
+		if err := decodeRPCParams(params, &p); err != nil {
+			return nil, err
+		}
+		return eng.CreateCollection(ctx, p.Name)
+
+	case "collection.update":
+		var p struct {
+			CollectionID int64  `json:"collection_id"`
+			Name         string `json:"name"`
+			Summary      string `json:"summary"`
+		}
+		if err := decodeRPCParams(params, &p); err != nil {
+			return nil, err
+		}
+		if err := eng.UpdateCollection(ctx, p.CollectionID, p.Name, p.Summary); err != nil {
+			return nil, err
+		}
+		return map[string]any{"updated": true}, nil
+
+	case "collection.delete":
+		var p struct {
+			CollectionID int64 `json:"collection_id"`
+		}
+		if err := decodeRPCParams(params, &p); err != nil {
+			return nil, err
+		}
+		if err := eng.DeleteCollection(ctx, p.CollectionID); err != nil {
+			return nil, err
+		}
+		return map[string]any{"deleted": true}, nil
 
 	case "collection.add":
 		var p struct {

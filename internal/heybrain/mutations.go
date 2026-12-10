@@ -453,6 +453,72 @@ func (e *Engine) RemoveFromCollection(ctx context.Context, topicID, collectionID
 	return nil
 }
 
+// CreateCollection makes a new collection named name. HEY doesn't answer with the new
+// collection, so it is read back from the list: the highest ID with that name is the newest.
+func (e *Engine) CreateCollection(ctx context.Context, name string) (CollectionDTO, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return CollectionDTO{}, apierr.ErrUsage("collection name is required")
+	}
+	sdk := e.sdk()
+	if sdk == nil {
+		return CollectionDTO{}, apierr.ErrNetwork(errors.New("SDK client is not initialized"))
+	}
+	accountID, _ := sdk.AccountID()
+	if err := sdk.Collections().Create(ctx, hey.CreateCollectionParams{Name: name, AccountID: accountID}); err != nil {
+		return CollectionDTO{}, apierr.FromSDK(err)
+	}
+	collections, err := e.ListCollections(ctx)
+	if err != nil {
+		return CollectionDTO{}, err
+	}
+	var created CollectionDTO
+	for _, c := range collections {
+		if c.Name == name && c.ID > created.ID {
+			created = c
+		}
+	}
+	if created.ID == 0 {
+		return CollectionDTO{}, fmt.Errorf("collection %q was created but isn't in the collection list", name)
+	}
+	return created, nil
+}
+
+// UpdateCollection changes a collection's name, summary, or both. An empty value leaves that
+// field as it is.
+func (e *Engine) UpdateCollection(ctx context.Context, collectionID int64, name, summary string) error {
+	name, summary = strings.TrimSpace(name), strings.TrimSpace(summary)
+	if collectionID <= 0 {
+		return apierr.ErrUsage("collection_id is required")
+	}
+	if name == "" && summary == "" {
+		return apierr.ErrUsage("name or summary is required")
+	}
+	sdk := e.sdk()
+	if sdk == nil {
+		return apierr.ErrNetwork(errors.New("SDK client is not initialized"))
+	}
+	if err := sdk.Collections().Update(ctx, collectionID, hey.UpdateCollectionParams{Name: name, Summary: summary}); err != nil {
+		return apierr.FromSDK(err)
+	}
+	return nil
+}
+
+// DeleteCollection deletes a collection. The threads in it stay where they are.
+func (e *Engine) DeleteCollection(ctx context.Context, collectionID int64) error {
+	if collectionID <= 0 {
+		return apierr.ErrUsage("collection_id is required")
+	}
+	sdk := e.sdk()
+	if sdk == nil {
+		return apierr.ErrNetwork(errors.New("SDK client is not initialized"))
+	}
+	if err := sdk.Collections().Delete(ctx, collectionID); err != nil {
+		return apierr.FromSDK(err)
+	}
+	return nil
+}
+
 // UpdateContact updates a contact's name, primary email, or comma-separated aliases on HEY
 // and syncs the updated record into the local contacts table.
 func (e *Engine) UpdateContact(ctx context.Context, contactID int64, name, email, aliasesCSV string) error {
