@@ -815,7 +815,7 @@ func (e *Engine) entriesForTopic(ctx context.Context, topicID int64) ([]store.En
 	rows, err := e.readDB.QueryContext(ctx, `
 		SELECT id, topic_id, account_id, kind, sender_name, alternative_sender_name, sender_email,
 			sender_avatar_url, sender_avatar_color, sender_avatar_path,
-			to_list, cc_list, subject, body_html, body_text, created_at, has_body
+			to_list, cc_list, subject, body_html, body_text, display_html, created_at, has_body
 		FROM entries
 		WHERE topic_id = ?
 		ORDER BY created_at ASC, id ASC
@@ -832,7 +832,7 @@ func (e *Engine) entriesForTopic(ctx context.Context, topicID int64) ([]store.En
 		if scanErr := rows.Scan(
 			&r.ID, &r.TopicID, &r.AccountID, &r.Kind, &r.SenderName, &r.AlternativeSenderName, &r.SenderEmail,
 			&r.SenderAvatarURL, &r.SenderAvatarColor, &r.SenderAvatarPath,
-			&r.ToList, &r.CCList, &r.Subject, &r.BodyHTML, &r.BodyText, &r.CreatedAt, &hasBody,
+			&r.ToList, &r.CCList, &r.Subject, &r.BodyHTML, &r.BodyText, &r.DisplayHTML, &r.CreatedAt, &hasBody,
 		); scanErr != nil {
 			return nil, scanErr
 		}
@@ -936,6 +936,7 @@ func entryRecordToDTO(e store.EntryRecord) EntryDTO {
 		Subject:               e.Subject,
 		BodyHTML:              e.BodyHTML,
 		BodyText:              e.BodyText,
+		DisplayHTML:           e.DisplayHTML,
 		CreatedAt:             e.CreatedAt,
 		HasBody:               e.HasBody,
 	}

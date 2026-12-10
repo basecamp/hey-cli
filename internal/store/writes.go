@@ -280,8 +280,8 @@ func (s *Store) SaveTopicsEntriesBatch(ctx context.Context, batches []TopicEntri
 			INSERT INTO entries(
 				id, topic_id, account_id, kind, sender_name, alternative_sender_name, sender_email,
 				sender_avatar_url, sender_avatar_color, sender_avatar_path,
-				to_list, cc_list, subject, body_html, body_text, created_at, has_body
-			) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				to_list, cc_list, subject, body_html, body_text, display_html, created_at, has_body
+			) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(id) DO UPDATE SET
 				topic_id = excluded.topic_id, account_id = excluded.account_id, kind = excluded.kind,
 				sender_name = excluded.sender_name, alternative_sender_name = excluded.alternative_sender_name, sender_email = excluded.sender_email,
@@ -294,6 +294,7 @@ func (s *Store) SaveTopicsEntriesBatch(ctx context.Context, batches []TopicEntri
 				to_list = excluded.to_list, cc_list = excluded.cc_list, subject = excluded.subject,
 				body_html = CASE WHEN excluded.has_body = 1 THEN excluded.body_html ELSE entries.body_html END,
 				body_text = CASE WHEN excluded.has_body = 1 THEN excluded.body_text ELSE entries.body_text END,
+				display_html = CASE WHEN excluded.has_body = 1 THEN excluded.display_html ELSE entries.display_html END,
 				created_at = excluded.created_at, has_body = MAX(entries.has_body, excluded.has_body)
 		`)
 		if err != nil {
@@ -311,7 +312,7 @@ func (s *Store) SaveTopicsEntriesBatch(ctx context.Context, batches []TopicEntri
 				if _, execErr := stmt.ExecContext(ctx,
 					e.ID, e.TopicID, e.AccountID, e.Kind, e.SenderName, e.AlternativeSenderName, e.SenderEmail,
 					e.SenderAvatarURL, e.SenderAvatarColor, e.SenderAvatarPath,
-					e.ToList, e.CCList, e.Subject, e.BodyHTML, e.BodyText, e.CreatedAt, boolToInt(e.HasBody),
+					e.ToList, e.CCList, e.Subject, e.BodyHTML, e.BodyText, e.DisplayHTML, e.CreatedAt, boolToInt(e.HasBody),
 				); execErr != nil {
 					return fmt.Errorf("upsert entry %d: %w", e.ID, execErr)
 				}

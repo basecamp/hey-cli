@@ -422,14 +422,15 @@ func boundedError(err error) error {
 // the retention limit.
 func retained(message *generated.Message, retainRecipients, retainReceivedVia bool) (*generated.Message, int64) {
 	kept := &generated.Message{
-		Id:        message.Id,
-		Content:   message.Content,
-		Subject:   message.Subject,
-		Url:       message.Url,
-		Creator:   retainedContact(message.Creator),
-		Sender:    retainedContact(message.Sender),
-		CreatedAt: message.CreatedAt,
-		UpdatedAt: message.UpdatedAt,
+		Id:             message.Id,
+		Content:        message.Content,
+		DisplayContent: message.DisplayContent,
+		Subject:        message.Subject,
+		Url:            message.Url,
+		Creator:        retainedContact(message.Creator),
+		Sender:         retainedContact(message.Sender),
+		CreatedAt:      message.CreatedAt,
+		UpdatedAt:      message.UpdatedAt,
 		// The thread's id and screening, fixed-size and inside retainedOverhead.
 		TopicId:    message.TopicId,
 		ScreenedIn: message.ScreenedIn,
@@ -444,7 +445,7 @@ func retained(message *generated.Message, retainRecipients, retainReceivedVia bo
 	if retainReceivedVia {
 		kept.ReceivedVia = retainedReceivedVia(message.ReceivedVia)
 	}
-	size := int64(len(kept.Content)+len(kept.Subject)+len(kept.Url)+
+	size := int64(len(kept.Content)+len(kept.DisplayContent)+len(kept.Subject)+len(kept.Url)+
 		len(kept.Creator.Name)+len(kept.Creator.EmailAddress)+
 		len(kept.Sender.Name)+len(kept.Sender.EmailAddress)) + retainedOverhead
 	if retainRecipients {

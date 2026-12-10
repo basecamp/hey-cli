@@ -77,6 +77,7 @@ type EntryRecord struct {
 	Subject               string
 	BodyHTML              string
 	BodyText              string
+	DisplayHTML           string
 	CreatedAt             string
 	HasBody               bool
 }

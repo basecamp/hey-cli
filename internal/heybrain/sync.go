@@ -1301,7 +1301,7 @@ func ClearanceToStoreRecord(c generated.Clearance, accountID int64) store.Cleara
 func EntryToStoreRecord(topicID, accountID int64, entry generated.Entry, msg *generated.Message, state threadload.State) store.EntryRecord {
 	creator, createdAt, subject := entry.Creator, entry.CreatedAt, entry.Subject
 	altSenderName := strings.TrimSpace(entry.AlternativeSenderName)
-	var bodyHTML, bodyText, toList, ccList string
+	var bodyHTML, bodyText, displayHTML, toList, ccList string
 	hasBody := false
 	if msg != nil {
 		if creator.Id == 0 {
@@ -1317,6 +1317,7 @@ func EntryToStoreRecord(topicID, accountID int64, entry generated.Entry, msg *ge
 		if bodyHTML != "" {
 			bodyText = htmlutil.ToText(bodyHTML)
 		}
+		displayHTML = msg.DisplayContent
 		hasBody = state == threadload.StateHydrated || state == threadload.StateBodyless
 		toList, ccList = formatContactList(msg.Addressed.Directly), formatContactList(msg.Addressed.Copied)
 	}
@@ -1335,6 +1336,7 @@ func EntryToStoreRecord(topicID, accountID int64, entry generated.Entry, msg *ge
 		Subject:               subject,
 		BodyHTML:              bodyHTML,
 		BodyText:              bodyText,
+		DisplayHTML:           displayHTML,
 		CreatedAt:             formatRFC3339OrEmpty(createdAt),
 		HasBody:               hasBody,
 	}

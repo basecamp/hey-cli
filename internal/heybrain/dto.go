@@ -129,6 +129,7 @@ type EntryDTO struct {
 	Subject               string `json:"subject"`
 	BodyHTML              string `json:"body_html,omitempty"`
 	BodyText              string `json:"body_text,omitempty"`
+	DisplayHTML           string `json:"display_html,omitempty"`
 	CreatedAt             string `json:"created_at"`
 	HasBody               bool   `json:"has_body"`
 }

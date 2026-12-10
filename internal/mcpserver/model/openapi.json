@@ -18858,7 +18858,12 @@
             "type": "string"
           },
           "content": {
-            "type": "string"
+            "type": "string",
+            "description": "The body as HEY's editor takes it: the sender's style sheets and the class and style on\nits images are dropped."
+          },
+          "display_content": {
+            "type": "string",
+            "description": "The body as HEY displays it, what the web's message frame holds: the sender's style\nsheets and the class and style on its images kept, attachment URLs needing no session.\nPresent on GetMessage."
           },
           "addressed": {
             "$ref": "#/components/schemas/Addressed"

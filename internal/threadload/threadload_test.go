@@ -430,6 +430,17 @@ func TestRetainedKeepsAndChargesTheSendAsIdentity(t *testing.T) {
 	}
 }
 
+func TestRetainedKeepsAndChargesBothBodies(t *testing.T) {
+	message := &generated.Message{Content: "<p>Hi</p>", DisplayContent: "<style>p{}</style><p>Hi</p>"}
+	kept, size := retained(message, false, false)
+	if kept.Content != message.Content || kept.DisplayContent != message.DisplayContent {
+		t.Errorf("kept content, display content = %q, %q; want both bodies", kept.Content, kept.DisplayContent)
+	}
+	if size != retainedOverhead+int64(len(message.Content)+len(message.DisplayContent)) {
+		t.Errorf("retained size = %d, want both bodies charged", size)
+	}
+}
+
 func TestRetainedKeepsEveryRecipientKindAndOnlyIdentityFields(t *testing.T) {
 	message := &generated.Message{Addressed: generated.Addressed{
 		Directly:    []generated.Contact{fakeRecipient},

@@ -192,3 +192,78 @@ func TestGetThreadRetriesOnceAfterMidFlightTopicGenBump(t *testing.T) {
 		t.Fatalf("expected 2 entry fetches (initial + retry), got %d", fetches.Load())
 	}
 }
+
+func TestGetThreadKeepsTheDisplayHTMLHEYServesBesideTheEditingCopy(t *testing.T) {
+	const (
+		content        = `<p><action-text-attachment content-type="image" url="https://example.com/a.png" width="130" height="130"></action-text-attachment>Boosted</p>`
+		displayContent = `<style>.boost{border-radius:30px}</style><p class="boost"><img src="https://example.com/a.png" width="130" height="130" style="width:30px;height:30px;border-radius:50%">Boosted</p>`
+	)
+	srv := newHEYServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/topics/7002/entries.json":
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{
+					"id":         9002,
+					"topic_id":   7002,
+					"kind":       "message",
+					"subject":    "You got boosts",
+					"created_at": "2026-12-09T21:47:00Z",
+					"url":        "/messages/9002.json",
+					"creator":    map[string]any{"id": 1, "name": "Basecamp", "email_address": "notifications@example.com"},
+				},
+			})
+		case "/messages/9002.json":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id":              9002,
+				"topic_id":        7002,
+				"subject":         "You got boosts",
+				"content":         content,
+				"display_content": displayContent,
+				"created_at":      "2026-12-09T21:47:00Z",
+				"creator":         map[string]any{"id": 1, "name": "Basecamp", "email_address": "notifications@example.com"},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	eng := openTestEngine(t, srv.URL, nil)
+	_ = eng.LoginWithToken("tok")
+	eng.identityVerified.Store(true)
+	_ = eng.store.SetMeta(t.Context(), "user_id", "10")
+
+	if err := eng.store.CommitBoxPage(t.Context(), store.BoxPageCommit{
+		BoxID: 11,
+		Postings: []store.PostingRecord{
+			{ID: 702, AccountID: 1, BoxID: 11, BoxKind: "imbox", TopicID: 7002, Kind: "topic", Subject: "You got boosts", ActiveAt: "2026-12-09T21:47:00Z", EntryCount: 1},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	thread, err := eng.GetThread(t.Context(), 7002)
+	if err != nil {
+		t.Fatalf("GetThread: %v", err)
+	}
+	if len(thread.Entries) != 1 {
+		t.Fatalf("entries = %+v, want the one message", thread.Entries)
+	}
+	entry := thread.Entries[0]
+	if entry.BodyHTML != content || entry.DisplayHTML != displayContent {
+		t.Errorf("body_html, display_html = %q, %q; want the editing copy and the display HTML HEY served", entry.BodyHTML, entry.DisplayHTML)
+	}
+
+	encoded, err := json.Marshal(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire map[string]any
+	if err := json.Unmarshal(encoded, &wire); err != nil {
+		t.Fatal(err)
+	}
+	if wire["display_html"] != displayContent {
+		t.Errorf("display_html on the wire = %v, want the display HTML", wire["display_html"])
+	}
+}
