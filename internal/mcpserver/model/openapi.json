@@ -17136,6 +17136,9 @@
             "type": "integer",
             "format": "int64"
           },
+          "creator": {
+            "$ref": "#/components/schemas/Contact"
+          },
           "topic": {
             "$ref": "#/components/schemas/ClipTopic"
           }

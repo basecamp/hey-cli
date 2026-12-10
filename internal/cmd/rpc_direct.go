@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/basecamp/hey-sdk/go/pkg/generated"
 	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
@@ -513,6 +514,49 @@ var rpcDirectMethods = map[string]rpcDirect{
 		return listSnippets(ctx, call.client)
 	},
 
+	"clip.list": func(ctx context.Context, call rpcCall, params json.RawMessage) (any, error) {
+		return rpcList(ctx, params, clipsReader(call.client))
+	},
+
+	"clip.create": func(ctx context.Context, call rpcCall, params json.RawMessage) (any, error) {
+		var p struct {
+			EntryID int64  `json:"entry_id"`
+			Content string `json:"content"`
+		}
+		if err := decodeRPCParams(params, &p); err != nil {
+			return nil, err
+		}
+		if err := rpcPositiveID(p.EntryID, "entry"); err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(p.Content) == "" {
+			return nil, apierr.ErrUsage("content is required")
+		}
+		if len(p.Content) > maxClipContentBytes {
+			return nil, apierr.ErrUsage(fmt.Sprintf("content exceeds the %d KiB clip limit", maxClipContentBytes>>10))
+		}
+		if err := call.client.Clips().Create(ctx, p.EntryID, p.Content); err != nil {
+			return nil, apierr.FromSDK(err)
+		}
+		return rpcList(ctx, nil, clipsReader(call.client))
+	},
+
+	"clip.delete": func(ctx context.Context, call rpcCall, params json.RawMessage) (any, error) {
+		var p struct {
+			ID int64 `json:"id"`
+		}
+		if err := decodeRPCParams(params, &p); err != nil {
+			return nil, err
+		}
+		if err := rpcPositiveID(p.ID, "clip"); err != nil {
+			return nil, err
+		}
+		if err := call.client.Clips().Delete(ctx, p.ID); err != nil {
+			return nil, apierr.FromSDK(err)
+		}
+		return map[string]int64{"id": p.ID}, nil
+	},
+
 	"screener.history": func(ctx context.Context, call rpcCall, params json.RawMessage) (any, error) {
 		return rpcList(ctx, params, screenedClearancesReader(call.client))
 	},
@@ -552,6 +596,17 @@ func listSnippets(ctx context.Context, client *hey.Client) (any, error) {
 		return nil, apierr.FromSDK(err)
 	}
 	return rpcListPage[generated.Snippet]{Items: nonNil(snippets)}, nil
+}
+
+// clipsReader reads the clips, newest first, a page at a time.
+func clipsReader(client *hey.Client) pageReader[generated.Clip] {
+	return func(ctx context.Context, cursor string) (pageResult[generated.Clip], error) {
+		page, err := client.Clips().ListPage(ctx, cursor)
+		if err != nil {
+			return pageResult[generated.Clip]{}, apierr.FromSDK(err)
+		}
+		return pageResult[generated.Clip]{Items: page.Clips, Cursor: page.NextPage}, nil
+	}
 }
 
 // rpcList answers the page params names, and the cursor for the one after it.

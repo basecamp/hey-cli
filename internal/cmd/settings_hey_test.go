@@ -69,6 +69,9 @@ func (h *settingsHEY) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"time_format":"twelve_hour"}`)
 	case "PUT /calendar/identity/first_week_day":
 		_, _ = io.WriteString(w, `{"first_week_day":0}`)
+	case "GET /clips":
+		paged(`[{"id":41,"content":"The cabinets arrive on Tuesday","entry_id":5512,"creator":{"id":7,"name":"Grace Hopper","email_address":"grace@example.com"},"topic":{"id":331,"name":"Kitchen renovation"}}]`,
+			`[{"id":40,"content":"Wire the deposit by Friday","entry_id":5480,"creator":{"id":8,"name":"Alan Turing","email_address":"alan@example.com"},"topic":{"id":330,"name":"Deposit"}}]`)
 	case "GET /my/auto_responders":
 		paged(`{"auto_responders":[{"user_id":3,"account_id":5,"email_address":"ada@example.com","active":false,"audience":"screened_only"}]}`,
 			`{"auto_responders":[{"user_id":4,"account_id":6,"email_address":"ada@example.org","active":true,"audience":"screened_only"}]}`)

@@ -610,7 +610,9 @@ Markdown), `account.avatar` (`path` to an image, or `remove`), `account.autoresp
 `clearance_ids` and decide on a sender waiting or already screened alike, as the commands
 do. `snippet.list`, `snippet.create` (`name`, and `content` as Markdown or `content_html`),
 `snippet.update` (`id`, and any of those) and `snippet.delete` (`id`) all answer the snippets
-as they are after the call, since HEY doesn't say which snippet a write made. A method on one linked account takes `account_id`, and otherwise acts on the account
+as they are after the call, since HEY doesn't say which snippet a write made. `clip.list`
+pages through clips newest first, each with its `creator`; `clip.create` (`entry_id`,
+`content`) answers the newest page, and `clip.delete` (`id`) answers the `id` it removed. A method on one linked account takes `account_id`, and otherwise acts on the account
 `hey rpc` was started with. A list answers `items` and its `next_page`, which the next
 call passes as `page`.
 
