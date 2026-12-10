@@ -14109,6 +14109,100 @@
         "x-hey-untrusted-content": true
       }
     },
+    "/topics/nettings.json": {
+      "get": {
+        "description": "Get the Catch-all: threads sent to addresses on your own domain that nobody has\n(Topics::NettingsController#index). Only an account owner with Catch-all turned on can\nread it; anyone else is refused with a 403. Pages run newest first by the cursor in `next`,\npassed back as `after`.",
+        "operationId": "GetTopicNettings",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The `next` cursor of the page before, to read the page after it.",
+            "schema": {
+              "type": "string",
+              "description": "The `next` cursor of the page before, to read the page after it.",
+              "x-go-type-skip-optional-pointer": false
+            }
+          },
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "GetTopicNettings 200 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetTopicNettingsResponseContent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError 403 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Topics"
+        ],
+        "x-hey-retry": {
+          "maxAttempts": 3,
+          "baseDelayMs": 1000,
+          "backoff": "exponential",
+          "retryOn": [
+            429,
+            503
+          ]
+        },
+        "x-hey-untrusted-content": true
+      }
+    },
     "/topics/sent.json": {
       "get": {
         "description": "Get sent topics",
@@ -18478,6 +18572,9 @@
           "$ref": "#/components/schemas/Entry"
         }
       },
+      "GetTopicNettingsResponseContent": {
+        "$ref": "#/components/schemas/TopicNettingsResponse"
+      },
       "GetTopicPublicationResponseContent": {
         "$ref": "#/components/schemas/TopicPublication"
       },
@@ -19261,6 +19358,99 @@
             }
           }
         }
+      },
+      "Netting": {
+        "type": "object",
+        "description": "Netting — a thread the Catch-all caught, by its latest message",
+        "properties": {
+          "account_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "topic": {
+            "$ref": "#/components/schemas/NettingTopic"
+          },
+          "entry": {
+            "$ref": "#/components/schemas/NettingEntry"
+          },
+          "sender": {
+            "$ref": "#/components/schemas/Contact"
+          },
+          "recipient": {
+            "type": "string",
+            "description": "The address on your domain the message was sent to."
+          }
+        },
+        "required": [
+          "account_id",
+          "entry",
+          "topic"
+        ]
+      },
+      "NettingEntry": {
+        "type": "object",
+        "description": "NettingEntry — the caught thread's latest message",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "created_at": {
+            "type": "string",
+            "description": "ISO 8601 date-time timestamp (overrides restJson1 epoch-seconds default)",
+            "format": "date-time",
+            "x-go-type": "time.Time",
+            "x-go-type-import": {
+              "path": "time"
+            },
+            "x-omitzero": true
+          },
+          "subject": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "NettingTopic": {
+        "type": "object",
+        "description": "NettingTopic — the caught thread",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "active_at": {
+            "type": "string",
+            "description": "ISO 8601 date-time timestamp (overrides restJson1 epoch-seconds default)",
+            "format": "date-time",
+            "x-go-type": "time.Time",
+            "x-go-type-import": {
+              "path": "time"
+            },
+            "x-omitzero": true
+          },
+          "updated_at": {
+            "type": "string",
+            "description": "ISO 8601 date-time timestamp (overrides restJson1 epoch-seconds default)",
+            "format": "date-time",
+            "x-go-type": "time.Time",
+            "x-go-type-import": {
+              "path": "time"
+            },
+            "x-omitzero": true
+          }
+        },
+        "required": [
+          "id"
+        ]
       },
       "NewBulkReplyResponseContent": {
         "$ref": "#/components/schemas/BulkReplyDraft"
@@ -20799,6 +20989,30 @@
         },
         "required": [
           "name"
+        ]
+      },
+      "TopicNettingsResponse": {
+        "type": "object",
+        "description": "TopicNettingsResponse — one page of the Catch-all",
+        "properties": {
+          "nettings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Netting"
+            }
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The cursor for the next page, or null on the last one.",
+            "x-hey-nullable": {},
+            "x-go-type-skip-optional-pointer": false
+          }
+        },
+        "required": [
+          "nettings"
         ]
       },
       "TopicPublication": {

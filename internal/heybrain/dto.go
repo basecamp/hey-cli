@@ -82,6 +82,8 @@ type PostingDTO struct {
 	BlockedTrackers       bool   `json:"blocked_trackers"`
 	AppURL                string `json:"app_url,omitempty"`
 	Hydrated              bool   `json:"hydrated"`
+	// Recipient is the address on your own domain a Catch-all thread was sent to.
+	Recipient string `json:"recipient,omitempty"`
 }
 
 // ImboxStateDTO bundles the Imbox sections and counts for the home screen.
@@ -321,7 +323,8 @@ type AgentHandler interface {
 // ThreadPageDTO is one page of a thread list HEY keeps outside the boxes, such as Spam. Each
 // thread comes as a posting-shaped row whose id is the thread's own.
 type ThreadPageDTO struct {
-	TotalCount int          `json:"total_count"`
+	// TotalCount is left out where HEY doesn't count the list, as for the Catch-all.
+	TotalCount int          `json:"total_count,omitempty"`
 	NextPage   string       `json:"next_page,omitempty"`
 	Items      []PostingDTO `json:"items"`
 }

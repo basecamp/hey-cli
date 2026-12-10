@@ -357,6 +357,34 @@ func (s *rpcServer) dispatch(ctx context.Context, method string, params json.Raw
 		}
 		return eng.ListSpam(ctx, p.Page)
 
+	case "catchall.status":
+		enabled, err := eng.CatchAllEnabled(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"enabled": enabled}, nil
+
+	case "catchall.list":
+		var p struct {
+			Page string `json:"page"`
+		}
+		if err := decodeRPCParams(params, &p); err != nil {
+			return nil, err
+		}
+		return eng.ListCatchAll(ctx, p.Page)
+
+	case "thread.restore":
+		var p struct {
+			TopicID int64 `json:"topic_id"`
+		}
+		if err := decodeRPCParams(params, &p); err != nil {
+			return nil, err
+		}
+		if err := eng.RestoreThread(ctx, p.TopicID); err != nil {
+			return nil, err
+		}
+		return map[string]any{"restored": true}, nil
+
 	case "spam.empty":
 		if err := eng.EmptySpam(ctx); err != nil {
 			return nil, err
