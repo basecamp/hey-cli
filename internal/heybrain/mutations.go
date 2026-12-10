@@ -465,7 +465,7 @@ func (e *Engine) CreateCollection(ctx context.Context, name string) (CollectionD
 		return CollectionDTO{}, err
 	}
 	accountID, _ := client.AccountID()
-	if err := client.Collections().Create(ctx, hey.CreateCollectionParams{Name: name, AccountID: accountID}); err != nil {
+	if err = client.Collections().Create(ctx, hey.CreateCollectionParams{Name: name, AccountID: accountID}); err != nil {
 		return CollectionDTO{}, apierr.FromSDK(err)
 	}
 	listed, err := client.Collections().List(ctx)
