@@ -445,17 +445,23 @@ var rpcDirectMethods = map[string]rpcDirect{
 
 	"snippet.create": func(ctx context.Context, call rpcCall, params json.RawMessage) (any, error) {
 		var p struct {
-			Name        string `json:"name"`
-			Content     string `json:"content"`
-			ContentHTML string `json:"content_html"`
+			Name        string  `json:"name"`
+			Content     *string `json:"content"`
+			ContentHTML *string `json:"content_html"`
 		}
 		if err := decodeRPCParams(params, &p); err != nil {
 			return nil, err
 		}
-		if p.Content != "" && p.ContentHTML != "" {
+		var content string
+		switch {
+		case p.Content != nil && p.ContentHTML != nil:
 			return nil, apierr.ErrUsage("give content or content_html, not both")
+		case p.Content != nil:
+			content = snippetContent(*p.Content, "")
+		case p.ContentHTML != nil:
+			content = snippetContent("", *p.ContentHTML)
 		}
-		if err := createSnippet(ctx, call.client, p.Name, snippetContent(p.Content, p.ContentHTML)); err != nil {
+		if err := createSnippet(ctx, call.client, p.Name, content); err != nil {
 			return nil, err
 		}
 		return listSnippets(ctx, call.client)
