@@ -25,6 +25,8 @@ const settingsIdentity = `{"id":1,"name":"Ada","time_zone":"Europe/Zagreb","time
 type settingsHEY struct {
 	mu       sync.Mutex
 	requests []settingsRequest
+	// scopes are the filtered_account_id each request carried, by request.
+	scopes []string
 }
 
 type settingsRequest struct {
@@ -49,6 +51,7 @@ func (h *settingsHEY) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		h.mu.Lock()
 		h.requests = append(h.requests, request)
+		h.scopes = append(h.scopes, r.URL.Query().Get("filtered_account_id"))
 		h.mu.Unlock()
 	}
 
@@ -143,6 +146,19 @@ func (h *settingsHEY) writes() []settingsRequest {
 		}
 	}
 	return writes
+}
+
+// accountsRead are the accounts each read of path was filtered to, in order; "" is unfiltered.
+func (h *settingsHEY) accountsRead(path string) []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var accounts []string
+	for i, request := range h.requests {
+		if request.Method == http.MethodGet && request.Path == path {
+			accounts = append(accounts, h.scopes[i])
+		}
+	}
+	return accounts
 }
 
 // pagesRead are the pages of path that were read, in order.

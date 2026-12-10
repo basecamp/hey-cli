@@ -515,11 +515,20 @@ var rpcDirectMethods = map[string]rpcDirect{
 	},
 
 	"clip.list": func(ctx context.Context, call rpcCall, params json.RawMessage) (any, error) {
-		return rpcList(ctx, params, clipsReader(call.client))
+		var p rpcAccount
+		if err := decodeRPCParams(params, &p); err != nil {
+			return nil, err
+		}
+		client, err := clientForAccountSelection(ctx, call.client, call.selection(p))
+		if err != nil {
+			return nil, err
+		}
+		return rpcList(ctx, params, clipsReader(client))
 	},
 
 	"clip.create": func(ctx context.Context, call rpcCall, params json.RawMessage) (any, error) {
 		var p struct {
+			rpcAccount
 			EntryID int64  `json:"entry_id"`
 			Content string `json:"content"`
 		}
@@ -538,7 +547,11 @@ var rpcDirectMethods = map[string]rpcDirect{
 		if err := call.client.Clips().Create(ctx, p.EntryID, p.Content); err != nil {
 			return nil, apierr.FromSDK(err)
 		}
-		return rpcList(ctx, nil, clipsReader(call.client))
+		client, err := clientForAccountSelection(ctx, call.client, call.selection(p.rpcAccount))
+		if err != nil {
+			return nil, err
+		}
+		return rpcList(ctx, nil, clipsReader(client))
 	},
 
 	"clip.delete": func(ctx context.Context, call rpcCall, params json.RawMessage) (any, error) {

@@ -32,6 +32,14 @@ func TestRPCClips(t *testing.T) {
 		t.Errorf("clip.list page 2 has a next_page: %v", second)
 	}
 
+	if got := hey.accountsRead("/clips"); !reflect.DeepEqual(got, []string{"", ""}) {
+		t.Errorf("clip.list with no account read %v, want every account", got)
+	}
+	call(t, s, "clip.list", `{"account_id":6}`)
+	if got := hey.accountsRead("/clips"); got[len(got)-1] != "6" {
+		t.Errorf("clip.list on account 6 read %v", got)
+	}
+
 	created := call(t, s, "clip.create", `{"entry_id":5512,"content":"The cabinets arrive on Tuesday"}`)
 	if items, _ := created["items"].([]any); len(items) != 1 {
 		t.Errorf("clip.create answered %v, not the newest clips", created)
