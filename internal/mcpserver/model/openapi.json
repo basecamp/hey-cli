@@ -14,6 +14,215 @@
     }
   },
   "paths": {
+    "/accounts/{accountId}/catchall.json": {
+      "get": {
+        "description": "Get whether an account's Catch-all is on (Accounts::CatchallsController#show). Only the\naccount's owner can read it, and only on an account that can have one (on its own domain)\nor that still has one on; anyone else is refused with a 403.",
+        "operationId": "GetCatchall",
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "required": true
+          },
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "GetCatchall 200 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatchallSetting"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError 403 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorResponseContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError 404 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Accounts"
+        ],
+        "x-hey-resource-route": {
+          "kind": "Catchall"
+        },
+        "x-hey-retry": {
+          "maxAttempts": 3,
+          "baseDelayMs": 1000,
+          "backoff": "exponential",
+          "retryOn": [
+            429,
+            503
+          ]
+        },
+        "x-hey-untrusted-content": false
+      },
+      "patch": {
+        "description": "Flip an account's Catch-all, exactly as HEY web's toggle does, answering its state after\n(Accounts::CatchallsController#update). Owner-only, and turning it on needs an account on its\nown domain; both are refused with a 403. Turning it off hides what it caught until it is\nturned back on; HEY deletes caught mail 90 days on.",
+        "operationId": "ToggleCatchall",
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "required": true
+          },
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ToggleCatchall 200 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatchallSetting"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError 403 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorResponseContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError 404 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Accounts"
+        ],
+        "x-hey-destructive": false,
+        "x-hey-open-world": false,
+        "x-hey-retry": {
+          "maxAttempts": 2,
+          "baseDelayMs": 1000,
+          "backoff": "exponential",
+          "retryOn": [
+            429,
+            503
+          ]
+        },
+        "x-hey-untrusted-content": false
+      }
+    },
     "/accounts/{accountId}/domains/extenzions/{extenzionId}": {
       "delete": {
         "description": "Delete an extenzion. The id is the extenzion's contact id, the one its app_url\ncarries. Answers 204; forbidden when the caller cannot edit the extenzion.",
@@ -5487,6 +5696,93 @@
       }
     },
     "/collections/{collectionId}": {
+      "delete": {
+        "description": "Delete a collection. The threads in it are left alone. Returns no content.\n\nHEY's account guards answer a write for an account that needs attention with a 303 to an\naccount page before anything is deleted; that page would read as a success, so this follows\nno redirect and the 3xx is an error carrying its status.",
+        "operationId": "DeleteCollection",
+        "parameters": [
+          {
+            "name": "collectionId",
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "required": true
+          },
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "DeleteCollection 204 response"
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError 404 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Collections"
+        ],
+        "x-hey-destructive": true,
+        "x-hey-no-redirect": {},
+        "x-hey-open-world": false,
+        "x-hey-retry": {
+          "maxAttempts": 3,
+          "baseDelayMs": 1000,
+          "backoff": "exponential",
+          "retryOn": [
+            429,
+            503
+          ]
+        },
+        "x-hey-untrusted-content": false
+      },
       "get": {
         "description": "Get a collection and one page of its active, accessible threads",
         "operationId": "GetCollection",
@@ -8918,6 +9214,103 @@
       }
     },
     "/messages/{messageId}": {
+      "delete": {
+        "description": "Trash one message (MessagesController#destroy), identified by its entry id from\nGetMessage or GetTopicEntries, not a topic or box item id. Other active messages\nstay in the thread; trashing its last active message also trashes the thread.\nOn a shared thread the message is removed for everyone with access, not just the\ncaller. This does not recall mail delivered to recipients.\n\nHEY answers JSON requests with 204 and no body. RestoreEntry brings the message\nback when its thread remains active; RestoreTopic restores a trashed thread.\nUnlike DeleteDraft, this accepts sent and received messages as well as drafts.",
+        "operationId": "DeleteMessage",
+        "parameters": [
+          {
+            "name": "messageId",
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "required": true
+          },
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "DeleteMessage 204 response"
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError 403 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorResponseContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError 404 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Messages"
+        ],
+        "x-hey-destructive": false,
+        "x-hey-no-redirect": {},
+        "x-hey-open-world": false,
+        "x-hey-retry": {
+          "maxAttempts": 2,
+          "baseDelayMs": 1000,
+          "backoff": "exponential",
+          "retryOn": [
+            429,
+            503
+          ]
+        },
+        "x-hey-untrusted-content": false
+      },
       "get": {
         "description": "Get a message",
         "operationId": "GetMessage",
@@ -11305,6 +11698,142 @@
           ]
         },
         "x-hey-untrusted-content": false
+      }
+    },
+    "/my/spam_spotter.json": {
+      "delete": {
+        "description": "Leave the HEY Spam Corps (My::SpamSpottersController#destroy). Returns no content.",
+        "operationId": "LeaveSpamCorps",
+        "responses": {
+          "204": {
+            "description": "LeaveSpamCorps 204 response"
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Identity"
+        ],
+        "x-hey-destructive": false,
+        "x-hey-open-world": false,
+        "x-hey-retry": {
+          "maxAttempts": 3,
+          "baseDelayMs": 1000,
+          "backoff": "exponential",
+          "retryOn": [
+            429,
+            503
+          ]
+        },
+        "x-hey-untrusted-content": false,
+        "parameters": [
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ]
+      },
+      "post": {
+        "description": "Join the HEY Spam Corps (My::SpamSpottersController#create). Returns no content; GetIdentity\nserves membership as `spam_spotter`.",
+        "operationId": "JoinSpamCorps",
+        "responses": {
+          "204": {
+            "description": "JoinSpamCorps 204 response"
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Identity"
+        ],
+        "x-hey-destructive": false,
+        "x-hey-open-world": false,
+        "x-hey-retry": {
+          "maxAttempts": 3,
+          "baseDelayMs": 1000,
+          "backoff": "exponential",
+          "retryOn": [
+            429,
+            503
+          ]
+        },
+        "x-hey-untrusted-content": false,
+        "parameters": [
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ]
       }
     },
     "/my/users/{userId}/auto_responder": {
@@ -14109,6 +14638,103 @@
         "x-hey-untrusted-content": true
       }
     },
+    "/topics/nettings.json": {
+      "get": {
+        "description": "Get the Catch-all: threads sent to addresses on your own domain that nobody has\n(Topics::NettingsController#index). Only an account owner with Catch-all turned on can\nread it; anyone else is refused with a 403. Pages run newest first by the cursor in `next`,\npassed back as `after`.",
+        "operationId": "GetTopicNettings",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The `next` cursor of the page before, to read the page after it.",
+            "schema": {
+              "type": "string",
+              "description": "The `next` cursor of the page before, to read the page after it.",
+              "x-go-type-skip-optional-pointer": false
+            }
+          },
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "GetTopicNettings 200 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetTopicNettingsResponseContent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError 403 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Topics"
+        ],
+        "x-hey-resource-route": {
+          "kind": "TopicNettings"
+        },
+        "x-hey-retry": {
+          "maxAttempts": 3,
+          "baseDelayMs": 1000,
+          "backoff": "exponential",
+          "retryOn": [
+            429,
+            503
+          ]
+        },
+        "x-hey-untrusted-content": true
+      }
+    },
     "/topics/sent.json": {
       "get": {
         "description": "Get sent topics",
@@ -15627,7 +16253,196 @@
         "x-hey-untrusted-content": false
       }
     },
+    "/topics/{topicId}/workflows": {
+      "get": {
+        "description": "The workflows a topic is on, most recently added first, each with the stage the topic is on.",
+        "operationId": "ListTopicWorkflows",
+        "parameters": [
+          {
+            "name": "topicId",
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "required": true
+          },
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ListTopicWorkflows 200 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListTopicWorkflowsResponseContent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError 404 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Workflows"
+        ],
+        "x-hey-retry": {
+          "maxAttempts": 3,
+          "baseDelayMs": 1000,
+          "backoff": "exponential",
+          "retryOn": [
+            429,
+            503
+          ]
+        },
+        "x-hey-untrusted-content": false
+      }
+    },
     "/topics/{topicId}/workflows/{workflowId}/stagings": {
+      "delete": {
+        "description": "Take a topic off a workflow. Returns no content.",
+        "operationId": "DeleteWorkflowStaging",
+        "parameters": [
+          {
+            "name": "topicId",
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "required": true
+          },
+          {
+            "name": "workflowId",
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "required": true
+          },
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "DeleteWorkflowStaging 204 response"
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError 404 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Workflows"
+        ],
+        "x-hey-destructive": true,
+        "x-hey-no-redirect": {},
+        "x-hey-open-world": false,
+        "x-hey-retry": {
+          "maxAttempts": 3,
+          "baseDelayMs": 1000,
+          "backoff": "exponential",
+          "retryOn": [
+            429,
+            503
+          ]
+        },
+        "x-hey-untrusted-content": false
+      },
       "patch": {
         "description": "Move a staged topic to a workflow stage.",
         "operationId": "MoveWorkflowStaging",
@@ -15673,8 +16488,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "MoveWorkflowStaging 200 response"
+          "204": {
+            "description": "MoveWorkflowStaging 204 response"
           },
           "401": {
             "description": "UnauthorizedError 401 response",
@@ -15741,12 +16556,22 @@
           "Workflows"
         ],
         "x-hey-destructive": false,
+        "x-hey-no-redirect": {},
         "x-hey-open-world": false,
         "x-hey-untrusted-content": false
       },
       "post": {
-        "description": "Add a topic to a workflow. HEY places it in the first stage.",
+        "description": "Add a topic to a workflow, in the given stage or, without one, the first stage. Adding a\ntopic already in the workflow leaves it where it is.",
         "operationId": "CreateWorkflowStaging",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWorkflowStagingRequestContent"
+              }
+            }
+          }
+        },
         "parameters": [
           {
             "name": "topicId",
@@ -15779,8 +16604,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "CreateWorkflowStaging 200 response"
+          "204": {
+            "description": "CreateWorkflowStaging 204 response"
           },
           "401": {
             "description": "UnauthorizedError 401 response",
@@ -15847,11 +16672,269 @@
           "Workflows"
         ],
         "x-hey-destructive": false,
+        "x-hey-no-redirect": {},
         "x-hey-open-world": false,
         "x-hey-untrusted-content": false
       }
     },
+    "/workflows": {
+      "get": {
+        "description": "The workflows on every account you can reach, alphabetically. Each carries its account_id.",
+        "operationId": "ListWorkflows",
+        "responses": {
+          "200": {
+            "description": "ListWorkflows 200 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListWorkflowsResponseContent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Workflows"
+        ],
+        "x-hey-retry": {
+          "maxAttempts": 3,
+          "baseDelayMs": 1000,
+          "backoff": "exponential",
+          "retryOn": [
+            429,
+            503
+          ]
+        },
+        "x-hey-untrusted-content": false,
+        "parameters": [
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ]
+      },
+      "post": {
+        "description": "Create a workflow with one Untitled stage. Without an account_id, HEY uses your first account.\n\nHEY's account guards answer a write for an account that needs attention with a 303 to an\naccount page; this follows no redirect, so the 3xx is an error carrying its status.",
+        "operationId": "CreateWorkflow",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWorkflowRequestContent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "CreateWorkflow 201 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateWorkflowResponseContent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError 404 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponseContent"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "UnprocessableEntityError 422 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableEntityErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Workflows"
+        ],
+        "x-hey-destructive": false,
+        "x-hey-no-redirect": {},
+        "x-hey-open-world": false,
+        "x-hey-untrusted-content": false,
+        "parameters": [
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ]
+      }
+    },
     "/workflows/{workflowId}": {
+      "delete": {
+        "description": "Delete a workflow and its stages. The threads on it are left alone. Returns no content.",
+        "operationId": "DeleteWorkflow",
+        "parameters": [
+          {
+            "name": "workflowId",
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "required": true
+          },
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "DeleteWorkflow 204 response"
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError 404 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Workflows"
+        ],
+        "x-hey-destructive": true,
+        "x-hey-no-redirect": {},
+        "x-hey-open-world": false,
+        "x-hey-retry": {
+          "maxAttempts": 3,
+          "baseDelayMs": 1000,
+          "backoff": "exponential",
+          "retryOn": [
+            429,
+            503
+          ]
+        },
+        "x-hey-untrusted-content": false
+      },
       "get": {
         "description": "A workflow with its stages",
         "operationId": "GetWorkflow",
@@ -15945,9 +17028,408 @@
           ]
         },
         "x-hey-untrusted-content": false
+      },
+      "patch": {
+        "description": "Rename a workflow. Returns no content.",
+        "operationId": "UpdateWorkflow",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateWorkflowRequestContent"
+              }
+            }
+          },
+          "required": true
+        },
+        "parameters": [
+          {
+            "name": "workflowId",
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "required": true
+          },
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "UpdateWorkflow 204 response"
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError 404 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponseContent"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "UnprocessableEntityError 422 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableEntityErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Workflows"
+        ],
+        "x-hey-destructive": false,
+        "x-hey-no-redirect": {},
+        "x-hey-open-world": false,
+        "x-hey-retry": {
+          "maxAttempts": 3,
+          "baseDelayMs": 1000,
+          "backoff": "exponential",
+          "retryOn": [
+            429,
+            503
+          ]
+        },
+        "x-hey-untrusted-content": false
+      }
+    },
+    "/workflows/{workflowId}/stage_moves": {
+      "post": {
+        "description": "Move a stage to a position among the workflow's stages, counting from 0. Returns no content.",
+        "operationId": "MoveWorkflowStage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveWorkflowStageRequestContent"
+              }
+            }
+          },
+          "required": true
+        },
+        "parameters": [
+          {
+            "name": "workflowId",
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "required": true
+          },
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "MoveWorkflowStage 204 response"
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError 404 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Workflows"
+        ],
+        "x-hey-destructive": false,
+        "x-hey-no-redirect": {},
+        "x-hey-open-world": false,
+        "x-hey-untrusted-content": false
+      }
+    },
+    "/workflows/{workflowId}/stages": {
+      "post": {
+        "description": "Add a stage at the end of a workflow. Without a name, HEY names it Untitled.",
+        "operationId": "CreateWorkflowStage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWorkflowStageRequestContent"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "workflowId",
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "required": true
+          },
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "CreateWorkflowStage 201 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateWorkflowStageResponseContent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError 404 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponseContent"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "UnprocessableEntityError 422 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableEntityErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Workflows"
+        ],
+        "x-hey-destructive": false,
+        "x-hey-no-redirect": {},
+        "x-hey-open-world": false,
+        "x-hey-untrusted-content": false
       }
     },
     "/workflows/{workflowId}/stages/{stageId}": {
+      "delete": {
+        "description": "Delete a workflow stage. The threads on it leave the workflow. Returns no content.",
+        "operationId": "DeleteWorkflowStage",
+        "parameters": [
+          {
+            "name": "workflowId",
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "required": true
+          },
+          {
+            "name": "stageId",
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "required": true
+          },
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "DeleteWorkflowStage 204 response"
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError 404 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Workflows"
+        ],
+        "x-hey-destructive": true,
+        "x-hey-no-redirect": {},
+        "x-hey-open-world": false,
+        "x-hey-retry": {
+          "maxAttempts": 3,
+          "baseDelayMs": 1000,
+          "backoff": "exponential",
+          "retryOn": [
+            429,
+            503
+          ]
+        },
+        "x-hey-untrusted-content": false
+      },
       "get": {
         "description": "A workflow stage and the threads on it, in the order the stage shows them.",
         "operationId": "GetWorkflowStage",
@@ -16050,6 +17532,321 @@
           ]
         },
         "x-hey-untrusted-content": true
+      },
+      "patch": {
+        "description": "Rename a workflow stage. Returns no content.",
+        "operationId": "UpdateWorkflowStage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateWorkflowStageRequestContent"
+              }
+            }
+          },
+          "required": true
+        },
+        "parameters": [
+          {
+            "name": "workflowId",
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "required": true
+          },
+          {
+            "name": "stageId",
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "required": true
+          },
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "UpdateWorkflowStage 204 response"
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError 404 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponseContent"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "UnprocessableEntityError 422 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableEntityErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Workflows"
+        ],
+        "x-hey-destructive": false,
+        "x-hey-no-redirect": {},
+        "x-hey-open-world": false,
+        "x-hey-retry": {
+          "maxAttempts": 3,
+          "baseDelayMs": 1000,
+          "backoff": "exponential",
+          "retryOn": [
+            429,
+            503
+          ]
+        },
+        "x-hey-untrusted-content": false
+      }
+    },
+    "/workflows/{workflowId}/stages/{stageId}/staging_moves": {
+      "post": {
+        "description": "Move a staged topic to a position on a stage, counting from 0. The stage may be another\nof the workflow's stages. Returns no content.",
+        "operationId": "RepositionWorkflowStaging",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepositionWorkflowStagingRequestContent"
+              }
+            }
+          },
+          "required": true
+        },
+        "parameters": [
+          {
+            "name": "workflowId",
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "required": true
+          },
+          {
+            "name": "stageId",
+            "in": "path",
+            "description": "The stage to put the topic on.",
+            "schema": {
+              "type": "integer",
+              "description": "The stage to put the topic on.",
+              "format": "int64"
+            },
+            "required": true
+          },
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "RepositionWorkflowStaging 204 response"
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError 404 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Workflows"
+        ],
+        "x-hey-destructive": false,
+        "x-hey-no-redirect": {},
+        "x-hey-open-world": false,
+        "x-hey-untrusted-content": false
+      }
+    },
+    "/workflows/{workflowId}/stages/{stageId}/stagings/destroy_all": {
+      "delete": {
+        "description": "Take every thread you can reach off a workflow stage. Threads you can't reach stay.\nReturns no content.",
+        "operationId": "ClearWorkflowStage",
+        "parameters": [
+          {
+            "name": "workflowId",
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "required": true
+          },
+          {
+            "name": "stageId",
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "required": true
+          },
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "ClearWorkflowStage 204 response"
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError 404 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Workflows"
+        ],
+        "x-hey-destructive": true,
+        "x-hey-no-redirect": {},
+        "x-hey-open-world": false,
+        "x-hey-retry": {
+          "maxAttempts": 3,
+          "baseDelayMs": 1000,
+          "backoff": "exponential",
+          "retryOn": [
+            429,
+            503
+          ]
+        },
+        "x-hey-untrusted-content": false
       }
     }
   },
@@ -17010,6 +18807,23 @@
           "starts_at"
         ]
       },
+      "CatchallSetting": {
+        "type": "object",
+        "description": "CatchallSetting — whether an account's Catch-all is on",
+        "properties": {
+          "account_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "account_id",
+          "enabled"
+        ]
+      },
       "Clearance": {
         "type": "object",
         "description": "Clearance — screening status for a contact\n\npetitioner and most_recent_entry are only filled in by The Screener's reads. The\ncontact reads answer a clearance with nothing but its id and status.",
@@ -17135,6 +18949,9 @@
           "entry_id": {
             "type": "integer",
             "format": "int64"
+          },
+          "creator": {
+            "$ref": "#/components/schemas/Contact"
           },
           "topic": {
             "$ref": "#/components/schemas/ClipTopic"
@@ -17870,6 +19687,48 @@
       "CreateTopicCommentResponseContent": {
         "$ref": "#/components/schemas/Entry"
       },
+      "CreateWorkflowRequestContent": {
+        "type": "object",
+        "description": "Wire format: {account_id, workflow: {name}}",
+        "properties": {
+          "account_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "workflow": {
+            "$ref": "#/components/schemas/WorkflowParams"
+          }
+        },
+        "required": [
+          "workflow"
+        ]
+      },
+      "CreateWorkflowResponseContent": {
+        "$ref": "#/components/schemas/Workflow"
+      },
+      "CreateWorkflowStageRequestContent": {
+        "type": "object",
+        "description": "Wire format: {workflow_stage: {name}}, all optional.",
+        "properties": {
+          "workflow_stage": {
+            "$ref": "#/components/schemas/OptionalWorkflowStageParams",
+            "x-go-type-skip-optional-pointer": false
+          }
+        }
+      },
+      "CreateWorkflowStageResponseContent": {
+        "$ref": "#/components/schemas/WorkflowStageDetail"
+      },
+      "CreateWorkflowStagingRequestContent": {
+        "type": "object",
+        "description": "Wire format: {workflow_staging: {workflow_stage_id}}, all optional.",
+        "properties": {
+          "workflow_staging": {
+            "$ref": "#/components/schemas/OptionalWorkflowStagingPayload",
+            "x-go-type-skip-optional-pointer": false
+          }
+        }
+      },
       "DefaultSenderParams": {
         "type": "object",
         "properties": {
@@ -18478,6 +20337,9 @@
           "$ref": "#/components/schemas/Entry"
         }
       },
+      "GetTopicNettingsResponseContent": {
+        "$ref": "#/components/schemas/TopicNettingsResponse"
+      },
       "GetTopicPublicationResponseContent": {
         "$ref": "#/components/schemas/TopicPublication"
       },
@@ -18568,6 +20430,10 @@
           },
           "undo_send": {
             "type": "boolean"
+          },
+          "spam_spotter": {
+            "type": "boolean",
+            "description": "Whether you're in the HEY Spam Corps. Its members get a Spam button in the Screener and\na way to mark everything waiting there as spam."
           },
           "primary_contact": {
             "$ref": "#/components/schemas/Contact"
@@ -18799,6 +20665,18 @@
       "ListTimeTracksResponseContent": {
         "$ref": "#/components/schemas/TrackedTime"
       },
+      "ListTopicWorkflowsResponseContent": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/TopicWorkflow"
+        }
+      },
+      "ListWorkflowsResponseContent": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/Workflow"
+        }
+      },
       "MarkPostingsRequestContent": {
         "type": "object",
         "properties": {
@@ -18858,7 +20736,12 @@
             "type": "string"
           },
           "content": {
-            "type": "string"
+            "type": "string",
+            "description": "The body as HEY's editor takes it: the sender's style sheets and the class and style on\nits images are dropped."
+          },
+          "display_content": {
+            "type": "string",
+            "description": "The body as HEY displays it, what the web's message frame holds: the sender's style\nsheets and the class and style on its images kept, attachment URLs needing no session.\nPresent on GetMessage."
           },
           "addressed": {
             "$ref": "#/components/schemas/Addressed"
@@ -19154,6 +21037,24 @@
           "box_id"
         ]
       },
+      "MoveWorkflowStageRequestContent": {
+        "type": "object",
+        "description": "Wire format: {id, position}, id being the stage's.",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "position": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "id",
+          "position"
+        ]
+      },
       "MoveWorkflowStagingRequestContent": {
         "type": "object",
         "properties": {
@@ -19261,6 +21162,99 @@
             }
           }
         }
+      },
+      "Netting": {
+        "type": "object",
+        "description": "Netting — a thread the Catch-all caught, by its latest message",
+        "properties": {
+          "account_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "topic": {
+            "$ref": "#/components/schemas/NettingTopic"
+          },
+          "entry": {
+            "$ref": "#/components/schemas/NettingEntry"
+          },
+          "sender": {
+            "$ref": "#/components/schemas/Contact"
+          },
+          "recipient": {
+            "type": "string",
+            "description": "The address on your domain the message was sent to."
+          }
+        },
+        "required": [
+          "account_id",
+          "entry",
+          "topic"
+        ]
+      },
+      "NettingEntry": {
+        "type": "object",
+        "description": "NettingEntry — the caught thread's latest message",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "created_at": {
+            "type": "string",
+            "description": "ISO 8601 date-time timestamp (overrides restJson1 epoch-seconds default)",
+            "format": "date-time",
+            "x-go-type": "time.Time",
+            "x-go-type-import": {
+              "path": "time"
+            },
+            "x-omitzero": true
+          },
+          "subject": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "NettingTopic": {
+        "type": "object",
+        "description": "NettingTopic — the caught thread",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "active_at": {
+            "type": "string",
+            "description": "ISO 8601 date-time timestamp (overrides restJson1 epoch-seconds default)",
+            "format": "date-time",
+            "x-go-type": "time.Time",
+            "x-go-type-import": {
+              "path": "time"
+            },
+            "x-omitzero": true
+          },
+          "updated_at": {
+            "type": "string",
+            "description": "ISO 8601 date-time timestamp (overrides restJson1 epoch-seconds default)",
+            "format": "date-time",
+            "x-go-type": "time.Time",
+            "x-go-type-import": {
+              "path": "time"
+            },
+            "x-omitzero": true
+          }
+        },
+        "required": [
+          "id"
+        ]
       },
       "NewBulkReplyResponseContent": {
         "$ref": "#/components/schemas/BulkReplyDraft"
@@ -19433,6 +21427,24 @@
         "required": [
           "error"
         ]
+      },
+      "OptionalWorkflowStageParams": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "OptionalWorkflowStagingPayload": {
+        "type": "object",
+        "properties": {
+          "workflow_stage_id": {
+            "type": "integer",
+            "description": "The stage to add the topic to. It must be one of the workflow's stages.",
+            "format": "int64"
+          }
+        }
       },
       "Organizer": {
         "type": "object",
@@ -20171,6 +22183,24 @@
           "content"
         ]
       },
+      "RepositionWorkflowStagingRequestContent": {
+        "type": "object",
+        "description": "Wire format: {id, position}, id being the staging's (StagedTopic.staging_id).",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "position": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "id",
+          "position"
+        ]
+      },
       "RevealContactResponseContent": {
         "$ref": "#/components/schemas/Contact"
       },
@@ -20801,6 +22831,30 @@
           "name"
         ]
       },
+      "TopicNettingsResponse": {
+        "type": "object",
+        "description": "TopicNettingsResponse — one page of the Catch-all",
+        "properties": {
+          "nettings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Netting"
+            }
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The cursor for the next page, or null on the last one.",
+            "x-hey-nullable": {},
+            "x-go-type-skip-optional-pointer": false
+          }
+        },
+        "required": [
+          "nettings"
+        ]
+      },
       "TopicPublication": {
         "type": "object",
         "properties": {
@@ -20814,6 +22868,58 @@
         },
         "required": [
           "published"
+        ]
+      },
+      "TopicWorkflow": {
+        "type": "object",
+        "description": "A workflow a topic is on, with the staging that puts it there and its stage.",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "account_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "description": "ISO 8601 date-time timestamp (overrides restJson1 epoch-seconds default)",
+            "format": "date-time",
+            "x-go-type": "time.Time",
+            "x-go-type-import": {
+              "path": "time"
+            },
+            "x-omitzero": true
+          },
+          "updated_at": {
+            "type": "string",
+            "description": "ISO 8601 date-time timestamp (overrides restJson1 epoch-seconds default)",
+            "format": "date-time",
+            "x-go-type": "time.Time",
+            "x-go-type-import": {
+              "path": "time"
+            },
+            "x-omitzero": true
+          },
+          "app_url": {
+            "type": "string"
+          },
+          "staging_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "stage": {
+            "$ref": "#/components/schemas/WorkflowStageDetail"
+          }
+        },
+        "required": [
+          "id",
+          "stage",
+          "staging_id"
         ]
       },
       "TrackedTime": {
@@ -21164,6 +23270,30 @@
           "undo_send_enabled"
         ]
       },
+      "UpdateWorkflowRequestContent": {
+        "type": "object",
+        "description": "Wire format: {workflow: {name}}",
+        "properties": {
+          "workflow": {
+            "$ref": "#/components/schemas/WorkflowParams"
+          }
+        },
+        "required": [
+          "workflow"
+        ]
+      },
+      "UpdateWorkflowStageRequestContent": {
+        "type": "object",
+        "description": "Wire format: {workflow_stage: {name}}",
+        "properties": {
+          "workflow_stage": {
+            "$ref": "#/components/schemas/WorkflowStageParams"
+          }
+        },
+        "required": [
+          "workflow_stage"
+        ]
+      },
       "UpdatesChannel": {
         "type": "object",
         "description": "UpdatesChannel — streaming channel for a box",
@@ -21213,6 +23343,11 @@
             "type": "integer",
             "format": "int64"
           },
+          "account_id": {
+            "type": "integer",
+            "description": "The account the workflow belongs to.",
+            "format": "int64"
+          },
           "name": {
             "type": "string"
           },
@@ -21249,6 +23384,17 @@
         },
         "required": [
           "id"
+        ]
+      },
+      "WorkflowParams": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
         ]
       },
       "WorkflowStage": {
@@ -21314,6 +23460,17 @@
         },
         "required": [
           "id"
+        ]
+      },
+      "WorkflowStageParams": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
         ]
       },
       "WorkflowStagingPayload": {

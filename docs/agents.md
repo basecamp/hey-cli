@@ -109,6 +109,8 @@ the caller rather than risking a duplicate delivery, so retry a failed write
 yourself once you know it did not land. Logs go to stderr — stdout carries
 the MCP wire protocol.
 
+`hey_threads`'s `delete_message` action takes an entry ID as `messageId` and deletes that one email for everyone with access to its thread; deleting the last active message can trash the thread. It is a direct SDK action, not the CLI's sender selector: it has no `--dry-run`, complete-thread preflight or batch receipt. Use `hey message delete --thread <topic-id> --from <email> --dry-run` through the CLI to preview sender-based selection. Like other mutations, `delete_message` is absent under `--read-only`.
+
 ### Drafts first, sends confirmed
 
 `create_message`, `create_reply` and `update_message`, the three actions that can send

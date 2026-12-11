@@ -243,6 +243,7 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(newContactsCommand().cmd)
 	root.AddCommand(newScreenerCommand().cmd)
 	root.AddCommand(newThreadCommand())
+	root.AddCommand(newMessageCommand().cmd)
 	root.AddCommand(newShareCommand().cmd)
 	root.AddCommand(newUnshareCommand().cmd)
 	root.AddCommand(newNotificationsCommand())

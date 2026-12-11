@@ -1,9 +1,10 @@
 package cmd
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
-	"net/url"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -22,10 +23,8 @@ const workflowIdentityJSON = `{
 func TestWorkflowsCommandListsEveryLinkedAccount(t *testing.T) {
 	response, err := runJSONCommand(t, workflowHandler(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/autocompletable/accounts/1/workflows":
-			_, _ = io.WriteString(w, `[["101","Home projects","Personal"]]`)
-		case "/autocompletable/accounts/2/workflows":
-			_, _ = io.WriteString(w, `[["202","Hiring","Work"],["203","Sales pipeline","Work"]]`)
+		case "/workflows.json":
+			_, _ = io.WriteString(w, `[{"id":101,"name":"Home projects","account_id":1},{"id":202,"name":"Hiring","account_id":2},{"id":203,"name":"Sales pipeline","account_id":2}]`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -50,11 +49,11 @@ func TestWorkflowsCommandHonorsSelectedAccount(t *testing.T) {
 	var listed []string
 	response, err := runJSONCommand(t, workflowHandler(t, func(w http.ResponseWriter, r *http.Request) {
 		listed = append(listed, r.URL.Path)
-		if r.URL.Path != "/autocompletable/accounts/2/workflows" {
+		if r.URL.Path != "/workflows.json" || r.URL.Query().Get("filtered_account_id") != "2" {
 			http.NotFound(w, r)
 			return
 		}
-		_, _ = io.WriteString(w, `[["202","Hiring","Work"]]`)
+		_, _ = io.WriteString(w, `[{"id":101,"name":"Home projects","account_id":1},{"id":202,"name":"Hiring","account_id":2}]`)
 	}), "workflow", "list", "--account", "2")
 	if err != nil {
 		t.Fatalf("execute account-scoped workflows: %v", err)
@@ -66,8 +65,8 @@ func TestWorkflowsCommandHonorsSelectedAccount(t *testing.T) {
 
 func TestWorkflowsCommandLimitAndFormats(t *testing.T) {
 	handler := workflowHandler(t, func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/autocompletable/accounts/") {
-			_, _ = io.WriteString(w, `[["101","Home projects","Personal"],["102","Travel plans","Personal"]]`)
+		if r.URL.Path == "/workflows.json" {
+			_, _ = io.WriteString(w, `[{"id":101,"name":"Home projects","account_id":1},{"id":102,"name":"Travel plans","account_id":1},{"id":201,"name":"Hiring","account_id":2},{"id":202,"name":"Sales pipeline","account_id":2}]`)
 			return
 		}
 		http.NotFound(w, r)
@@ -82,7 +81,7 @@ func TestWorkflowsCommandLimitAndFormats(t *testing.T) {
 	}
 
 	ids, err := runFormattedCommand(t, handler, []string{"--ids-only"}, "workflow", "list", "--limit", "1", "--all")
-	if err != nil || ids != "101\n102\n101\n102\n" {
+	if err != nil || ids != "101\n102\n201\n202\n" {
 		t.Errorf("ids = %q, err = %v", ids, err)
 	}
 	count, err := runFormattedCommand(t, handler, []string{"--count"}, "workflow", "list")
@@ -212,17 +211,24 @@ func TestWorkflowCreateUsesTheOnlyLinkedAccount(t *testing.T) {
 		switch r.URL.Path {
 		case "/identity.json":
 			_, _ = io.WriteString(w, oneAccountIdentity)
-		case "/workflows":
-			if r.Method != http.MethodPost {
-				t.Errorf("method = %s", r.Method)
+		case "/workflows.json":
+			if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" {
+				t.Errorf("request = %s, Content-Type %q", r.Method, r.Header.Get("Content-Type"))
 			}
-			if err := r.ParseForm(); err != nil {
+			var body struct {
+				AccountID int64 `json:"account_id"`
+				Workflow  struct {
+					Name string `json:"name"`
+				} `json:"workflow"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Fatal(err)
 			}
-			if r.Form.Get("workflow[name]") != "Hiring" || r.Form.Get("account_id") != "1" {
-				t.Errorf("form = %v", r.Form)
+			if body.AccountID != 1 || body.Workflow.Name != "Hiring" {
+				t.Errorf("body = %+v", body)
 			}
-			heyFormAnswer(w, r)
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, `{"id":8801,"name":"Hiring","account_id":1}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -250,61 +256,52 @@ func TestWorkflowCreateRequiresAnAccountWhenSeveralAreAvailable(t *testing.T) {
 
 func TestWorkflowMutationCommands(t *testing.T) {
 	tests := []struct {
-		name        string
-		args        []string
-		method      string
-		path        string
-		wantSummary string
-		check       func(*testing.T, url.Values)
+		name, method, path, body, response, wantSummary string
+		args                                            []string
 	}{
-		{
-			name: "update", args: []string{"workflow", "update", "8801", "--name", "Recruiting"},
-			method: http.MethodPatch, path: "/workflows/8801", wantSummary: `Workflow 8801 renamed to "Recruiting"`,
-			check: func(t *testing.T, form url.Values) {
-				if form.Get("workflow[name]") != "Recruiting" {
-					t.Errorf("form = %v", form)
-				}
-			},
-		},
-		{name: "delete", args: []string{"workflow", "delete", "8801"}, method: http.MethodDelete, path: "/workflows/8801", wantSummary: "Workflow 8801 deleted"},
-		{name: "create stage", args: []string{"workflow", "stage", "create", "8801"}, method: http.MethodPost, path: "/workflows/8801/stages", wantSummary: "Untitled stage added to workflow 8801"},
-		{
-			name: "update stage", args: []string{"workflow", "stage", "update", "8801", "5512", "--name", "Applied"},
-			method: http.MethodPatch, path: "/workflows/8801/stages/5512", wantSummary: `Stage 5512 renamed to "Applied"`,
-			check: func(t *testing.T, form url.Values) {
-				if form.Get("workflow_stage[name]") != "Applied" {
-					t.Errorf("form = %v", form)
-				}
-			},
-		},
-		{name: "delete stage", args: []string{"workflow", "stage", "delete", "8801", "5512"}, method: http.MethodDelete, path: "/workflows/8801/stages/5512", wantSummary: "Stage 5512 deleted from workflow 8801"},
-		{
-			name: "move", args: []string{"workflow", "move", "4471829", "--workflow", "8801", "--to", "5513"},
-			method: http.MethodPatch, path: "/topics/4471829/workflows/8801/stagings", wantSummary: "1 thread moved to workflow 8801 stage 5513",
-			check: func(t *testing.T, form url.Values) {
-				if form.Get("workflow_staging[workflow_stage_id]") != "5513" {
-					t.Errorf("form = %v", form)
-				}
-			},
-		},
-		{name: "remove", args: []string{"workflow", "remove", "4471829", "--from", "8801"}, method: http.MethodDelete, path: "/topics/4471829/workflows/8801/stagings", wantSummary: "1 thread removed from workflow 8801"},
+		{name: "update", args: []string{"workflow", "update", "8801", "--name", "Recruiting"}, method: http.MethodPatch, path: "/workflows/8801.json", body: `{"workflow":{"name":"Recruiting"}}`, wantSummary: `Workflow 8801 renamed to "Recruiting"`},
+		{name: "delete", args: []string{"workflow", "delete", "8801"}, method: http.MethodDelete, path: "/workflows/8801.json", wantSummary: "Workflow 8801 deleted"},
+		{name: "create stage", args: []string{"workflow", "stage", "create", "8801"}, method: http.MethodPost, path: "/workflows/8801/stages.json", body: `{}`, response: `{"id":5514,"name":"Untitled"}`, wantSummary: "Untitled stage added to workflow 8801"},
+		{name: "update stage", args: []string{"workflow", "stage", "update", "8801", "5512", "--name", "Applied"}, method: http.MethodPatch, path: "/workflows/8801/stages/5512.json", body: `{"workflow_stage":{"name":"Applied"}}`, wantSummary: `Stage 5512 renamed to "Applied"`},
+		{name: "delete stage", args: []string{"workflow", "stage", "delete", "8801", "5512"}, method: http.MethodDelete, path: "/workflows/8801/stages/5512.json", wantSummary: "Stage 5512 deleted from workflow 8801"},
+		{name: "move", args: []string{"workflow", "move", "4471829", "--workflow", "8801", "--to", "5513"}, method: http.MethodPatch, path: "/topics/4471829/workflows/8801/stagings.json", body: `{"workflow_staging":{"workflow_stage_id":5513}}`, wantSummary: "1 thread moved to workflow 8801 stage 5513"},
+		{name: "remove", args: []string{"workflow", "remove", "4471829", "--from", "8801"}, method: http.MethodDelete, path: "/topics/4471829/workflows/8801/stagings.json", wantSummary: "1 thread removed from workflow 8801"},
 	}
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			response, err := runJSONCommand(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method != tt.method || r.URL.Path != tt.path {
-					t.Errorf("request = %s %s, want %s %s", r.Method, r.URL.Path, tt.method, tt.path)
+				if r.Method != tt.method || r.URL.Path != tt.path || r.Header.Get("Accept") != "application/json" {
+					t.Errorf("request = %s %s (%s), want %s %s as JSON", r.Method, r.URL.Path, r.Header.Get("Accept"), tt.method, tt.path)
 					http.NotFound(w, r)
 					return
 				}
-				if err := r.ParseForm(); err != nil {
-					t.Fatal(err)
+				body, readErr := io.ReadAll(r.Body)
+				if readErr != nil {
+					t.Error(readErr)
 				}
-				if tt.check != nil {
-					tt.check(t, r.Form)
+				if tt.body == "" {
+					if len(body) != 0 {
+						t.Errorf("unexpected body: %s", body)
+					}
+				} else {
+					var got, want any
+					if err := json.Unmarshal(body, &got); err != nil {
+						t.Error(err)
+					}
+					if err := json.Unmarshal([]byte(tt.body), &want); err != nil {
+						t.Fatal(err)
+					}
+					if !reflect.DeepEqual(got, want) {
+						t.Errorf("body = %s, want %s", body, tt.body)
+					}
 				}
-				heyFormAnswer(w, r)
+				w.Header().Set("Content-Type", "application/json")
+				if tt.response != "" {
+					w.WriteHeader(http.StatusCreated)
+					_, _ = io.WriteString(w, tt.response)
+				} else {
+					w.WriteHeader(http.StatusNoContent)
+				}
 			}), tt.args...)
 			if err != nil {
 				t.Fatalf("execute %v: %v", tt.args, err)
@@ -316,34 +313,30 @@ func TestWorkflowMutationCommands(t *testing.T) {
 	}
 }
 
-func TestWorkflowAddCreatesAndMovesTheStaging(t *testing.T) {
+func TestWorkflowAddCreatesStagingAtRequestedStage(t *testing.T) {
 	var requests atomic.Int32
 	response, err := runJSONCommand(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		request := requests.Add(1)
-		if r.URL.Path != "/topics/4471829/workflows/8801/stagings" {
-			t.Errorf("path = %s", r.URL.Path)
+		requests.Add(1)
+		if r.Method != http.MethodPost || r.URL.Path != "/topics/4471829/workflows/8801/stagings.json" {
+			t.Errorf("request = %s %s", r.Method, r.URL.Path)
 		}
-		if request == 1 {
-			if r.Method != http.MethodPost {
-				t.Errorf("first method = %s", r.Method)
-			}
-		} else {
-			if r.Method != http.MethodPatch {
-				t.Errorf("second method = %s", r.Method)
-			}
-			if err := r.ParseForm(); err != nil {
-				t.Fatal(err)
-			}
-			if r.Form.Get("workflow_staging[workflow_stage_id]") != "5512" {
-				t.Errorf("form = %v", r.Form)
-			}
+		var body struct {
+			Staging struct {
+				StageID int64 `json:"workflow_stage_id"`
+			} `json:"workflow_staging"`
 		}
-		heyFormAnswer(w, r)
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		if body.Staging.StageID != 5512 {
+			t.Errorf("body = %+v", body)
+		}
+		w.WriteHeader(http.StatusNoContent)
 	}), "workflow", "add", "4471829", "--to", "8801", "--stage", "5512")
 	if err != nil {
 		t.Fatalf("add to workflow: %v", err)
 	}
-	if requests.Load() != 2 || response.Summary != "1 thread added to workflow 8801 stage 5512" {
+	if requests.Load() != 1 || response.Summary != "1 thread added to workflow 8801 stage 5512" {
 		t.Errorf("requests = %d, response = %#v", requests.Load(), response)
 	}
 }
@@ -351,17 +344,14 @@ func TestWorkflowAddCreatesAndMovesTheStaging(t *testing.T) {
 func TestWorkflowAddSurfacesStageSelectionError(t *testing.T) {
 	var requests atomic.Int32
 	_, err := runJSONCommand(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if requests.Add(1) == 1 {
-			heyFormAnswer(w, r)
-			return
-		}
+		requests.Add(1)
 		http.Error(w, "invalid stage", http.StatusUnprocessableEntity)
 	}), "workflow", "add", "4471829", "--to", "8801", "--stage", "9999")
 	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "validation") {
 		t.Fatalf("error = %v", err)
 	}
-	if requests.Load() != 2 {
-		t.Errorf("requests = %d, want create and stage selection", requests.Load())
+	if requests.Load() != 1 {
+		t.Errorf("requests = %d, want one JSON staging request", requests.Load())
 	}
 }
 
