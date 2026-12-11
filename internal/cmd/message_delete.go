@@ -18,7 +18,7 @@ import (
 	"github.com/basecamp/hey-cli/internal/threadload"
 )
 
-const messageDeleteNotice = "On shared threads, deletion affects everyone with access. HEY can trash a thread when its last active message is deleted; the preflight check is not an atomic keep-thread guarantee."
+const messageDeleteNotice = "On shared threads, deletion affects everyone with access. This does not recall delivered mail. HEY can trash a thread when its last active message is deleted; the preflight check is not an atomic keep-thread guarantee."
 
 type messageDeleteCommand struct {
 	cmd    *cobra.Command
@@ -61,7 +61,10 @@ func newMessageDeleteCommand() *messageDeleteCommand {
 			"box item ID to trash a whole thread. This is only a preflight check: the index includes " +
 			"active and spam entries without their statuses, and other clients can change the thread. " +
 			messageDeleteNotice + " Deleted messages do not appear as separate rows in Trash, and " +
-			"hey restore restores threads, not individual messages. Use hey draft delete for drafts.",
+			"hey restore restores threads, not individual messages. Batch deletions are sequential, " +
+			"stop on the first error and are not rolled back; read the affected threads before retrying. " +
+			"Each invocation reads a fresh selection; use explicit IDs for exactly the messages in a preview. " +
+			"Use hey draft delete for drafts.",
 		Annotations: map[string]string{
 			"agent_notes": "Takes entry IDs from hey thread read, never topic_id or box item IDs. " +
 				"Alternatively --thread and --from select an exact From email address in one thread; " +
