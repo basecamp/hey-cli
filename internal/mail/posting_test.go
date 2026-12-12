@@ -180,11 +180,11 @@ func TestNewPostingKeepsBubbleSchedulePresence(t *testing.T) {
 		{BubbleUpAt: time.Date(2026, 12, 4, 8, 0, 0, 0, time.UTC)},
 		{SurpriseMe: true},
 	} {
-		if !NewPosting(generated.Posting{BubbleUpSchedule: schedule}).BubbleScheduled {
+		if !NewPosting(appHEY(), generated.Posting{BubbleUpSchedule: schedule}).BubbleScheduled {
 			t.Fatal("lost scheduled bubble-up")
 		}
 	}
-	if NewPosting(generated.Posting{}).BubbleScheduled {
+	if NewPosting(appHEY(), generated.Posting{}).BubbleScheduled {
 		t.Fatal("empty schedule should not offer cancellation")
 	}
 }
