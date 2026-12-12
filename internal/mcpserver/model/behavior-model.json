@@ -113,6 +113,24 @@
       "unsigned": false,
       "untrusted_content": false
     },
+    "ClearWorkflowStage": {
+      "destructive": true,
+      "idempotent": true,
+      "no_redirect": true,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
     "CompleteCalendarTodo": {
       "destructive": false,
       "idempotent": true,
@@ -424,10 +442,34 @@
       "unsigned": false,
       "untrusted_content": true
     },
+    "CreateWorkflow": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": true,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "max": 0
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "CreateWorkflowStage": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": true,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "max": 0
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
     "CreateWorkflowStaging": {
       "destructive": false,
       "idempotent": false,
-      "no_redirect": false,
+      "no_redirect": true,
       "open_world": false,
       "readonly": false,
       "retry": {
@@ -512,6 +554,24 @@
       "destructive": true,
       "idempotent": true,
       "no_redirect": false,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "DeleteCollection": {
+      "destructive": true,
+      "idempotent": true,
+      "no_redirect": true,
       "open_world": false,
       "readonly": false,
       "retry": {
@@ -652,6 +712,24 @@
       "unsigned": false,
       "untrusted_content": false
     },
+    "DeleteMessage": {
+      "destructive": false,
+      "idempotent": true,
+      "no_redirect": true,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 2,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
     "DeletePublication": {
       "destructive": true,
       "idempotent": true,
@@ -716,6 +794,60 @@
         "backoff": "exponential",
         "base_delay_ms": 1000,
         "max": 2,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "DeleteWorkflow": {
+      "destructive": true,
+      "idempotent": true,
+      "no_redirect": true,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "DeleteWorkflowStage": {
+      "destructive": true,
+      "idempotent": true,
+      "no_redirect": true,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "DeleteWorkflowStaging": {
+      "destructive": true,
+      "idempotent": true,
+      "no_redirect": true,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
         "retry_on": [
           429,
           503
@@ -1049,6 +1181,24 @@
       },
       "unsigned": false,
       "untrusted_content": true
+    },
+    "GetCatchall": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": true,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
     },
     "GetClearances": {
       "destructive": false,
@@ -1521,6 +1671,24 @@
       "unsigned": false,
       "untrusted_content": true
     },
+    "GetTopicNettings": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": true,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": true
+    },
     "GetTopicPublication": {
       "destructive": false,
       "idempotent": false,
@@ -1625,6 +1793,42 @@
         "backoff": "exponential",
         "base_delay_ms": 1000,
         "max": 2,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "JoinSpamCorps": {
+      "destructive": false,
+      "idempotent": true,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "LeaveSpamCorps": {
+      "destructive": false,
+      "idempotent": true,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
         "retry_on": [
           429,
           503
@@ -2072,6 +2276,42 @@
       "unsigned": false,
       "untrusted_content": false
     },
+    "ListTopicWorkflows": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": true,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "ListWorkflows": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": true,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
     "MarkBoxSeen": {
       "destructive": false,
       "idempotent": false,
@@ -2234,10 +2474,22 @@
       "unsigned": false,
       "untrusted_content": false
     },
+    "MoveWorkflowStage": {
+      "destructive": false,
+      "idempotent": true,
+      "no_redirect": true,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "max": 0
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
     "MoveWorkflowStaging": {
       "destructive": false,
-      "idempotent": false,
-      "no_redirect": false,
+      "idempotent": true,
+      "no_redirect": true,
       "open_world": false,
       "readonly": false,
       "retry": {
@@ -2368,6 +2620,18 @@
           429,
           503
         ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "RepositionWorkflowStaging": {
+      "destructive": false,
+      "idempotent": true,
+      "no_redirect": true,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "max": 0
       },
       "unsigned": false,
       "untrusted_content": false
@@ -2517,6 +2781,24 @@
       "untrusted_content": false
     },
     "ToggleCalendar": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 2,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "ToggleCatchall": {
       "destructive": false,
       "idempotent": false,
       "no_redirect": false,
@@ -3085,6 +3367,42 @@
       "destructive": false,
       "idempotent": true,
       "no_redirect": false,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "UpdateWorkflow": {
+      "destructive": false,
+      "idempotent": true,
+      "no_redirect": true,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "UpdateWorkflowStage": {
+      "destructive": false,
+      "idempotent": true,
+      "no_redirect": true,
       "open_world": false,
       "readonly": false,
       "retry": {

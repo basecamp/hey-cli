@@ -114,10 +114,6 @@ func (c *workflowsCommand) run(cmd *cobra.Command, _ []string) error {
 }
 
 func listWorkflows(ctx context.Context) ([]workflowListItem, error) {
-	if accountID, ok := sdk.AccountID(); ok {
-		return listAccountWorkflows(ctx, accountID)
-	}
-
 	identity, err := rootSDK.Identity().GetIdentity(ctx)
 	if err != nil {
 		return nil, apierr.FromSDK(err)
@@ -125,34 +121,27 @@ func listWorkflows(ctx context.Context) ([]workflowListItem, error) {
 	if identity == nil {
 		return nil, apierr.ErrAPI(0, "HEY returned no identity data")
 	}
-
-	items := make([]workflowListItem, 0)
-	for _, account := range identity.Accounts {
-		if !linkedAccountAccessible(account) {
-			continue
-		}
-		accountItems, err := listAccountWorkflows(ctx, account.Id)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, accountItems...)
-	}
-	return items, nil
-}
-
-func listAccountWorkflows(ctx context.Context, accountID int64) ([]workflowListItem, error) {
-	workflows, err := rootSDK.Workflows().List(ctx, accountID)
+	accountID, selected := sdk.AccountID()
+	workflows, err := sdk.Workflows().List(ctx, accountID)
 	if err != nil {
 		return nil, apierr.FromSDK(err)
 	}
+
+	// HEY's JSON list carries account IDs, not account names. Keep the CLI's
+	// account grouping and names from the identity without re-reading the same list.
 	items := make([]workflowListItem, 0, len(workflows))
-	for _, workflow := range workflows {
-		items = append(items, workflowListItem{
-			ID:          workflow.ID,
-			Name:        workflow.Name,
-			AccountID:   accountID,
-			AccountName: workflow.AccountName,
-		})
+	for _, account := range identity.Accounts {
+		if !linkedAccountAccessible(account) || selected && account.Id != accountID {
+			continue
+		}
+		for _, workflow := range workflows {
+			if workflow.AccountId == account.Id {
+				items = append(items, workflowListItem{
+					ID: workflow.Id, Name: workflow.Name,
+					AccountID: account.Id, AccountName: account.Name,
+				})
+			}
+		}
 	}
 	return items, nil
 }
@@ -318,7 +307,7 @@ func (c *workflowCreateCommand) run(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := sdk.Workflows().Create(cmd.Context(), name, accountID); err != nil {
+	if _, err := sdk.Workflows().Create(cmd.Context(), name, accountID); err != nil {
 		return apierr.FromSDK(err)
 	}
 	return writeMutation(cmd, fmt.Sprintf("Workflow %q created", name), nil,
@@ -463,7 +452,7 @@ func (c *workflowStageCreateCommand) run(cmd *cobra.Command, args []string) erro
 	if err != nil {
 		return err
 	}
-	if err := sdk.Workflows().CreateStage(cmd.Context(), workflowID); err != nil {
+	if _, err := sdk.Workflows().CreateStage(cmd.Context(), workflowID, ""); err != nil {
 		return apierr.FromSDK(err)
 	}
 	return writeMutation(cmd, fmt.Sprintf("Untitled stage added to workflow %d", workflowID), nil,
@@ -585,6 +574,11 @@ func (c *workflowAddCommand) run(cmd *cobra.Command, args []string) error {
 	}
 	for _, topicID := range topicIDs {
 		if err := sdk.Workflows().StageTopic(cmd.Context(), topicID, workflowID, stageID); err != nil {
+			return apierr.FromSDK(err)
+		}
+		// Creating an existing membership does not move it. Set the requested
+		// stage explicitly so add retains its behavior for existing threads too.
+		if err := sdk.Workflows().MoveTopic(cmd.Context(), topicID, workflowID, stageID); err != nil {
 			return apierr.FromSDK(err)
 		}
 	}

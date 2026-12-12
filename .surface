@@ -319,6 +319,11 @@ hey logout --mcp
 hey mcp
 hey mcp --domains
 hey mcp --read-only
+hey message
+hey message delete
+hey message delete --dry-run
+hey message delete --from
+hey message delete --thread
 hey move
 hey move --to
 hey notifications

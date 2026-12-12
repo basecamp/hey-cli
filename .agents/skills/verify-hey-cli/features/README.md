@@ -5,7 +5,7 @@ Choose a user journey, not a source-file count. These are starting recipes for a
 | Feature | User outcomes and entry points | Recipe |
 | --- | --- | --- |
 | [Local settings](settings.md) | CLI defaults, persistence, refusal and unchanged state | Local commands |
-| [Read and find mail](mail.md) | Boxes/search and complete thread bodies, CLI formats | Existing live tests |
+| [Read and find mail](mail.md) | Boxes/search, complete thread bodies, CLI formats and individual message deletion | Existing live tests |
 | [Drafts and replies](drafts-replies.md) | Save/edit/delete/send drafts; reply envelope/body preservation | Existing live tests plus bug-specific assertions |
 | [Contacts](contacts.md) | Contact/alias edits, private notes, photo and visibility | Existing live tests |
 | [Calendar events](calendar.md) | Event fields, all-day dates and repeating-day scopes | Existing live tests |

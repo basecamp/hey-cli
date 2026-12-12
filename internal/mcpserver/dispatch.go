@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/basecamp/hey-sdk/go/pkg/generated"
 	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -83,6 +84,11 @@ func (d dispatcher) handle(ctx context.Context, dom gateway.Domain, op gateway.O
 		return gateway.ErrorResult("%v", err), nil
 	}
 
+	if full.ID == "DeleteMessage" {
+		// Raw SDK verbs otherwise have no operation metadata. Preserve the typed
+		// deletion's no-redirect policy, including same-origin 303s to a page.
+		ctx = generated.ContextWithOperation(ctx, full.ID)
+	}
 	resp, err := d.call(ctx, full.Method, path, body)
 	if err != nil {
 		if draft && !refusedByHEY(err) {

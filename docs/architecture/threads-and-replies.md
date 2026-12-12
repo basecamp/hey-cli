@@ -97,6 +97,27 @@ HEY uses the Trix editor with `<figure data-trix-attachment="{...}">` for
 attachments — image URLs in those attributes are relative paths requiring authentication
 via `sdk.Get`.
 
+## Deleting individual mail
+
+`hey message delete` is separate from whole-thread `hey trash` and draft-only `hey draft delete`.
+It resolves explicit entry IDs through `Messages.Get`, or selects an exact From address in one
+named thread. Sender selection uses the same retained `Message.Sender`/`Creator` metadata as
+thread display, not display names or delivery addresses. Explicit IDs need a message's `topic_id`
+to find its index; a named-thread sender selection tolerates an absent optional `topic_id`, but
+refuses one naming another thread. Notes and share notices never qualify.
+
+Every affected entry index goes through `threadload` and must be complete before the first
+write. Sender selection also hydrates the messages and refuses incomplete metadata. Explicit
+ID batches keep only their selected metadata and account-bound clients across reads, not every
+thread's index; selected metadata is bounded by the thread byte budget. A dry run publishes the
+same plan and sends no deletion. Writes go through `Messages.Delete`, once per selected ID,
+with acknowledged and unconfirmed IDs reported separately on failure.
+
+Refusing a selection of every indexed entry catches an obvious whole-thread deletion, but
+cannot guarantee preservation. The index mixes active and spam entries without their statuses,
+and the preflight and deletion are not atomic. HEY can trash the thread when its last active
+message is trashed. Shared-thread deletion affects everyone with access and does not recall mail.
+
 ## Recipients are suggested from HEY's composer list
 
 The To, Cc and Bcc fields of every compose form suggest people from

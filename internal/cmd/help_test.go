@@ -34,7 +34,7 @@ func TestCuratedCommandHelpUsesUserFacingLanguage(t *testing.T) {
 
 func TestEmailCommandHelpKeepsPostingAsAnInternalTerm(t *testing.T) {
 	root := newRootCmd()
-	for _, name := range []string{"box", "label", "workflow", "clip", "snippet", "thread", "attachment", "bulk-reply", "search", "seen", "unseen", "move", "bubble", "trash", "restore", "spam", "ignore", "stop-ignoring", "watch"} {
+	for _, name := range []string{"box", "label", "workflow", "clip", "snippet", "thread", "message", "attachment", "bulk-reply", "search", "seen", "unseen", "move", "bubble", "trash", "restore", "spam", "ignore", "stop-ignoring", "watch"} {
 		t.Run(name, func(t *testing.T) {
 			command, _, err := root.Find([]string{name})
 			if err != nil {
@@ -122,6 +122,7 @@ MAIL
   bundle      List the unseen threads a bundle groups
   screener    Decide who gets to email you
   attachment  List and save files from a thread
+  message     Delete individual email messages
   draft       Manage unsent drafts
   watch       Follow email threads and calendars as they change
 

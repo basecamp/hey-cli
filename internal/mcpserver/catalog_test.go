@@ -53,6 +53,8 @@ func TestCatalogUnmappedTagsArePinned(t *testing.T) {
 	sort.Strings(unmapped)
 
 	want := []string{
+		// Account preferences remain CLI settings, not another MCP gateway.
+		"Accounts",
 		"Attachments", "Bulk Reply", "Calendar Events", "Calendar Habits", "Calendar Journal",
 		"Calendar Periods", "Calendar Time Tracks", "Clips",
 		"Collections", "Extenzions", "Folders",
