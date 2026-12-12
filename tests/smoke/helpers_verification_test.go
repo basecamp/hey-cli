@@ -29,7 +29,7 @@ func recordSmokeCommand(test string, args []string, stdout, stderr string, statu
 	if directory == "" || len(args) == 0 {
 		return nil
 	}
-	allowed := " account attachment box bubble bulk-reply bundle calendar clip collection commands compose config contact doctor draft event forward habit help ignore journal label move reply screener search seen set-aside share snippet spam stop-ignoring thread timetrack todo trash unseen unshare version watch workflow "
+	allowed := " account attachment box bubble bulk-reply bundle calendar clip collection commands compose config contact doctor draft event forward habit help ignore journal label message move reply screener search seen set-aside share snippet spam stop-ignoring thread timetrack todo trash unseen unshare version watch workflow "
 	if !strings.Contains(allowed, " "+args[0]+" ") {
 		return nil
 	}

@@ -434,13 +434,15 @@ func TestHarnessEvidenceExcludesCredentialCommandsAndSurvivesCleanup(t *testing.
 	directory := filepath.Join(t.TempDir(), "evidence")
 	t.Setenv("HEY_SMOKE_EVIDENCE_DIR", directory)
 	code := withSmokeState(func() int {
-		for _, args := range [][]string{{"auth", "token"}, {"--json", "auth", "token"}, {"login"}, {"hey"}, {"setup"}, {"config", "show", "--token=synthetic"}} {
+		for _, args := range [][]string{{"auth", "token"}, {"--json", "auth", "token"}, {"login"}, {"hey"}, {"setup"}, {"config", "show", "--token=synthetic"}, {"message", "delete", "67890", "--token=synthetic"}} {
 			if err := recordSmokeCommand(t.Name(), args, "SYNTHETIC-PRIVATE-MARKER", "", 0); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if err := recordSmokeCommand(t.Name(), []string{"draft", "list"}, `{"ok":true,"data":[]}`, "", 0); err != nil {
-			t.Fatal(err)
+		for _, args := range [][]string{{"draft", "list"}, {"message", "delete", "67890", "--dry-run"}} {
+			if err := recordSmokeCommand(t.Name(), args, `{"ok":true,"data":[]}`, "", 0); err != nil {
+				t.Fatal(err)
+			}
 		}
 		return 0
 	})
@@ -449,7 +451,7 @@ func TestHarnessEvidenceExcludesCredentialCommandsAndSurvivesCleanup(t *testing.
 	if err != nil || code != 0 {
 		t.Fatalf("evidence did not survive: %v, code=%d", err, code)
 	}
-	if strings.Contains(string(data), "PRIVATE-MARKER") || strings.Count(string(data), "\n") != 1 {
+	if strings.Contains(string(data), "PRIVATE-MARKER") || strings.Count(string(data), "\n") != 2 {
 		t.Fatalf("credential command was recorded: %s", data)
 	}
 	info, _ := os.Stat(path)

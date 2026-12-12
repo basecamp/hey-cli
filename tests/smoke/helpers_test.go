@@ -498,7 +498,8 @@ func browserLoginCtx(ctx context.Context, base, email, password string) error {
 
 // browserPageText navigates to the given URL and returns the page's innerText.
 // It creates a fresh browser context and sets the session cookie directly.
-func browserPageText(t *testing.T, pageURL string) string {
+// Extra actions run before that context closes, for frame-aware readbacks.
+func browserPageText(t *testing.T, pageURL string, extra ...chromedp.Action) string {
 	t.Helper()
 
 	ctx, ctxCancel, allocCancel := newBrowserContext()
@@ -532,6 +533,9 @@ func browserPageText(t *testing.T, pageURL string) string {
 		chromedp.Text(`body`, &text, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("browser navigate to %s failed: %v", pageURL, err)
+	}
+	if err := chromedp.Run(tCtx, extra...); err != nil {
+		t.Fatalf("browser readback actions failed: %v", err)
 	}
 	return text
 }
