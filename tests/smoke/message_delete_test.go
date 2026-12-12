@@ -1,12 +1,17 @@
 package smoke_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/chromedp/chromedp"
 )
 
 type messageDeleteData struct {
@@ -91,7 +96,7 @@ func verifyMessageDeletion(t *testing.T, bySender bool) {
 		t.Fatalf("fixture entries = %v, want %v", messageDeleteEntryIDs(before), wantBefore)
 	}
 	page := baseURL + "/topics/" + topic
-	assertMessageDeletePage(t, page, []string{keepBody, deleteBody, noteBody}, nil)
+	assertMessageDeletePage(t, page, []string{keepBody, deleteBody}, []string{noteBody}, nil)
 
 	args := []string{"message", "delete", "--account", account}
 	if bySender {
@@ -111,7 +116,7 @@ func verifyMessageDeletion(t *testing.T, bySender bool) {
 	if !slices.Equal(messageDeleteEntryIDs(unchanged), wantBefore) {
 		t.Fatal("dry run changed the thread")
 	}
-	assertMessageDeletePage(t, page, []string{keepBody, deleteBody, noteBody}, nil)
+	assertMessageDeletePage(t, page, []string{keepBody, deleteBody}, []string{noteBody}, nil)
 
 	deleted := dataAs[messageDeleteData](t, heyJSON(t, args...))
 	if deleted.DryRun || !slices.Equal(deleted.DeletedIDs, []int64{selectedMessage.ID}) {
@@ -123,7 +128,7 @@ func verifyMessageDeletion(t *testing.T, bySender bool) {
 	if !slices.Equal(messageDeleteEntryIDs(after), wantAfter) {
 		t.Fatalf("remaining entries = %v, want %v", messageDeleteEntryIDs(after), wantAfter)
 	}
-	assertMessageDeletePage(t, page, []string{keepBody, noteBody}, []string{deleteBody})
+	assertMessageDeletePage(t, page, []string{keepBody}, []string{noteBody}, []string{deleteBody})
 }
 
 func messageDeleteEntryIDs(entries []threadEntry) []int64 {
@@ -135,37 +140,73 @@ func messageDeleteEntryIDs(entries []threadEntry) []int64 {
 	return ids
 }
 
-func assertMessageDeletePage(t *testing.T, page string, present, absent []string) {
+func assertMessageDeletePage(t *testing.T, pageURL string, mailBodies, notes, absent []string) {
 	t.Helper()
-	text := browserPageText(t, page)
-	for _, body := range present {
-		if !strings.Contains(text, body) {
+	var text string
+	var frameBodies []string
+	// Email bodies live in opaque cross-origin frames, not body.innerText.
+	// HEY publishes its frame-rendered content as the print snapshot. Wait for
+	// that round trip so a collapsed entry's summary cannot stand in for a body.
+	browserPageText(t, pageURL,
+		chromedp.Poll(`(() => { const hosts = [...document.querySelectorAll("message-content")]; return hosts.length > 0 && hosts.every(host => !!host.printSnapshot?.html); })()`, nil, chromedp.WithPollingTimeout(15*time.Second)),
+		chromedp.Text("body", &text, chromedp.ByQuery),
+		chromedp.Evaluate(`[...document.querySelectorAll("message-content")].map(host => new DOMParser().parseFromString(host.printSnapshot.html, "text/html").body.textContent || "")`, &frameBodies),
+	)
+	mailText := strings.Join(frameBodies, "\n")
+	for _, body := range mailBodies {
+		if !strings.Contains(mailText, body) {
+			if directory := os.Getenv("HEY_SMOKE_EVIDENCE_DIR"); directory != "" {
+				if err := os.WriteFile(filepath.Join(directory, "message-delete-browser-missing.txt"), []byte(text), 0o600); err != nil {
+					t.Logf("save private browser diagnostic: %v", err)
+				}
+			}
 			t.Fatalf("browser did not retain owned fixture body %q", body)
 		}
 	}
+	for _, note := range notes {
+		if !strings.Contains(text, note) {
+			t.Fatalf("browser lost the retained note %q", note)
+		}
+	}
 	for _, body := range absent {
-		if strings.Contains(text, body) {
+		if strings.Contains(text+"\n"+mailText, body) {
 			t.Fatalf("browser still shows deleted fixture body %q", body)
 		}
 	}
 }
 
 func TestMessageDeleteRefusesWholeThread(t *testing.T) {
-	topic, _ := longThread(t, 0)
-	before := dataAs[[]threadEntry](t, heyJSON(t, "thread", "read", topic))
-	if len(before) != 1 {
-		t.Fatalf("fixture has %d entries, want one", len(before))
+	uid := uniqueID()
+	subject := "Cabinet measurements " + uid
+	body := "Please keep these cabinet measurements. " + uid
+	sent := dataAs[senderSent](t, heyJSON(t, "compose", "--to", smokeEmail, "--subject", subject, "-m", body))
+	if sent.ID <= 0 || sent.TopicID <= 0 {
+		t.Fatalf("fixture send lacks IDs: %+v; inspect subject %q for cleanup", sent, subject)
 	}
+	waitForOwnedTopic(t, sent.TopicID, subject)
+	topic := strconv.FormatInt(sent.TopicID, 10)
+	before := dataAs[[]threadEntry](t, heyJSON(t, "thread", "read", topic))
+	if len(before) != 1 || before[0].ID != sent.ID || !strings.Contains(before[0].Body, body) {
+		t.Fatalf("fixture does not contain exactly its owned message: %+v", before)
+	}
+	page := baseURL + "/topics/" + topic
+	assertMessageDeletePage(t, page, []string{body}, nil, nil)
 	id := fmt.Sprint(before[0].ID)
-	_, _, code := hey(t, "message", "delete", id, "--json")
-	if code != 2 {
-		t.Fatalf("whole-thread deletion exit = %d, want usage refusal 2", code)
+	_, stderr, code := hey(t, "message", "delete", id, "--json")
+	if code != 1 {
+		t.Fatalf("whole-thread deletion exit = %d, want usage refusal 1: %s", code, stderr)
+	}
+	var refusal struct {
+		OK    bool   `json:"ok"`
+		Code  string `json:"code"`
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(stderr), &refusal); err != nil || refusal.OK || refusal.Code != "usage" || !strings.Contains(refusal.Error, "every indexed entry") {
+		t.Fatalf("not the intended whole-thread refusal: %s (decode: %v)", stderr, err)
 	}
 	after := dataAs[[]threadEntry](t, heyJSON(t, "thread", "read", topic))
 	if !slices.Equal(messageDeleteEntryIDs(after), messageDeleteEntryIDs(before)) {
 		t.Fatal("whole-thread refusal changed the thread")
 	}
-	if !strings.Contains(browserPageText(t, baseURL+"/topics/"+topic), "quarterly") {
-		t.Fatal("browser lost the refused fixture's body")
-	}
+	assertMessageDeletePage(t, page, []string{body}, nil, nil)
 }
