@@ -426,6 +426,27 @@ func TestMessageDeleteBoundsRetainedSelectionMetadata(t *testing.T) {
 	}
 }
 
+func TestMessageDeleteRejectsListFormatsBeforeReads(t *testing.T) {
+	for _, flag := range []string{"--count", "--ids-only"} {
+		for _, dryRun := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/dry_run_%t", flag, dryRun), func(t *testing.T) {
+				fixture := newMessageDeleteFixture()
+				args := []string{"message", "delete", "10", flag}
+				if dryRun {
+					args = append(args, "--dry-run")
+				}
+				_, err := runJSONCommand(t, fixture.handler(t), args...)
+				if err == nil || apierr.AsError(err).Code != apierr.CodeUsage || !strings.Contains(err.Error(), flag) {
+					t.Fatalf("error = %v", err)
+				}
+				if len(fixture.requests) != 0 || len(fixture.deletes) != 0 {
+					t.Errorf("unsupported format made requests %v and deleted %v", fixture.requests, fixture.deletes)
+				}
+			})
+		}
+	}
+}
+
 func TestMessageDeleteValidationBeforeReads(t *testing.T) {
 	for _, args := range [][]string{
 		{}, {"0"}, {"-1"}, {"not-an-id"}, {"10", "10"}, {"10", "invalid"},

@@ -576,6 +576,11 @@ func (c *workflowAddCommand) run(cmd *cobra.Command, args []string) error {
 		if err := sdk.Workflows().StageTopic(cmd.Context(), topicID, workflowID, stageID); err != nil {
 			return apierr.FromSDK(err)
 		}
+		// Creating an existing membership does not move it. Set the requested
+		// stage explicitly so add retains its behavior for existing threads too.
+		if err := sdk.Workflows().MoveTopic(cmd.Context(), topicID, workflowID, stageID); err != nil {
+			return apierr.FromSDK(err)
+		}
 	}
 	return writeMutation(cmd, fmt.Sprintf("%d %s added to workflow %d stage %d", len(topicIDs), threadNoun(len(topicIDs)), workflowID, stageID), nil)
 }

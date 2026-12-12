@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -313,31 +314,60 @@ func TestWorkflowMutationCommands(t *testing.T) {
 	}
 }
 
-func TestWorkflowAddCreatesStagingAtRequestedStage(t *testing.T) {
+func TestWorkflowAddSetsRequestedStageForNewAndExistingMembership(t *testing.T) {
+	for _, initial := range []int64{0, 5513} {
+		t.Run(strconv.FormatInt(initial, 10), func(t *testing.T) {
+			var requests atomic.Int32
+			var stage atomic.Int64
+			stage.Store(initial)
+			response, err := runJSONCommand(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				request := requests.Add(1)
+				method := http.MethodPost
+				if request == 2 {
+					method = http.MethodPatch
+				}
+				if r.Method != method || r.URL.Path != "/topics/4471829/workflows/8801/stagings.json" {
+					t.Errorf("request = %s %s, want %s staging", r.Method, r.URL.Path, method)
+				}
+				var body struct {
+					Staging struct {
+						StageID int64 `json:"workflow_stage_id"`
+					} `json:"workflow_staging"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+				}
+				if body.Staging.StageID != 5512 {
+					t.Errorf("body = %+v", body)
+				}
+				// POST creates a new membership, but is a no-op for an existing one.
+				if r.Method == http.MethodPatch || stage.Load() == 0 {
+					stage.Store(body.Staging.StageID)
+				}
+				w.WriteHeader(http.StatusNoContent)
+			}), "workflow", "add", "4471829", "--to", "8801", "--stage", "5512")
+			if err != nil {
+				t.Fatalf("add to workflow: %v", err)
+			}
+			if requests.Load() != 2 || stage.Load() != 5512 || response.Summary != "1 thread added to workflow 8801 stage 5512" {
+				t.Errorf("requests = %d, stage = %d, response = %#v", requests.Load(), stage.Load(), response)
+			}
+		})
+	}
+}
+
+func TestWorkflowAddReportsMoveFailure(t *testing.T) {
 	var requests atomic.Int32
 	response, err := runJSONCommand(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
-		if r.Method != http.MethodPost || r.URL.Path != "/topics/4471829/workflows/8801/stagings.json" {
-			t.Errorf("request = %s %s", r.Method, r.URL.Path)
+		if r.Method == http.MethodPost {
+			w.WriteHeader(http.StatusNoContent)
+			return
 		}
-		var body struct {
-			Staging struct {
-				StageID int64 `json:"workflow_stage_id"`
-			} `json:"workflow_staging"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Error(err)
-		}
-		if body.Staging.StageID != 5512 {
-			t.Errorf("body = %+v", body)
-		}
-		w.WriteHeader(http.StatusNoContent)
+		http.Error(w, "invalid stage", http.StatusUnprocessableEntity)
 	}), "workflow", "add", "4471829", "--to", "8801", "--stage", "5512")
-	if err != nil {
-		t.Fatalf("add to workflow: %v", err)
-	}
-	if requests.Load() != 1 || response.Summary != "1 thread added to workflow 8801 stage 5512" {
-		t.Errorf("requests = %d, response = %#v", requests.Load(), response)
+	if err == nil || requests.Load() != 2 || response.Summary != "" {
+		t.Errorf("error = %v, requests = %d, response = %+v", err, requests.Load(), response)
 	}
 }
 

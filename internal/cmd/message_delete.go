@@ -64,6 +64,7 @@ func newMessageDeleteCommand() *messageDeleteCommand {
 			"hey restore restores threads, not individual messages. Batch deletions are sequential, " +
 			"stop on the first error and are not rolled back; read the affected threads before retrying. " +
 			"Each invocation reads a fresh selection; use explicit IDs for exactly the messages in a preview. " +
+			"--count and --ids-only are not supported; use --dry-run --json for a structured preview. " +
 			"Use hey draft delete for drafts.",
 		Annotations: map[string]string{
 			"agent_notes": "Takes entry IDs from hey thread read, never topic_id or box item IDs. " +
@@ -95,6 +96,15 @@ func newMessageDeleteCommand() *messageDeleteCommand {
 func (c *messageDeleteCommand) run(cmd *cobra.Command, args []string) error {
 	if err := requireAuth(); err != nil {
 		return err
+	}
+	// The receipt is an object, not a list. Reject list-only formats before
+	// a completed deletion could be turned into a rendering error.
+	switch writer.EffectiveFormat() {
+	case output.FormatCount:
+		return apierr.ErrUsage("--count is not supported by message delete; preview with --dry-run --json")
+	case output.FormatIDs:
+		return apierr.ErrUsage("--ids-only is not supported by message delete; preview with --dry-run --json")
+	default:
 	}
 	ids, threadID, from, err := c.selection(args)
 	if err != nil {
