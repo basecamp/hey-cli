@@ -115,7 +115,7 @@ would have the assistant collect your HEY password into its transcript. The
 second is `delete_all_drafts`, a bulk delete that may cross accounts and may
 cancel a send Undo Send still holds; `delete_draft` trashes one draft.
 
-`hey_threads`'s `delete_message` action takes an entry ID as `messageId` and deletes that one email for everyone with access to its thread; deleting the last active message can trash the thread. It is a direct SDK action, not the CLI's sender selector: it has no `--dry-run`, complete-thread preflight or batch receipt. Use `hey message delete --thread <topic-id> --from <email> --dry-run` through the CLI to preview sender-based selection. Like other mutations, `delete_message` is absent under `--read-only`.
+`hey_threads`'s `delete_message` action takes an entry ID as `messageId` and deletes that one email for everyone with access to its thread; deleting the last active message trashes the thread. On a message Undo Send is still holding it cancels the send: `restore_entry` brings the message back as a draft, unsent, while `restore_topic` on the thread it trashed, before the hold would have ended, lets it go then. Its description says so, and it is marked destructive. It is a direct SDK action, not the CLI's sender selector: it has no `--dry-run`, complete-thread preflight or batch receipt. Use `hey message delete --thread <topic-id> --from <email> --dry-run` through the CLI to preview sender-based selection. Like other mutations, `delete_message` is absent under `--read-only`.
 
 ### Drafts first, sends confirmed
 

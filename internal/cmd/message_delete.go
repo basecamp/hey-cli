@@ -55,6 +55,8 @@ func newMessageDeleteCommand() *messageDeleteCommand {
 			"without deleting anything. Sender selection uses the From email address, not a display name, " +
 			"and never searches other threads. Notes and share notices are not email and are never selected. " +
 			"Explicit IDs require HEY to identify their parent thread. " +
+			"A message Undo Send is still holding is not in its thread's index, so it is never " +
+			"selected and its ID is refused: this command does not cancel a send. " +
 			"Every affected thread must be read completely within the thread-read limits (101 pages, " +
 			"2000 entries, 64 MiB); the invocation is limited to two minutes and 2000 explicit IDs. " +
 			"A selection containing every indexed entry in a thread is refused; use hey trash with its " +
