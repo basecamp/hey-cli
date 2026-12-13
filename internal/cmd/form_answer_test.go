@@ -11,6 +11,13 @@ import (
 // only that answer as success (hey-sdk's formSuccess), so a test server that answered every
 // write with a 204 would have each of these refused.
 func heyFormAnswer(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost && r.URL.Path == "/collections.json" {
+		// A collection is created through HEY's JSON API: 201 with the collection.
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"id":12,"name":"Kitchen remodel"}`))
+		return
+	}
 	for _, write := range formWriteRedirects {
 		if write.method == r.Method && write.path.MatchString(r.URL.Path) {
 			w.Header().Set("Location", write.path.ReplaceAllString(r.URL.Path, write.to))
@@ -26,9 +33,6 @@ var formWriteRedirects = []struct {
 	path   *regexp.Regexp
 	to     string
 }{
-	{http.MethodPost, regexp.MustCompile(`^/collections$`), "/collections"},
-	{http.MethodPost, regexp.MustCompile(`^/topics/(\d+)/collecting$`), "/topics/$1"},
-	{http.MethodDelete, regexp.MustCompile(`^/topics/(\d+)/collecting$`), "/topics/$1"},
 	{http.MethodPost, regexp.MustCompile(`^/workflows$`), "/workflows"},
 	{http.MethodPatch, regexp.MustCompile(`^/workflows/(\d+)$`), "/workflows/$1"},
 	{http.MethodDelete, regexp.MustCompile(`^/workflows/\d+$`), "/workflows"},

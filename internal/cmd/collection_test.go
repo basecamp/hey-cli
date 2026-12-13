@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -243,13 +242,19 @@ func TestCollectionMutationCommands(t *testing.T) {
 	}{
 		{
 			name: "create", args: []string{"collection", "create", "Kitchen remodel", "--summary", "Plans and decisions"},
-			method: http.MethodPost, path: "/collections", wantSummary: `Collection "Kitchen remodel" created`,
+			method: http.MethodPost, path: "/collections.json", wantSummary: `Collection "Kitchen remodel" created`,
 			check: func(t *testing.T, r *http.Request) {
-				if err := r.ParseForm(); err != nil {
+				var body struct {
+					Collection struct {
+						Name    string `json:"name"`
+						Summary string `json:"summary"`
+					} `json:"collection"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 					t.Fatal(err)
 				}
-				if r.Form.Get("collection[name]") != "Kitchen remodel" || r.Form.Get("collection[summary]") != "Plans and decisions" {
-					t.Errorf("form = %v", r.Form)
+				if body.Collection.Name != "Kitchen remodel" || body.Collection.Summary != "Plans and decisions" {
+					t.Errorf("body = %#v", body)
 				}
 			},
 		},
@@ -273,7 +278,7 @@ func TestCollectionMutationCommands(t *testing.T) {
 		},
 		{
 			name: "add", args: []string{"collection", "add", "501", "--to", "12"},
-			method: http.MethodPost, path: "/topics/501/collecting", wantSummary: "1 thread added to collection 12",
+			method: http.MethodPost, path: "/topics/501/collecting.json", wantSummary: "1 thread added to collection 12",
 			check: func(t *testing.T, r *http.Request) {
 				if r.URL.Query().Get("collection_id") != "12" {
 					t.Errorf("query = %s", r.URL.RawQuery)
@@ -282,7 +287,7 @@ func TestCollectionMutationCommands(t *testing.T) {
 		},
 		{
 			name: "remove", args: []string{"collection", "remove", "501", "--from", "12"},
-			method: http.MethodDelete, path: "/topics/501/collecting", wantSummary: "1 thread removed from collection 12",
+			method: http.MethodDelete, path: "/topics/501/collecting.json", wantSummary: "1 thread removed from collection 12",
 			check: func(t *testing.T, r *http.Request) {
 				if r.URL.Query().Get("collection_id") != "12" {
 					t.Errorf("query = %s", r.URL.RawQuery)
@@ -321,7 +326,7 @@ func TestCollectionMutationHandlesMultipleTopics(t *testing.T) {
 	if err != nil {
 		t.Fatalf("execute add: %v", err)
 	}
-	want := []string{"/topics/501/collecting?collection_id=12", "/topics/502/collecting?collection_id=12"}
+	want := []string{"/topics/501/collecting.json?collection_id=12", "/topics/502/collecting.json?collection_id=12"}
 	if strings.Join(paths, "|") != strings.Join(want, "|") || response.Summary != "2 threads added to collection 12" {
 		t.Errorf("paths = %v, response = %#v", paths, response)
 	}
@@ -362,18 +367,23 @@ func TestCollectionValidationMakesNoRequest(t *testing.T) {
 }
 
 func TestCollectionCreateOmitsUnselectedAccount(t *testing.T) {
-	var form url.Values
+	var body map[string]any
 	_, err := runJSONCommand(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := r.ParseForm(); err != nil {
+		if query := r.URL.Query(); query.Has("account_id") || query.Has("filtered_account_id") {
+			t.Errorf("query = %v, want no account", query)
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Fatal(err)
 		}
-		form = r.Form
 		heyFormAnswer(w, r)
 	}), "collection", "create", "Kitchen remodel")
 	if err != nil {
 		t.Fatalf("execute create: %v", err)
 	}
-	if form.Has("account_id") || form.Has("collection[summary]") {
-		t.Errorf("form = %v, want only the required name", form)
+	collection, _ := body["collection"].(map[string]any)
+	_, hasAccount := body["account_id"]
+	_, hasSummary := collection["summary"]
+	if hasAccount || hasSummary || collection["name"] != "Kitchen remodel" {
+		t.Errorf("body = %v, want only the required name", body)
 	}
 }

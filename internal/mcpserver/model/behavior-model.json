@@ -167,6 +167,18 @@
       "unsigned": false,
       "untrusted_content": false
     },
+    "CreateAccountCancellation": {
+      "destructive": true,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "max": 0
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
     "CreateBoxDesignation": {
       "destructive": false,
       "idempotent": false,
@@ -233,6 +245,30 @@
       "unsigned": false,
       "untrusted_content": false
     },
+    "CreateClip": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": true,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "max": 0
+      },
+      "unsigned": false,
+      "untrusted_content": true
+    },
+    "CreateCollection": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": true,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "max": 0
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
     "CreateContact": {
       "destructive": false,
       "idempotent": false,
@@ -270,6 +306,18 @@
       "untrusted_content": true
     },
     "CreateDirectUpload": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "max": 0
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "CreateFolder": {
       "destructive": false,
       "idempotent": false,
       "no_redirect": false,
@@ -373,6 +421,18 @@
       "unsigned": false,
       "untrusted_content": false
     },
+    "CreateSnippet": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": true,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "max": 0
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
     "CreateSticky": {
       "destructive": false,
       "idempotent": false,
@@ -387,6 +447,18 @@
           429,
           503
         ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "CreateSudoSession": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": true,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "max": 0
       },
       "unsigned": false,
       "untrusted_content": false
@@ -422,6 +494,24 @@
         "retry_on": []
       },
       "unsigned": true,
+      "untrusted_content": false
+    },
+    "CreateTopicCollecting": {
+      "destructive": false,
+      "idempotent": true,
+      "no_redirect": true,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
       "untrusted_content": false
     },
     "CreateTopicComment": {
@@ -474,6 +564,36 @@
       "readonly": false,
       "retry": {
         "max": 0
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "CreateWorldPostPin": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": true,
+      "open_world": true,
+      "readonly": false,
+      "retry": {
+        "max": 0
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "DeleteAllDrafts": {
+      "destructive": false,
+      "idempotent": true,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 2,
+        "retry_on": [
+          429,
+          503
+        ]
       },
       "unsigned": false,
       "untrusted_content": false
@@ -554,6 +674,24 @@
       "destructive": true,
       "idempotent": true,
       "no_redirect": false,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "DeleteClip": {
+      "destructive": true,
+      "idempotent": true,
+      "no_redirect": true,
       "open_world": false,
       "readonly": false,
       "retry": {
@@ -766,6 +904,42 @@
       "unsigned": false,
       "untrusted_content": false
     },
+    "DeleteSnippet": {
+      "destructive": true,
+      "idempotent": true,
+      "no_redirect": true,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "DeleteSpamTopic": {
+      "destructive": true,
+      "idempotent": true,
+      "no_redirect": true,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 2,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
     "DeleteSticky": {
       "destructive": true,
       "idempotent": true,
@@ -794,6 +968,24 @@
         "backoff": "exponential",
         "base_delay_ms": 1000,
         "max": 2,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "DeleteTopicCollecting": {
+      "destructive": false,
+      "idempotent": true,
+      "no_redirect": true,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
         "retry_on": [
           429,
           503
@@ -852,6 +1044,30 @@
           429,
           503
         ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "DeleteWorldPost": {
+      "destructive": true,
+      "idempotent": true,
+      "no_redirect": true,
+      "open_world": true,
+      "readonly": false,
+      "retry": {
+        "max": 0
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "DeleteWorldPostPin": {
+      "destructive": false,
+      "idempotent": true,
+      "no_redirect": true,
+      "open_world": true,
+      "readonly": false,
+      "retry": {
+        "max": 0
       },
       "unsigned": false,
       "untrusted_content": false
@@ -938,6 +1154,42 @@
         "backoff": "exponential",
         "base_delay_ms": 1000,
         "max": 2,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "GetAccountBilling": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": true,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": true
+    },
+    "GetAccountInvoice": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": true,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
         "retry_on": [
           429,
           503
@@ -1783,6 +2035,63 @@
       "unsigned": false,
       "untrusted_content": true
     },
+    "GetWorldList": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "pagination": {
+        "style": "link"
+      },
+      "readonly": true,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "GetWorldPost": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": true,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "GetWorldPostEdit": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": true,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
     "HideContact": {
       "destructive": false,
       "idempotent": true,
@@ -2312,6 +2621,24 @@
       "unsigned": false,
       "untrusted_content": false
     },
+    "ListWorldLists": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": true,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
     "MarkBoxSeen": {
       "destructive": false,
       "idempotent": false,
@@ -2611,6 +2938,24 @@
       "idempotent": true,
       "no_redirect": true,
       "open_world": false,
+      "readonly": false,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 2,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "ReplyToCalendarEvent": {
+      "destructive": true,
+      "idempotent": false,
+      "no_redirect": true,
+      "open_world": true,
       "readonly": false,
       "retry": {
         "backoff": "exponential",
@@ -3309,6 +3654,24 @@
       "unsigned": false,
       "untrusted_content": false
     },
+    "UpdateSnippet": {
+      "destructive": false,
+      "idempotent": true,
+      "no_redirect": true,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
     "UpdateSticky": {
       "destructive": false,
       "idempotent": true,
@@ -3416,7 +3779,128 @@
       },
       "unsigned": false,
       "untrusted_content": false
+    },
+    "UpdateWorldPost": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": true,
+      "open_world": true,
+      "readonly": false,
+      "retry": {
+        "max": 0
+      },
+      "unsigned": false,
+      "untrusted_content": false
     }
   },
+  "redaction": {
+    "BillingOrganizingAccount": [
+      {
+        "bearer": false,
+        "category": "pii",
+        "path": "$.email_address",
+        "redact": true
+      }
+    ],
+    "Contact": [
+      {
+        "bearer": false,
+        "category": "pii",
+        "path": "$.email_address",
+        "redact": true
+      }
+    ],
+    "ContactDetail": [
+      {
+        "bearer": false,
+        "category": "pii",
+        "path": "$.email_address",
+        "redact": true
+      }
+    ],
+    "ContactPayload": [
+      {
+        "bearer": false,
+        "category": "pii",
+        "path": "$.email_address",
+        "redact": true
+      }
+    ],
+    "CreateSudoSessionRequestContent": [
+      {
+        "bearer": true,
+        "category": "credential",
+        "path": "$.password",
+        "redact": true
+      }
+    ],
+    "CreateTokenRequestContent": [
+      {
+        "bearer": true,
+        "category": "credential",
+        "path": "$.code",
+        "redact": true
+      },
+      {
+        "bearer": true,
+        "category": "credential",
+        "path": "$.code_verifier",
+        "redact": true
+      },
+      {
+        "bearer": true,
+        "category": "credential",
+        "path": "$.refresh_token",
+        "redact": true
+      }
+    ],
+    "GetAccountInvoiceOutput": [
+      {
+        "bearer": true,
+        "category": "credential",
+        "path": "$.url",
+        "redact": true
+      }
+    ],
+    "MessageReceivedVia": [
+      {
+        "bearer": false,
+        "category": "pii",
+        "path": "$.email_address",
+        "redact": true
+      }
+    ],
+    "OAuthToken": [
+      {
+        "bearer": true,
+        "category": "credential",
+        "path": "$.access_token",
+        "redact": true
+      },
+      {
+        "bearer": true,
+        "category": "credential",
+        "path": "$.refresh_token",
+        "redact": true
+      }
+    ],
+    "RevokeTokenRequestContent": [
+      {
+        "bearer": true,
+        "category": "credential",
+        "path": "$.token",
+        "redact": true
+      }
+    ],
+    "Sender": [
+      {
+        "bearer": false,
+        "category": "pii",
+        "path": "$.email_address",
+        "redact": true
+      }
+    ]
+  },
+  "sensitiveTypes": [],
   "version": "1.0.0"
 }

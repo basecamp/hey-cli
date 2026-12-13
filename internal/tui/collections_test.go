@@ -134,7 +134,7 @@ func TestMailViewCollectionMembershipAddsAndRemoves(t *testing.T) {
 			t.Fatal("collection picker should capture input")
 		}
 		done := runCmd(v.HandleContentKey(keyPress("enter"))).(collectionActionDoneMsg)
-		if recorded.method != http.MethodPost || recorded.path != "/topics/501/collecting" || recorded.rawQueries[len(recorded.rawQueries)-1] != "collection_id=12" {
+		if recorded.method != http.MethodPost || recorded.path != "/topics/501/collecting.json" || recorded.rawQueries[len(recorded.rawQueries)-1] != "collection_id=12" {
 			t.Errorf("request = %s %s?%v", recorded.method, recorded.path, recorded.rawQueries)
 		}
 		answer, _ := v.Update(done)
@@ -155,7 +155,7 @@ func TestMailViewCollectionMembershipAddsAndRemoves(t *testing.T) {
 
 		v.HandleContentKey(keyPress("n"))
 		done := runCmd(v.HandleContentKey(keyPress("enter"))).(collectionActionDoneMsg)
-		if recorded.method != http.MethodDelete || recorded.path != "/topics/501/collecting" || recorded.rawQueries[len(recorded.rawQueries)-1] != "collection_id=12" {
+		if recorded.method != http.MethodDelete || recorded.path != "/topics/501/collecting.json" || recorded.rawQueries[len(recorded.rawQueries)-1] != "collection_id=12" {
 			t.Errorf("request = %s %s?%v", recorded.method, recorded.path, recorded.rawQueries)
 		}
 		answer, _ := v.Update(done)
@@ -317,7 +317,7 @@ func TestMailViewCollectionActionUsesTopicNotPostingID(t *testing.T) {
 
 	v.HandleContentKey(keyPress("n"))
 	done := runCmd(v.HandleContentKey(keyPress("enter"))).(collectionActionDoneMsg)
-	if path != "/topics/501/collecting" || done.postingID != 100 {
+	if path != "/topics/501/collecting.json" || done.postingID != 100 {
 		t.Errorf("path = %q posting ID = %d", path, done.postingID)
 	}
 }

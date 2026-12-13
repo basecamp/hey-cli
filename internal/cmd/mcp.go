@@ -113,6 +113,28 @@ func (a mcpAPI) AccountID() (int64, bool) {
 
 var _ interface{ AccountID() (int64, bool) } = mcpAPI{}
 
+// Entries and Topics are the writes client's. HEY answers a restored entry and an undone
+// send with a redirect, and the SDK follows no write's redirect, so mcpserver makes those
+// two through these conveniences, which read the redirect as the answer.
+func (a mcpAPI) Entries() *hey.EntriesService {
+	return a.writes.Entries()
+}
+
+func (a mcpAPI) Topics() *hey.TopicsService {
+	return a.writes.Topics()
+}
+
+// ForAccount is the writes client's, for a restore or an undo that names an account.
+func (a mcpAPI) ForAccount(ctx context.Context, accountID int64) (*hey.Client, error) {
+	return a.writes.ForAccount(ctx, accountID)
+}
+
+var _ interface {
+	Entries() *hey.EntriesService
+	Topics() *hey.TopicsService
+	ForAccount(ctx context.Context, accountID int64) (*hey.Client, error)
+} = mcpAPI{}
+
 func (c *mcpCommand) run(cmd *cobra.Command, args []string) error {
 	// hey mcp serves on its own credential, never the CLI's (mcp_auth.go).
 	creds, err := requireMCPCredentials()

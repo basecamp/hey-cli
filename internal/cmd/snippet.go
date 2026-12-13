@@ -164,7 +164,7 @@ func (c *snippetCreateCommand) run(cmd *cobra.Command, _ []string) error {
 	if strings.TrimSpace(content) == "" {
 		return apierr.ErrUsage("--content is required")
 	}
-	if err := sdk.Snippets().Create(cmd.Context(), name, content); err != nil {
+	if _, err := sdk.Snippets().Create(cmd.Context(), name, content); err != nil {
 		return apierr.FromSDK(err)
 	}
 	return writeMutation(cmd, fmt.Sprintf("Snippet %q created", name), map[string]any{"name": name},

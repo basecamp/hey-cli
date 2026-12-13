@@ -65,9 +65,8 @@ const MaxFrameBytes = 32 << 20
 // DraftFiles is the slice of hey-sdk attach_file drives. Put (the draft's revision) and
 // Upload must go through a client that never retries. The revision is a plain PUT, as
 // update_message's is, so its answer is read as update_message's is (savedAsDraft: a 204
-// with the draft's Location). The SDK's UpdateDraft now refuses a redirect too
-// (hey-sdk#335), but update_message goes through the catalog's raw verbs, and one reading
-// for both keeps them from drifting apart.
+// with the draft's Location), and a redirect, which the SDK follows for no write, is
+// unconfirmed as update_message's is. One reading for both keeps them from drifting apart.
 type DraftFiles interface {
 	GetEdit(ctx context.Context, draftID int64) (*generated.MessageEditState, error)
 	Put(ctx context.Context, path string, body any) (*hey.Response, error)
@@ -231,6 +230,9 @@ func (a *attacher) handle(ctx context.Context, req *mcp.CallToolRequest) (*mcp.C
 
 	resp, err := a.cfg.Files.Put(ctx, fmt.Sprintf("/messages/%d.json", draftID), draftRevision(draft))
 	if err != nil {
+		if status, redirected := redirectStatus(err); redirected {
+			return gateway.ErrorResult("%s", unconfirmedDraftStatus(attachFileName, status, "")), nil
+		}
 		if refusedByHEY(err) {
 			return gateway.ErrorResult("nothing attached: HEY refused the draft's revision: %s. The file was uploaded but isn't in the draft", heyReason(err)), nil
 		}

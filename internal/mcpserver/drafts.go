@@ -139,7 +139,8 @@ func keepSavedSender(ctx context.Context, api API, action string, params map[str
 // savedAsDraft reports whether HEY acknowledged a draft save: 204 and a
 // Location naming the draft (haystack's respond_with_location_url). Anything
 // else is unconfirmed. Delivery answers the sent message, and an entry HEY
-// didn't keep as a draft answers a redirect that net/http follows to a 200.
+// didn't keep as a draft answers a redirect, which the SDK follows for no write
+// and reports as an error carrying its status (redirectStatus).
 func savedAsDraft(resp *hey.Response) bool {
 	return resp.StatusCode == http.StatusNoContent && resp.Headers.Get("Location") != ""
 }
@@ -150,8 +151,21 @@ func unconfirmedDraft(action string, resp *hey.Response) string {
 	if resp.StatusCode == http.StatusNoContent {
 		missing = " with no Location"
 	}
+	return unconfirmedDraftStatus(action, resp.StatusCode, missing)
+}
+
+// unconfirmedDraftStatus is unconfirmedDraft for a status alone: a redirect, which
+// arrives as an error rather than a response.
+func unconfirmedDraftStatus(action string, status int, missing string) string {
 	return fmt.Sprintf("%s may not have saved a draft: HEY answered HTTP %d%s, not the 204 and Location a saved draft gets, so it may have been sent. Check the thread and Sent in HEY before trying again.",
-		action, resp.StatusCode, missing)
+		action, status, missing)
+}
+
+// redirectStatus reports the status of a redirect HEY answered a write with. The SDK
+// follows no write's redirect: it is an error carrying the 3xx.
+func redirectStatus(err error) (int, bool) {
+	status := heyUpstream(err, gateway.KindWrite, "").Status
+	return status, status >= http.StatusMultipleChoices && status < http.StatusBadRequest
 }
 
 // refusedByHEY reports whether err is HEY declining the request outright: a

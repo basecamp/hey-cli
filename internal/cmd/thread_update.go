@@ -67,15 +67,15 @@ func (c *threadUpdateCommand) run(cmd *cobra.Command, args []string) error {
 	return writeMutation(cmd, fmt.Sprintf("Thread %d renamed to %q", threadID, name), nil)
 }
 
-// threadRenameError says what an unacknowledged rename most likely was. HEY redirects
-// a thread that was merged into another, before renaming anything, and net/http follows
-// that PATCH as a GET; the SDK refuses the read that answers, and its status alone would
+// threadRenameError says what a redirected rename most likely was. HEY redirects a
+// thread that was merged into another, before renaming anything. The SDK follows no
+// write's redirect and reports it as an error carrying the 3xx, whose status alone would
 // leave the reader guessing whether the name changed.
 func threadRenameError(err error, threadID int64) error {
 	err = apierr.FromSDK(err)
 	var cliErr *apierr.Error
 	if errors.As(err, &cliErr) && cliErr.Code == apierr.CodeAPI &&
-		cliErr.HTTPStatus >= http.StatusOK && cliErr.HTTPStatus < http.StatusBadRequest {
+		cliErr.HTTPStatus >= http.StatusMultipleChoices && cliErr.HTTPStatus < http.StatusBadRequest {
 		cliErr.Message = fmt.Sprintf("thread %d was not renamed: HEY redirected the request, "+
 			"which it does for a thread merged into another", threadID)
 		cliErr.Hint = "Find the thread it was merged into with hey box view or hey search, and rename that one"

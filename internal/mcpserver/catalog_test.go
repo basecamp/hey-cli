@@ -62,6 +62,9 @@ func TestCatalogUnmappedTagsArePinned(t *testing.T) {
 		// token is the CLI's own sign-in, never a tool to hand an agent.
 		"OAuth",
 		"Postings", "Publications", "Snippets", "Stickies", "Workflows",
+		// World posts are a publishing surface of their own, not mail; serving them is
+		// a decision of its own, not a side effect of an SDK bump.
+		"World",
 	}
 	got, _ := json.Marshal(unmapped)
 	expected, _ := json.Marshal(want)

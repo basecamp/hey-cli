@@ -14,6 +14,211 @@
     }
   },
   "paths": {
+    "/accounts/{accountId}/billing.json": {
+      "get": {
+        "description": "The plan an account is on, as haystack's billing page shows it: the subscription, the\ncard on file, HEY for Families, the invoices and the web pages a change of any of them is\nmade on. Account owner, in sudo; Queenbee is asked for the invoices.",
+        "operationId": "GetAccountBilling",
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "required": true
+          },
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "GetAccountBilling 200 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetAccountBillingResponseContent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "SudoForbiddenError 403 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SudoForbiddenErrorResponseContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError 404 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Accounts"
+        ],
+        "x-hey-resource-route": {
+          "kind": "Billing"
+        },
+        "x-hey-retry": {
+          "maxAttempts": 3,
+          "baseDelayMs": 1000,
+          "backoff": "exponential",
+          "retryOn": [
+            429,
+            503
+          ]
+        },
+        "x-hey-untrusted-content": true
+      }
+    },
+    "/accounts/{accountId}/cancellation.json": {
+      "post": {
+        "description": "Close the account, as HEY web's cancellation page does; it answers 204. Account owner, in\nsudo. A paid account whose HEY renewal is running is a 409 {\"error\": \"renewal_active\"} with\nnothing written: that renewal is canceled on the web first, at GetAccountBilling's\nurls.renewal. Never retried.",
+        "operationId": "CreateAccountCancellation",
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "required": true
+          },
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "CreateAccountCancellation 204 response"
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "SudoForbiddenError 403 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SudoForbiddenErrorResponseContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError 404 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponseContent"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError 409 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Accounts"
+        ],
+        "x-hey-destructive": true,
+        "x-hey-open-world": false,
+        "x-hey-untrusted-content": false
+      }
+    },
     "/accounts/{accountId}/catchall.json": {
       "get": {
         "description": "Get whether an account's Catch-all is on (Accounts::CatchallsController#show). Only the\naccount's owner can read it, and only on an account that can have one (on its own domain)\nor that still has one on; anyone else is refused with a 403.",
@@ -320,6 +525,118 @@
         "x-hey-open-world": false,
         "x-hey-retry": {
           "maxAttempts": 2,
+          "baseDelayMs": 1000,
+          "backoff": "exponential",
+          "retryOn": [
+            429,
+            503
+          ]
+        },
+        "x-hey-untrusted-content": false
+      }
+    },
+    "/accounts/{accountId}/invoices/{invoiceId}": {
+      "get": {
+        "description": "Where an invoice is read: the signed Queenbee address haystack's invoice page redirects to.\nAccount owner; no sudo.",
+        "operationId": "GetAccountInvoice",
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "required": true
+          },
+          {
+            "name": "invoiceId",
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "required": true
+          },
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "GetAccountInvoice 200 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetAccountInvoiceResponseContent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError 403 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorResponseContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError 404 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Accounts"
+        ],
+        "x-hey-retry": {
+          "maxAttempts": 3,
           "baseDelayMs": 1000,
           "backoff": "exponential",
           "retryOn": [
@@ -2751,6 +3068,135 @@
         "x-hey-open-world": true,
         "x-hey-retry": {
           "maxAttempts": 3,
+          "baseDelayMs": 1000,
+          "backoff": "exponential",
+          "retryOn": [
+            429,
+            503
+          ]
+        },
+        "x-hey-untrusted-content": false
+      }
+    },
+    "/calendar/events/{eventId}/outbound_replies.json": {
+      "post": {
+        "description": "Reply to an event on the person's calendar that they were invited to (RSVP). accepted,\ntentative and declined mail the organizer the answer; needs_action and delegated record\nthe person's attendance without mailing anyone. A decline on a calendar nobody else is on\ndeletes the event; on a shared one the decline is recorded and the event stays. 404 for an\nevent not on the person's calendars, 422 for a status that is none of these or a sender\naddress that is not the person's, 400 without calendar_event_outbound_reply. A scoped\ntoken needs send, as well as read.\n\nHEY answers a reply with a redirect and no body, 302 or 303: to the event,\n/calendar/events/{eventId}, or to the calendar, /calendar/events, when a decline deleted\nthe event. HEY answers with other redirects when it recorded nothing: to the family\nreactivation page when the account's family organizer has to reactivate it. So this\nfollows no redirect, and a 3xx is an error carrying its status; only a redirect to the\nevent or the calendar is the reply. The Go, Rust, Kotlin and Swift conveniences read the\nLocation and answer the reply or an error that says it was not made; TypeScript's error\ncarries the Location for a redirect on the API's origin, which calendarEventReplied\nreads.\n\nOpen-world: it mails the organizer. Not resent after a failure, as no open-world write is.",
+        "operationId": "ReplyToCalendarEvent",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplyToCalendarEventRequestContent"
+              }
+            }
+          },
+          "required": true
+        },
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "required": true
+          },
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ReplyToCalendarEvent 200 response"
+          },
+          "400": {
+            "description": "BadRequestError 400 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestErrorResponseContent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError 403 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorResponseContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError 404 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponseContent"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "UnprocessableEntityError 422 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableEntityErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Calendar Events"
+        ],
+        "x-hey-destructive": true,
+        "x-hey-no-redirect": {},
+        "x-hey-open-world": true,
+        "x-hey-retry": {
+          "maxAttempts": 2,
           "baseDelayMs": 1000,
           "backoff": "exponential",
           "retryOn": [
@@ -5535,6 +5981,104 @@
         "x-hey-untrusted-content": true
       }
     },
+    "/clips": {
+      "post": {
+        "description": "Clip part of an entry. Returns the new clip.\n\nHEY's account guards answer a write for an account that needs attention with a 303 to an\naccount page; this follows no redirect, so the 3xx is an error carrying its status.",
+        "operationId": "CreateClip",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateClipRequestContent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "CreateClip 201 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateClipResponseContent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError 404 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponseContent"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "UnprocessableEntityError 422 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableEntityErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Clips"
+        ],
+        "x-hey-destructive": false,
+        "x-hey-no-redirect": {},
+        "x-hey-open-world": false,
+        "x-hey-untrusted-content": true,
+        "parameters": [
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ]
+      }
+    },
     "/clips.json": {
       "get": {
         "description": "List clips, newest first",
@@ -5619,6 +6163,183 @@
           ]
         },
         "x-hey-untrusted-content": true
+      }
+    },
+    "/clips/{clipId}": {
+      "delete": {
+        "description": "Delete a clip. Returns no content.",
+        "operationId": "DeleteClip",
+        "parameters": [
+          {
+            "name": "clipId",
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "required": true
+          },
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "DeleteClip 204 response"
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError 404 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Clips"
+        ],
+        "x-hey-destructive": true,
+        "x-hey-no-redirect": {},
+        "x-hey-open-world": false,
+        "x-hey-retry": {
+          "maxAttempts": 3,
+          "baseDelayMs": 1000,
+          "backoff": "exponential",
+          "retryOn": [
+            429,
+            503
+          ]
+        },
+        "x-hey-untrusted-content": false
+      }
+    },
+    "/collections": {
+      "post": {
+        "description": "Create a collection. Without an account_id, HEY uses your first account. Returns the new\ncollection.\n\nHEY's account guards answer a write for an account that needs attention with a 303 to an\naccount page; this follows no redirect, so the 3xx is an error carrying its status.",
+        "operationId": "CreateCollection",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCollectionRequestContent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "CreateCollection 201 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateCollectionResponseContent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "UnprocessableEntityError 422 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableEntityErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Collections"
+        ],
+        "x-hey-destructive": false,
+        "x-hey-no-redirect": {},
+        "x-hey-open-world": false,
+        "x-hey-untrusted-content": false,
+        "parameters": [
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ]
       }
     },
     "/collections.json": {
@@ -7694,6 +8415,75 @@
         "x-hey-untrusted-content": true
       }
     },
+    "/entries/drafts/all.json": {
+      "delete": {
+        "description": "Trash all unsent drafts (Entries::DraftsController#destroy with id=\"all\").\nTrashed drafts can be restored.",
+        "operationId": "DeleteAllDrafts",
+        "responses": {
+          "200": {
+            "description": "DeleteAllDrafts 200 response"
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Entries"
+        ],
+        "x-hey-destructive": false,
+        "x-hey-open-world": false,
+        "x-hey-retry": {
+          "maxAttempts": 2,
+          "baseDelayMs": 1000,
+          "backoff": "exponential",
+          "retryOn": [
+            429,
+            503
+          ]
+        },
+        "x-hey-untrusted-content": false,
+        "parameters": [
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ]
+      }
+    },
     "/entries/drafts/{entryId}": {
       "delete": {
         "description": "Trash a draft (Entries::DraftsController#destroy). The id is the draft's entry id,\nas ListDrafts reports it.",
@@ -8372,6 +9162,93 @@
           ]
         },
         "x-hey-untrusted-content": true
+      }
+    },
+    "/folders": {
+      "post": {
+        "description": "Create a folder (label) on its own, with no postings filed in it. A name that's already a\nlabel answers that label (200) rather than making a second; a new one answers 201. Both\nreturn the label.",
+        "operationId": "CreateFolder",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateFolderRequestContent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "CreateFolder 201 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateFolderResponseContent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "UnprocessableEntityError 422 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableEntityErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Folders"
+        ],
+        "x-hey-destructive": false,
+        "x-hey-open-world": false,
+        "x-hey-untrusted-content": false,
+        "parameters": [
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ]
       }
     },
     "/folders/{folderId}": {
@@ -13921,6 +14798,107 @@
         "x-hey-untrusted-content": true
       }
     },
+    "/sessions/sudo.json": {
+      "post": {
+        "description": "Enter sudo with the person's password, which a 403 {\"error\": \"sudo_required\"} asks for;\nit answers 204, and the refused call is made again. A wrong password is a 422\n{\"error\": \"invalid_password\"}, a right one that has been breached a 422\n{\"error\": \"password_change_required\"} with no sudo, and too many tries a 429\n{\"error\": \"rate_limited\"}. Never retried: each try counts against the limit.",
+        "operationId": "CreateSudoSession",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSudoSessionRequestContent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "CreateSudoSession 204 response"
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError 403 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorResponseContent"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "SudoPasswordRefusedError 422 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SudoPasswordRefusedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "SudoRateLimitedError 429 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SudoRateLimitedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Identity"
+        ],
+        "x-hey-destructive": false,
+        "x-hey-no-redirect": {},
+        "x-hey-open-world": false,
+        "x-hey-untrusted-content": false,
+        "parameters": [
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ]
+      }
+    },
     "/set_aside.json": {
       "get": {
         "description": "Get the Set Aside box",
@@ -14006,6 +14984,94 @@
         "x-hey-untrusted-content": true
       }
     },
+    "/snippets": {
+      "post": {
+        "description": "Create a snippet. Returns the new snippet.\n\nHEY's account guards answer a write for an account that needs attention with a 303 to an\naccount page; this follows no redirect, so the 3xx is an error carrying its status.",
+        "operationId": "CreateSnippet",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSnippetRequestContent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "CreateSnippet 201 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateSnippetResponseContent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "UnprocessableEntityError 422 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableEntityErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Snippets"
+        ],
+        "x-hey-destructive": false,
+        "x-hey-no-redirect": {},
+        "x-hey-open-world": false,
+        "x-hey-untrusted-content": false,
+        "parameters": [
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ]
+      }
+    },
     "/snippets.json": {
       "get": {
         "description": "List snippets, alphabetically",
@@ -14078,6 +15144,202 @@
             "x-hey-account-scope": true
           }
         ]
+      }
+    },
+    "/snippets/{snippetId}": {
+      "delete": {
+        "description": "Delete a snippet. Returns no content.",
+        "operationId": "DeleteSnippet",
+        "parameters": [
+          {
+            "name": "snippetId",
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "required": true
+          },
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "DeleteSnippet 204 response"
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError 404 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Snippets"
+        ],
+        "x-hey-destructive": true,
+        "x-hey-no-redirect": {},
+        "x-hey-open-world": false,
+        "x-hey-retry": {
+          "maxAttempts": 3,
+          "baseDelayMs": 1000,
+          "backoff": "exponential",
+          "retryOn": [
+            429,
+            503
+          ]
+        },
+        "x-hey-untrusted-content": false
+      },
+      "patch": {
+        "description": "Rename a snippet or change its content. Fields left out are left alone. Returns no content.",
+        "operationId": "UpdateSnippet",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSnippetRequestContent"
+              }
+            }
+          },
+          "required": true
+        },
+        "parameters": [
+          {
+            "name": "snippetId",
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "required": true
+          },
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "UpdateSnippet 204 response"
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError 404 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponseContent"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "UnprocessableEntityError 422 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableEntityErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Snippets"
+        ],
+        "x-hey-destructive": false,
+        "x-hey-no-redirect": {},
+        "x-hey-open-world": false,
+        "x-hey-retry": {
+          "maxAttempts": 3,
+          "baseDelayMs": 1000,
+          "backoff": "exponential",
+          "retryOn": [
+            429,
+            503
+          ]
+        },
+        "x-hey-untrusted-content": false
       }
     },
     "/stickies.json": {
@@ -15343,6 +16605,200 @@
         "x-hey-untrusted-content": false
       }
     },
+    "/topics/{topicId}/collecting": {
+      "delete": {
+        "description": "Take a topic back out of a collection. A shadowed topic is left alone. Returns no content.",
+        "operationId": "DeleteTopicCollecting",
+        "parameters": [
+          {
+            "name": "topicId",
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "required": true
+          },
+          {
+            "name": "collection_id",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "required": true
+          },
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "DeleteTopicCollecting 204 response"
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError 404 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Collections"
+        ],
+        "x-hey-destructive": false,
+        "x-hey-no-redirect": {},
+        "x-hey-open-world": false,
+        "x-hey-retry": {
+          "maxAttempts": 3,
+          "baseDelayMs": 1000,
+          "backoff": "exponential",
+          "retryOn": [
+            429,
+            503
+          ]
+        },
+        "x-hey-untrusted-content": false
+      },
+      "post": {
+        "description": "File a topic into a collection. Returns no content.\n\nHEY's account guards answer a write for an account that needs attention with a 303 to an\naccount page; this follows no redirect, so the 3xx is an error carrying its status.",
+        "operationId": "CreateTopicCollecting",
+        "parameters": [
+          {
+            "name": "topicId",
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "required": true
+          },
+          {
+            "name": "collection_id",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "required": true
+          },
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "CreateTopicCollecting 204 response"
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError 404 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Collections"
+        ],
+        "x-hey-destructive": false,
+        "x-hey-no-redirect": {},
+        "x-hey-open-world": false,
+        "x-hey-retry": {
+          "maxAttempts": 3,
+          "baseDelayMs": 1000,
+          "backoff": "exponential",
+          "retryOn": [
+            429,
+            503
+          ]
+        },
+        "x-hey-untrusted-content": false
+      }
+    },
     "/topics/{topicId}/comments.json": {
       "post": {
         "description": "Add a note to a topic: a comment entry everyone with access to the thread sees,\nand which HEY never emails to anyone. On a thread no one else can reach it is a\nnote to self. Answers the note as an entry of kind \"comment\", with its id,\ntopic_id and content, and who it reaches (visible_to, collection_only), as\nGetTopicCommentAudience answers before posting.\n\nThe content is HTML, as HEY's composer writes it, so escape plain text before\nsending it. Blank content answers 422.",
@@ -15860,6 +17316,95 @@
         "x-hey-untrusted-content": false
       }
     },
+    "/topics/{topicId}/spam_deletion.json": {
+      "post": {
+        "description": "Delete one thread from Spam, as emptying Spam does for each of its threads. A thread that has\nleft Spam since (marked not spam, say) is left alone, and the call still succeeds, so a\nclient can delete exactly the threads the person saw in Spam and nothing that arrived later.",
+        "operationId": "DeleteSpamTopic",
+        "parameters": [
+          {
+            "name": "topicId",
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "required": true
+          },
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "DeleteSpamTopic 204 response"
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError 404 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Topics"
+        ],
+        "x-hey-destructive": true,
+        "x-hey-no-redirect": {},
+        "x-hey-open-world": false,
+        "x-hey-retry": {
+          "maxAttempts": 2,
+          "baseDelayMs": 1000,
+          "backoff": "exponential",
+          "retryOn": [
+            429,
+            503
+          ]
+        },
+        "x-hey-untrusted-content": false
+      }
+    },
     "/topics/{topicId}/status/active.json": {
       "put": {
         "description": "Restore a topic from the trash or the catch-all. The entries trashed with it come back\ntoo, a draft among them as a draft.\n\nOpen-world: a draft keeps its schedule in the trash, so a restored scheduled draft goes\nwhen it comes due; a scoped token needs send for that, as well as write. Not resent after a\nfailure, as no open-world write is.",
@@ -16054,7 +17599,7 @@
     },
     "/topics/{topicId}/status/trashed.json": {
       "put": {
-        "description": "Trash a topic.\n\nA shared topic redirects to the removal confirmation page unless confirm_destroy is set,\nso always pass it when trashing something that might be shared.",
+        "description": "Trash a topic.\n\nA shared topic redirects to the removal confirmation page unless confirm_destroy is set,\nso always pass it when trashing something that might be shared. HEY answers a trashing\nwith 204. No SDK follows a write's redirect, so the generated operation answers the\nconfirmation redirect as an API error carrying its status, and the Go, Rust, Kotlin and\nSwift conveniences as a usage error asking for confirm_destroy.",
         "operationId": "TrashTopic",
         "parameters": [
           {
@@ -16150,7 +17695,7 @@
     },
     "/topics/{topicId}/undo_send.json": {
       "post": {
-        "description": "Call back the last message the caller sent on a topic, while Undo Send still holds it\n(Topics::UndoSendsController#create). The message returns to Drafts, unsent. HEY picks\nthe message: the caller's last delayed entry on the topic, which need not be the one a\ncaller has in mind when two were sent to one thread within the delay. A reply that broke\nout into a thread of its own is called back on that thread, the one SentMessage's\ntopic_id names. It goes back to the thread it answered while the caller can still see that\nthread, and the breakout thread is deleted once that leaves it empty; otherwise it stays a\ndraft on the breakout thread.\n\nHEY answers a success with a redirect and no body, 303 to the draft: /messages/{entryId}/edit\nfor a new message, /topics/{topicId}?expanded_draft={entryId} for a reply. That Location\nis the only place HEY names the entry it called back. A generated client follows the\nredirect and reads the draft or its thread, which says the undo went through and not\nwhich entry it was; the Go, Rust, Kotlin and Swift conveniences send it without\nfollowing and answer the entry. TypeScript's client follows no redirect: there the 303\narrives as an error whose status is 303, and that status is the undo having gone through.\nWith nothing left to call back (the delay ran out and the message went, or none was held)\nHEY answers 400 and changes nothing. A scoped token needs write.\n\nNever sent again after a failure: a second undo calls back the next delayed entry.",
+        "description": "Call back the last message the caller sent on a topic, while Undo Send still holds it\n(Topics::UndoSendsController#create). The message returns to Drafts, unsent. HEY picks\nthe message: the caller's last delayed entry on the topic, which need not be the one a\ncaller has in mind when two were sent to one thread within the delay. A reply that broke\nout into a thread of its own is called back on that thread, the one SentMessage's\ntopic_id names. It goes back to the thread it answered while the caller can still see that\nthread, and the breakout thread is deleted once that leaves it empty; otherwise it stays a\ndraft on the breakout thread.\n\nHEY answers a success with a redirect and no body, 303 to the draft: /messages/{entryId}/edit\nfor a new message, /topics/{topicId}?expanded_draft={entryId} for a reply. That Location\nis the only place HEY names the entry it called back. No SDK follows a write's redirect,\nso the generated method answers the 303 as an API error whose status is 303, and that\nstatus is the undo having gone through; the Go, Rust, Kotlin and Swift conveniences read\nits Location and answer the entry.\nWith nothing left to call back (the delay ran out and the message went, or none was held)\nHEY answers 400 and changes nothing. A scoped token needs write.\n\nNever sent again after a failure: a second undo calls back the next delayed entry.",
         "operationId": "UndoTopicSend",
         "parameters": [
           {
@@ -17848,6 +19393,732 @@
         },
         "x-hey-untrusted-content": false
       }
+    },
+    "/world/lists.json": {
+      "get": {
+        "description": "The person's HEY World lists, each with how many posts and confirmed subscribers it has.",
+        "operationId": "ListWorldLists",
+        "responses": {
+          "200": {
+            "description": "ListWorldLists 200 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListWorldListsResponseContent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "WorldIneligibleError 403 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorldIneligibleErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "World"
+        ],
+        "x-hey-retry": {
+          "maxAttempts": 3,
+          "baseDelayMs": 1000,
+          "backoff": "exponential",
+          "retryOn": [
+            429,
+            503
+          ]
+        },
+        "x-hey-untrusted-content": false,
+        "parameters": [
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ]
+      }
+    },
+    "/world/lists/{listId}": {
+      "get": {
+        "description": "One HEY World list: the author, the pinned posts, then a page of the rest, newest first. The\nlist is named by its author's address, dot and all, so the path takes no `.json`: the JSON\ncomes from the Accept header, and the next page from the Link header.",
+        "operationId": "GetWorldList",
+        "parameters": [
+          {
+            "name": "listId",
+            "in": "path",
+            "description": "The list's author's email address.",
+            "schema": {
+              "type": "string",
+              "description": "The list's author's email address."
+            },
+            "required": true
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "x-go-type-skip-optional-pointer": false
+            }
+          },
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "GetWorldList 200 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetWorldListResponseContent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "WorldIneligibleError 403 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorldIneligibleErrorResponseContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError 404 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "World"
+        ],
+        "x-hey-pagination": {
+          "style": "link"
+        },
+        "x-hey-retry": {
+          "maxAttempts": 3,
+          "baseDelayMs": 1000,
+          "backoff": "exponential",
+          "retryOn": [
+            429,
+            503
+          ]
+        },
+        "x-hey-untrusted-content": false
+      }
+    },
+    "/world/posts/{postToken}": {
+      "delete": {
+        "description": "Delete a post from HEY World. Returns no content.",
+        "operationId": "DeleteWorldPost",
+        "parameters": [
+          {
+            "name": "postToken",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "DeleteWorldPost 204 response"
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError 404 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "World"
+        ],
+        "x-hey-destructive": true,
+        "x-hey-no-redirect": {},
+        "x-hey-open-world": true,
+        "x-hey-untrusted-content": false
+      },
+      "get": {
+        "description": "A post of the person's, with its content as HEY World shows it.",
+        "operationId": "GetWorldPost",
+        "parameters": [
+          {
+            "name": "postToken",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "GetWorldPost 200 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetWorldPostResponseContent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError 404 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "World"
+        ],
+        "x-hey-retry": {
+          "maxAttempts": 3,
+          "baseDelayMs": 1000,
+          "backoff": "exponential",
+          "retryOn": [
+            429,
+            503
+          ]
+        },
+        "x-hey-untrusted-content": false
+      },
+      "patch": {
+        "description": "Change a post's subject or content and read it back. HEY World shows the change within a\nminute. A refusal is a 422 with the reasons by field.",
+        "operationId": "UpdateWorldPost",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateWorldPostRequestContent"
+              }
+            }
+          },
+          "required": true
+        },
+        "parameters": [
+          {
+            "name": "postToken",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "UpdateWorldPost 200 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateWorldPostResponseContent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError 404 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponseContent"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "WorldPostInvalidError 422 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorldPostInvalidErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "World"
+        ],
+        "x-hey-destructive": false,
+        "x-hey-idempotent": {
+          "natural": false
+        },
+        "x-hey-no-redirect": {},
+        "x-hey-open-world": true,
+        "x-hey-untrusted-content": false
+      }
+    },
+    "/world/posts/{postToken}/edit.json": {
+      "get": {
+        "description": "A post's subject and content as its editor takes them, for UpdateWorldPost.",
+        "operationId": "GetWorldPostEdit",
+        "parameters": [
+          {
+            "name": "postToken",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "GetWorldPostEdit 200 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetWorldPostEditResponseContent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError 404 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "World"
+        ],
+        "x-hey-retry": {
+          "maxAttempts": 3,
+          "baseDelayMs": 1000,
+          "backoff": "exponential",
+          "retryOn": [
+            429,
+            503
+          ]
+        },
+        "x-hey-untrusted-content": false
+      }
+    },
+    "/world/posts/{postToken}/pins.json": {
+      "delete": {
+        "description": "Unpin a post on HEY World. Returns no content.",
+        "operationId": "DeleteWorldPostPin",
+        "parameters": [
+          {
+            "name": "postToken",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "DeleteWorldPostPin 204 response"
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError 404 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "World"
+        ],
+        "x-hey-destructive": false,
+        "x-hey-no-redirect": {},
+        "x-hey-open-world": true,
+        "x-hey-untrusted-content": false
+      },
+      "post": {
+        "description": "Pin a post to the top of its list on HEY World. Returns no content.",
+        "operationId": "CreateWorldPostPin",
+        "parameters": [
+          {
+            "name": "postToken",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "name": "filtered_account_id",
+            "in": "query",
+            "description": "Optional account filter, an id from GetIdentity's accounts[].id. Reads that filter by account narrow to that account. Omit it to leave the filter unset, and what an unfiltered request returns depends on the operation. Some operations ignore it. To choose a sending address, use an operation's explicit sender-selection fields rather than relying on this filter. GetIdentity also lists accounts the filter does not accept, and an id HEY does not recognize or cannot use for this identity can leave the filter unset instead of returning an error.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "x-hey-account-scope": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "CreateWorldPostPin 204 response"
+          },
+          "401": {
+            "description": "UnauthorizedError 401 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorResponseContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError 404 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorResponseContent"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalServerError 500 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalServerErrorResponseContent"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ServiceUnavailableError 503 response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUnavailableErrorResponseContent"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "World"
+        ],
+        "x-hey-destructive": false,
+        "x-hey-idempotent": {
+          "natural": false
+        },
+        "x-hey-no-redirect": {},
+        "x-hey-open-world": true,
+        "x-hey-untrusted-content": false
+      }
     }
   },
   "components": {
@@ -18194,6 +20465,237 @@
         },
         "required": [
           "message"
+        ]
+      },
+      "BillingAccount": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "purpose": {
+            "$ref": "#/components/schemas/AccountPurpose"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "purpose"
+        ]
+      },
+      "BillingClose": {
+        "description": "Where the billing page's close link goes (haystack app/views/accounts/billing/show.json.jbuilder,\n`close`): \"cancellation\", closed on the web, or \"renewal\", a running renewal to cancel first.",
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "cancellation",
+              "renewal"
+            ]
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "x-hey-open-enum": true
+      },
+      "BillingCreditCard": {
+        "type": "object",
+        "properties": {
+          "brand": {
+            "type": "string"
+          },
+          "last4": {
+            "type": "string"
+          },
+          "expires": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "\"MM/YY\". Null when the billing system has no date for the card.",
+            "x-hey-nullable": {},
+            "x-go-type-skip-optional-pointer": false
+          }
+        },
+        "required": [
+          "brand",
+          "last4"
+        ]
+      },
+      "BillingFamily": {
+        "type": "object",
+        "properties": {
+          "organizer": {
+            "type": "boolean",
+            "description": "Whether the account organizes a HEY for Families plan."
+          },
+          "can_switch": {
+            "type": "boolean",
+            "description": "Whether the account may switch to organizing one."
+          },
+          "organizing_account": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BillingOrganizingAccount"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-hey-nullable": {},
+            "x-go-type-skip-optional-pointer": false
+          }
+        },
+        "required": [
+          "can_switch",
+          "organizer"
+        ]
+      },
+      "BillingFrequency": {
+        "description": "How often a subscription renews (haystack lib/queenbee/subscriptions.rb, `frequency`).",
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "yearly",
+              "monthly"
+            ]
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "x-hey-open-enum": true
+      },
+      "BillingInvoice": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "What GetAccountInvoice is asked with.",
+            "format": "int64"
+          },
+          "created_on": {
+            "type": "string",
+            "description": "A calendar day, RFC 3339 full-date (`YYYY-MM-DD`), with no time or zone.",
+            "format": "date",
+            "x-go-type": "types.Date",
+            "x-go-type-import": {
+              "path": "github.com/basecamp/hey-sdk/go/pkg/types"
+            }
+          }
+        },
+        "required": [
+          "created_on",
+          "id"
+        ]
+      },
+      "BillingOrganizingAccount": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "email_address": {
+            "type": "string",
+            "x-hey-sensitive": {
+              "category": "pii"
+            }
+          }
+        },
+        "required": [
+          "email_address",
+          "name"
+        ]
+      },
+      "BillingState": {
+        "description": "What the billing page shows an account as (haystack app/helpers/accounts/billing_helper.rb,\n`billing_state`).",
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "comped",
+              "paid",
+              "trial",
+              "renewal_canceled",
+              "family_dependent"
+            ]
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "x-hey-open-enum": true
+      },
+      "BillingSubscription": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "price": {
+            "type": "number",
+            "description": "Dollars.",
+            "format": "double"
+          },
+          "frequency": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BillingFrequency"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-hey-nullable": {}
+          },
+          "free": {
+            "type": "boolean"
+          },
+          "premium": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "free",
+          "name",
+          "premium",
+          "price"
+        ]
+      },
+      "BillingUrls": {
+        "type": "object",
+        "description": "Absolute web addresses of haystack's pages, for what is changed on the web.",
+        "properties": {
+          "credit_card": {
+            "type": "string"
+          },
+          "renewal": {
+            "type": "string",
+            "description": "The renewal's edit page, or its new page where there is no renewal to edit."
+          },
+          "families": {
+            "type": "string"
+          },
+          "family_membership": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A family dependent's membership page; null otherwise.",
+            "x-hey-nullable": {},
+            "x-go-type-skip-optional-pointer": false
+          }
+        },
+        "required": [
+          "credit_card",
+          "families",
+          "renewal"
         ]
       },
       "Box": {
@@ -18553,6 +21055,24 @@
         },
         "required": [
           "days"
+        ]
+      },
+      "CalendarEventReply": {
+        "type": "object",
+        "description": "A reply to a calendar event invitation.",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "accepted, tentative or declined, which mail the organizer, or needs_action or\ndelegated, which do not."
+          },
+          "sender_email_address": {
+            "type": "string",
+            "description": "One of the person's own addresses, the one the reply goes from."
+          }
+        },
+        "required": [
+          "sender_email_address",
+          "status"
         ]
       },
       "CalendarKind": {
@@ -18961,6 +21481,23 @@
           "id"
         ]
       },
+      "ClipParams": {
+        "type": "object",
+        "properties": {
+          "entry_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "content": {
+            "type": "string",
+            "description": "The clipped text, as HTML"
+          }
+        },
+        "required": [
+          "content",
+          "entry_id"
+        ]
+      },
       "ClipTopic": {
         "type": "object",
         "description": "The topic a clip was taken from",
@@ -19017,6 +21554,20 @@
         },
         "required": [
           "id"
+        ]
+      },
+      "CollectionParams": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
         ]
       },
       "CollectionPayload": {
@@ -19514,6 +22065,40 @@
       "CreateCalendarTodoResponseContent": {
         "$ref": "#/components/schemas/Recording"
       },
+      "CreateClipRequestContent": {
+        "type": "object",
+        "description": "Wire format: {clip: {entry_id, content}}",
+        "properties": {
+          "clip": {
+            "$ref": "#/components/schemas/ClipParams"
+          }
+        },
+        "required": [
+          "clip"
+        ]
+      },
+      "CreateClipResponseContent": {
+        "$ref": "#/components/schemas/Clip"
+      },
+      "CreateCollectionRequestContent": {
+        "type": "object",
+        "description": "Wire format: {account_id, collection: {name, summary}}",
+        "properties": {
+          "account_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "collection": {
+            "$ref": "#/components/schemas/CollectionParams"
+          }
+        },
+        "required": [
+          "collection"
+        ]
+      },
+      "CreateCollectionResponseContent": {
+        "$ref": "#/components/schemas/Collection"
+      },
       "CreateContactGroupResponseContent": {
         "$ref": "#/components/schemas/ContactGroupResponse"
       },
@@ -19568,6 +22153,21 @@
           "posting_ids"
         ]
       },
+      "CreateFolderRequestContent": {
+        "type": "object",
+        "description": "Wire format: {folder: {name}}",
+        "properties": {
+          "folder": {
+            "$ref": "#/components/schemas/FolderParams"
+          }
+        },
+        "required": [
+          "folder"
+        ]
+      },
+      "CreateFolderResponseContent": {
+        "$ref": "#/components/schemas/Folder"
+      },
       "CreateHabitResponseContent": {
         "$ref": "#/components/schemas/Recording"
       },
@@ -19597,7 +22197,7 @@
       },
       "CreateReplyRequestContent": {
         "type": "object",
-        "description": "Wire format: {acting_sender_id, message: {subject, content}, entry: {addressed: {directly: [...]}}}\nentry.addressed is optional on the wire but a reply posted without it is saved as a\ndraft rather than delivered — HEY does not reply-all for the caller. Resolve the\nthread's recipients first and always send them.",
+        "description": "Wire format: {acting_sender_id, message: {subject, content}, entry: {addressed: {directly: [...]}, mark_done, pop}}\nentry.addressed is optional on the wire but a reply posted without it is saved as a\ndraft rather than delivered — HEY does not reply-all for the caller. Resolve the\nthread's recipients first and always send them.",
         "properties": {
           "acting_sender_id": {
             "type": "integer",
@@ -19619,8 +22219,38 @@
       "CreateReplyResponseContent": {
         "$ref": "#/components/schemas/SentMessage"
       },
+      "CreateSnippetRequestContent": {
+        "type": "object",
+        "description": "Wire format: {snippet: {name, content}}",
+        "properties": {
+          "snippet": {
+            "$ref": "#/components/schemas/SnippetParams"
+          }
+        },
+        "required": [
+          "snippet"
+        ]
+      },
+      "CreateSnippetResponseContent": {
+        "$ref": "#/components/schemas/Snippet"
+      },
       "CreateStickyResponseContent": {
         "$ref": "#/components/schemas/Sticky"
+      },
+      "CreateSudoSessionRequestContent": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string",
+            "x-hey-sensitive": {
+              "category": "credential",
+              "bearer": true
+            }
+          }
+        },
+        "required": [
+          "password"
+        ]
       },
       "CreateTimeTrackResponseContent": {
         "$ref": "#/components/schemas/Recording"
@@ -19644,7 +22274,8 @@
             "type": "string",
             "description": "The authorization code the redirect carried (authorization_code).",
             "x-hey-sensitive": {
-              "category": "credential"
+              "category": "credential",
+              "bearer": true
             }
           },
           "redirect_uri": {
@@ -19655,14 +22286,16 @@
             "type": "string",
             "description": "The PKCE verifier whose challenge the authorization request sent (authorization_code).",
             "x-hey-sensitive": {
-              "category": "credential"
+              "category": "credential",
+              "bearer": true
             }
           },
           "refresh_token": {
             "type": "string",
             "description": "The refresh token to trade (refresh_token).",
             "x-hey-sensitive": {
-              "category": "credential"
+              "category": "credential",
+              "bearer": true
             }
           }
         },
@@ -19917,6 +22550,20 @@
               "path": "time"
             },
             "x-omitzero": true
+          },
+          "topic_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "is_reply": {
+            "type": "boolean"
+          },
+          "replied_entry_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sender": {
+            "$ref": "#/components/schemas/Contact"
           }
         },
         "required": [
@@ -20124,6 +22771,17 @@
           "id"
         ]
       },
+      "FolderParams": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
       "FolderPayload": {
         "type": "object",
         "properties": {
@@ -20192,6 +22850,110 @@
         },
         "required": [
           "message"
+        ]
+      },
+      "GetAccountBillingResponseContent": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/BillingAccount"
+          },
+          "state": {
+            "$ref": "#/components/schemas/BillingState"
+          },
+          "subscription": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BillingSubscription"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-hey-nullable": {},
+            "x-go-type-skip-optional-pointer": false
+          },
+          "price": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "The account's own price in dollars, a domains account's total; null for a home account.",
+            "format": "double",
+            "x-hey-nullable": {},
+            "x-go-type-skip-optional-pointer": false
+          },
+          "users_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "renews_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The next renewal; a trial's end; when a canceled renewal closes the account.\nNull for a comped account and a family dependent.",
+            "format": "date",
+            "x-hey-nullable": {},
+            "x-go-type-skip-optional-pointer": false,
+            "x-go-type": "types.Date",
+            "x-go-type-import": {
+              "path": "github.com/basecamp/hey-sdk/go/pkg/types"
+            },
+            "x-omitzero": true
+          },
+          "credit_card": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BillingCreditCard"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-hey-nullable": {},
+            "x-go-type-skip-optional-pointer": false
+          },
+          "family": {
+            "$ref": "#/components/schemas/BillingFamily"
+          },
+          "close": {
+            "$ref": "#/components/schemas/BillingClose"
+          },
+          "invoices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BillingInvoice"
+            }
+          },
+          "urls": {
+            "$ref": "#/components/schemas/BillingUrls"
+          }
+        },
+        "required": [
+          "account",
+          "close",
+          "family",
+          "invoices",
+          "state",
+          "urls",
+          "users_count"
+        ]
+      },
+      "GetAccountInvoiceResponseContent": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Signed: whoever holds it reads the invoice.",
+            "x-hey-sensitive": {
+              "category": "credential",
+              "bearer": true
+            }
+          }
+        },
+        "required": [
+          "url"
         ]
       },
       "GetAdvancedSearchFiltersResponseContent": {
@@ -20357,6 +23119,15 @@
       },
       "GetWorkflowStageResponseContent": {
         "$ref": "#/components/schemas/WorkflowStageDetail"
+      },
+      "GetWorldListResponseContent": {
+        "$ref": "#/components/schemas/WorldListPage"
+      },
+      "GetWorldPostEditResponseContent": {
+        "$ref": "#/components/schemas/WorldPostEditResponse"
+      },
+      "GetWorldPostResponseContent": {
+        "$ref": "#/components/schemas/WorldPostResponse"
       },
       "HabitPayload": {
         "type": "object",
@@ -20677,6 +23448,9 @@
           "$ref": "#/components/schemas/Workflow"
         }
       },
+      "ListWorldListsResponseContent": {
+        "$ref": "#/components/schemas/WorldListsResponse"
+      },
       "MarkPostingsRequestContent": {
         "type": "object",
         "properties": {
@@ -20913,6 +23687,14 @@
           },
           "addressed_sender": {
             "$ref": "#/components/schemas/AddressedSender"
+          },
+          "topic_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "replied_entry_id": {
+            "type": "integer",
+            "format": "int64"
           }
         },
         "required": [
@@ -20941,6 +23723,14 @@
           "scheduled_delivery_at_hour": {
             "type": "string",
             "description": "The delivery hour, \"0\" through \"23\", in UTC like the date — a string so that\nmidnight survives omitempty. HEY schedules to the hour."
+          },
+          "mark_done": {
+            "type": "string",
+            "description": "On a reply, \"true\" moves the sender's own posting of the thread to the Imbox once\nthe reply is delivered: HEY's \"Send & Mark Done\" for a thread in Reply Later or\nSet Aside. \"true\" is the only value HEY reads; omit it otherwise."
+          },
+          "pop": {
+            "type": "string",
+            "description": "On a reply, \"true\" cancels the bubble up on the sender's own posting of the thread\nonce the reply is delivered: HEY's \"Send & Pop\" for a bubbled-up thread. \"true\" is\nthe only value HEY reads; omit it otherwise."
           }
         }
       },
@@ -21369,7 +24159,8 @@
           "access_token": {
             "type": "string",
             "x-hey-sensitive": {
-              "category": "credential"
+              "category": "credential",
+              "bearer": true
             }
           },
           "token_type": {
@@ -21385,7 +24176,8 @@
             "type": "string",
             "description": "The token to refresh with: a new one for a code; for a refresh, the one sent, or the\nnext one when HEY rotates the client's refresh tokens.",
             "x-hey-sensitive": {
-              "category": "credential"
+              "category": "credential",
+              "bearer": true
             }
           },
           "scope": {
@@ -21427,6 +24219,18 @@
         "required": [
           "error"
         ]
+      },
+      "OptionalSnippetParams": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string",
+            "description": "Rich-text HTML or plain text"
+          }
+        }
       },
       "OptionalWorkflowStageParams": {
         "type": "object",
@@ -22183,6 +24987,17 @@
           "content"
         ]
       },
+      "ReplyToCalendarEventRequestContent": {
+        "type": "object",
+        "properties": {
+          "calendar_event_outbound_reply": {
+            "$ref": "#/components/schemas/CalendarEventReply"
+          }
+        },
+        "required": [
+          "calendar_event_outbound_reply"
+        ]
+      },
       "RepositionWorkflowStagingRequestContent": {
         "type": "object",
         "description": "Wire format: {id, position}, id being the staging's (StagedTopic.staging_id).",
@@ -22215,7 +25030,8 @@
             "type": "string",
             "description": "The access or refresh token to revoke.",
             "x-hey-sensitive": {
-              "category": "credential"
+              "category": "credential",
+              "bearer": true
             }
           }
         },
@@ -22415,6 +25231,22 @@
           "id"
         ]
       },
+      "SnippetParams": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string",
+            "description": "Rich-text HTML or plain text"
+          }
+        },
+        "required": [
+          "content",
+          "name"
+        ]
+      },
       "StagedTopic": {
         "type": "object",
         "description": "A thread on a workflow stage: the topic as GetTopic answers it (without its entries),\nwith the staging that puts it on the stage and the counts its card shows.",
@@ -22577,6 +25409,44 @@
         },
         "required": [
           "sticky"
+        ]
+      },
+      "SudoForbiddenErrorResponseContent": {
+        "type": "object",
+        "description": "A 403 from a page behind sudo. Out of sudo, a client acting in a session of its own reads\n{\"error\": \"sudo_required\", \"sudo_url\": \"...\"}: CreateSudoSession with the person's password\nopens sudo, and the call is made again. Anyone else (not the account's owner, or a client on\nthe browser's session) gets a bare 403 with no body.",
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "\"sudo_required\" when the password is what's missing."
+          },
+          "sudo_url": {
+            "type": "string",
+            "description": "HEY web's sudo page, for a client that sends the person there instead."
+          }
+        }
+      },
+      "SudoPasswordRefusedErrorResponseContent": {
+        "type": "object",
+        "description": "A password sudo refused: 422 {\"error\": \"invalid_password\"} for a wrong one, or\n{\"error\": \"password_change_required\"} for a right one that has been breached, which\nenters no sudo until the password is changed (haystack\napp/controllers/sessions/sudo_controller.rb). A string, not an enum: an error whose one\nmember names another shape is unwrapped to that shape, and the reason has to stay in its\nobject.",
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "SudoRateLimitedErrorResponseContent": {
+        "type": "object",
+        "description": "Too many wrong passwords: 429 {\"error\": \"rate_limited\"}. Not retried: every try counts\nagainst the limit.",
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
         ]
       },
       "TimeFormat": {
@@ -22757,6 +25627,9 @@
           },
           "latest_entry": {
             "$ref": "#/components/schemas/Entry"
+          },
+          "posting": {
+            "$ref": "#/components/schemas/Posting"
           },
           "entries": {
             "type": "array",
@@ -23182,6 +26055,18 @@
           "period"
         ]
       },
+      "UpdateSnippetRequestContent": {
+        "type": "object",
+        "description": "Wire format: {snippet: {name, content}}",
+        "properties": {
+          "snippet": {
+            "$ref": "#/components/schemas/OptionalSnippetParams"
+          }
+        },
+        "required": [
+          "snippet"
+        ]
+      },
       "UpdateStickyResponseContent": {
         "$ref": "#/components/schemas/Sticky"
       },
@@ -23293,6 +26178,20 @@
         "required": [
           "workflow_stage"
         ]
+      },
+      "UpdateWorldPostRequestContent": {
+        "type": "object",
+        "properties": {
+          "world_post": {
+            "$ref": "#/components/schemas/WorldPostParams"
+          }
+        },
+        "required": [
+          "world_post"
+        ]
+      },
+      "UpdateWorldPostResponseContent": {
+        "$ref": "#/components/schemas/WorldPostResponse"
       },
       "UpdatesChannel": {
         "type": "object",
@@ -23483,6 +26382,359 @@
         },
         "required": [
           "workflow_stage_id"
+        ]
+      },
+      "WorldIneligibleErrorResponseContent": {
+        "type": "object",
+        "description": "A person HEY doesn't let publish on HEY World: 403 {\"error\": \"ineligible\"}.",
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "WorldListDetail": {
+        "type": "object",
+        "properties": {
+          "email_address": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "avatar_url": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "bio": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The author's bio, as editor HTML, or null.",
+            "x-hey-nullable": {},
+            "x-go-type-skip-optional-pointer": false
+          },
+          "user_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "subscribers_count": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "email_address",
+          "subscribers_count",
+          "url",
+          "user_id"
+        ]
+      },
+      "WorldListPage": {
+        "type": "object",
+        "properties": {
+          "list": {
+            "$ref": "#/components/schemas/WorldListDetail"
+          },
+          "pinned": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorldPostRow"
+            },
+            "description": "The pinned posts, on every page."
+          },
+          "posts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorldPostRow"
+            },
+            "description": "A page of the posts that aren't pinned, newest first."
+          }
+        },
+        "required": [
+          "list",
+          "pinned",
+          "posts"
+        ]
+      },
+      "WorldListSummary": {
+        "type": "object",
+        "description": "A HEY World list: its author, the public page it's published at, and its counts.",
+        "properties": {
+          "email_address": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "avatar_url": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "description": "The list's public page on HEY World."
+          },
+          "posts_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "subscribers_count": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "email_address",
+          "posts_count",
+          "subscribers_count",
+          "url"
+        ]
+      },
+      "WorldListsResponse": {
+        "type": "object",
+        "properties": {
+          "lists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorldListSummary"
+            }
+          }
+        },
+        "required": [
+          "lists"
+        ]
+      },
+      "WorldPost": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "token": {
+            "type": "string"
+          },
+          "subject": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null on a few old posts.",
+            "x-hey-nullable": {},
+            "x-go-type-skip-optional-pointer": false
+          },
+          "summary": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string",
+            "description": "The post as HEY World shows it, as HTML."
+          },
+          "list_email_address": {
+            "type": "string"
+          },
+          "delivered": {
+            "type": "boolean",
+            "description": "Whether it was emailed to the list's subscribers."
+          },
+          "deliverable": {
+            "type": "boolean",
+            "description": "Whether it can still be emailed to them."
+          },
+          "pinned_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was pinned, or null.",
+            "format": "date-time",
+            "x-hey-nullable": {},
+            "x-go-type-skip-optional-pointer": false,
+            "x-go-type": "time.Time",
+            "x-go-type-import": {
+              "path": "time"
+            },
+            "x-omitzero": true
+          },
+          "url": {
+            "type": "string",
+            "description": "The post's public page on HEY World."
+          },
+          "created_at": {
+            "type": "string",
+            "description": "ISO 8601 date-time timestamp (overrides restJson1 epoch-seconds default)",
+            "format": "date-time",
+            "x-go-type": "time.Time",
+            "x-go-type-import": {
+              "path": "time"
+            }
+          },
+          "updated_at": {
+            "type": "string",
+            "description": "ISO 8601 date-time timestamp (overrides restJson1 epoch-seconds default)",
+            "format": "date-time",
+            "x-go-type": "time.Time",
+            "x-go-type-import": {
+              "path": "time"
+            }
+          }
+        },
+        "required": [
+          "created_at",
+          "deliverable",
+          "delivered",
+          "id",
+          "list_email_address",
+          "token",
+          "updated_at",
+          "url"
+        ]
+      },
+      "WorldPostEdit": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "token": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "content": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The content as editor HTML, or null when the post has none.",
+            "x-hey-nullable": {},
+            "x-go-type-skip-optional-pointer": false
+          },
+          "list_email_address": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "list_email_address",
+          "token"
+        ]
+      },
+      "WorldPostEditResponse": {
+        "type": "object",
+        "properties": {
+          "post": {
+            "$ref": "#/components/schemas/WorldPostEdit"
+          }
+        },
+        "required": [
+          "post"
+        ]
+      },
+      "WorldPostFieldErrors": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "propertyNames": {
+          "type": "string"
+        }
+      },
+      "WorldPostInvalidErrorResponseContent": {
+        "type": "object",
+        "description": "A post HEY refused to save: 422 {\"errors\": {\"subject\": [\"...\"]}}, the reasons by field.",
+        "properties": {
+          "errors": {
+            "$ref": "#/components/schemas/WorldPostFieldErrors"
+          }
+        }
+      },
+      "WorldPostParams": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string",
+            "description": "The content as editor HTML."
+          }
+        }
+      },
+      "WorldPostResponse": {
+        "type": "object",
+        "properties": {
+          "post": {
+            "$ref": "#/components/schemas/WorldPost"
+          }
+        },
+        "required": [
+          "post"
+        ]
+      },
+      "WorldPostRow": {
+        "type": "object",
+        "description": "A post as its list shows it.",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "token": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "delivered": {
+            "type": "boolean"
+          },
+          "pinned_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was pinned, or null.",
+            "format": "date-time",
+            "x-hey-nullable": {},
+            "x-go-type-skip-optional-pointer": false,
+            "x-go-type": "time.Time",
+            "x-go-type-import": {
+              "path": "time"
+            },
+            "x-omitzero": true
+          },
+          "url": {
+            "type": "string",
+            "description": "The post's public page on HEY World."
+          },
+          "created_at": {
+            "type": "string",
+            "description": "ISO 8601 date-time timestamp (overrides restJson1 epoch-seconds default)",
+            "format": "date-time",
+            "x-go-type": "time.Time",
+            "x-go-type-import": {
+              "path": "time"
+            }
+          }
+        },
+        "required": [
+          "created_at",
+          "delivered",
+          "id",
+          "token",
+          "url"
         ]
       }
     },

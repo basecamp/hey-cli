@@ -26,9 +26,6 @@ var formWriteRedirects = []struct {
 	path   *regexp.Regexp
 	to     string
 }{
-	{http.MethodPost, regexp.MustCompile(`^/collections$`), "/collections"},
-	{http.MethodPost, regexp.MustCompile(`^/topics/(\d+)/collecting$`), "/topics/$1"},
-	{http.MethodDelete, regexp.MustCompile(`^/topics/(\d+)/collecting$`), "/topics/$1"},
 	{http.MethodPost, regexp.MustCompile(`^/workflows$`), "/workflows"},
 	{http.MethodPatch, regexp.MustCompile(`^/workflows/(\d+)$`), "/workflows/$1"},
 	{http.MethodDelete, regexp.MustCompile(`^/workflows/\d+$`), "/workflows"},

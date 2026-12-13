@@ -105,11 +105,11 @@ func TestClipsCommandSanitizesHumanOutput(t *testing.T) {
 
 func TestClipCreateSendsEntryAndExactContent(t *testing.T) {
 	content := "  The launch moves to Wednesday.\nPlease tell the team.  "
-	handler := clipCreateHandler(t, 987, `<p>The launch moves to Wednesday.</p><p>Please tell the team.</p>`, func(r *http.Request) {
-		if got := r.PostForm.Get("clip[entry_id]"); got != "987" {
-			t.Errorf("entry_id = %q", got)
+	handler := clipCreateHandler(t, 987, `<p>The launch moves to Wednesday.</p><p>Please tell the team.</p>`, func(body clipBody) {
+		if got := body.Clip.EntryID; got != 987 {
+			t.Errorf("entry_id = %d", got)
 		}
-		if got := r.PostForm.Get("clip[content]"); got != content {
+		if got := body.Clip.Content; got != content {
 			t.Errorf("content = %q", got)
 		}
 	})
@@ -161,8 +161,8 @@ func TestClipCreateMatchesBrowserSelectionText(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			handler := clipCreateHandler(t, 987, tt.source, func(r *http.Request) {
-				if got := r.PostForm.Get("clip[content]"); got != tt.content {
+			handler := clipCreateHandler(t, 987, tt.source, func(body clipBody) {
+				if got := body.Clip.Content; got != tt.content {
 					t.Errorf("stored content = %q, want exact input %q", got, tt.content)
 				}
 			})
@@ -250,7 +250,7 @@ func TestClipCreateRequiresAnAvailableSourceMessage(t *testing.T) {
 }
 
 func TestClipDeleteUsesClipID(t *testing.T) {
-	response, err := runJSONCommand(t, clipMutationHandler(t, http.MethodDelete, "/clips/44", nil), "clip", "delete", "44")
+	response, err := runJSONCommand(t, clipMutationHandler(t, http.MethodDelete, "/clips/44.json", nil), "clip", "delete", "44")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,10 +269,10 @@ func TestClipCommandsForwardTheSelectedAccountContext(t *testing.T) {
 			_, _ = io.WriteString(w, `[]`)
 		case r.Method == http.MethodGet && r.URL.Path == "/messages/987.json":
 			writeClipSource(t, w, 987, "Keep this", "")
-		case r.Method == http.MethodPost && r.URL.Path == "/clips":
-			w.WriteHeader(http.StatusOK)
-		case r.Method == http.MethodDelete && r.URL.Path == "/clips/44":
-			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodPost && r.URL.Path == "/clips.json":
+			writeCreatedClip(t, w, 44, 987, "Keep this")
+		case r.Method == http.MethodDelete && r.URL.Path == "/clips/44.json":
+			w.WriteHeader(http.StatusNoContent)
 		default:
 			http.NotFound(w, r)
 		}
@@ -287,7 +287,7 @@ func TestClipCommandsForwardTheSelectedAccountContext(t *testing.T) {
 			t.Fatalf("hey %s: %v\n%s", strings.Join(args, " "), err, output)
 		}
 	}
-	if got := strings.Join(requested, "\n"); got != "GET /clips.json account=2\nGET /messages/987.json account=2\nPOST /clips account=2\nDELETE /clips/44 account=2" {
+	if got := strings.Join(requested, "\n"); got != "GET /clips.json account=2\nGET /messages/987.json account=2\nPOST /clips.json account=2\nDELETE /clips/44.json account=2" {
 		t.Errorf("requests:\n%s", got)
 	}
 }
@@ -317,25 +317,44 @@ func TestClipCommandsValidateInput(t *testing.T) {
 	}
 }
 
-func clipCreateHandler(t *testing.T, entryID int64, source string, validate func(*http.Request)) http.Handler {
+// clipBody is the JSON CreateClip sends.
+type clipBody struct {
+	Clip struct {
+		EntryID int64  `json:"entry_id"`
+		Content string `json:"content"`
+	} `json:"clip"`
+}
+
+func clipCreateHandler(t *testing.T, entryID int64, source string, validate func(clipBody)) http.Handler {
 	t.Helper()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/messages/987.json":
 			writeClipSource(t, w, entryID, source, "")
-		case r.Method == http.MethodPost && r.URL.Path == "/clips":
-			if err := r.ParseForm(); err != nil {
+		case r.Method == http.MethodPost && r.URL.Path == "/clips.json":
+			var body clipBody
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Fatal(err)
 			}
 			if validate != nil {
-				validate(r)
+				validate(body)
 			}
-			w.WriteHeader(http.StatusOK)
+			writeCreatedClip(t, w, 44, body.Clip.EntryID, body.Clip.Content)
 		default:
 			t.Errorf("unexpected request = %s %s", r.Method, r.URL.Path)
 			http.NotFound(w, r)
 		}
 	})
+}
+
+// writeCreatedClip answers a create as HEY's JSON does: 201 with the clip.
+func writeCreatedClip(t *testing.T, w http.ResponseWriter, id, entryID int64, content string) {
+	t.Helper()
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	if err := json.NewEncoder(w).Encode(map[string]any{"id": id, "entry_id": entryID, "content": content}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func writeClipSource(t *testing.T, w http.ResponseWriter, entryID int64, content, summary string) {
@@ -360,6 +379,6 @@ func clipMutationHandler(t *testing.T, method, path string, validate func(*http.
 		if validate != nil {
 			validate(r)
 		}
-		w.WriteHeader(http.StatusOK)
+		w.WriteHeader(http.StatusNoContent)
 	})
 }
