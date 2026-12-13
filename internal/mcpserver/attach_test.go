@@ -213,6 +213,10 @@ func TestAttachFileReportsAnUnacknowledgedSaveUnconfirmed(t *testing.T) {
 	for name, answer := range map[string]func(http.ResponseWriter){
 		"200":                  func(w http.ResponseWriter) { w.WriteHeader(http.StatusOK) },
 		"204 with no Location": func(w http.ResponseWriter) { w.WriteHeader(http.StatusNoContent) },
+		"302": func(w http.ResponseWriter) {
+			w.Header().Set("Location", "/topics/4471830")
+			w.WriteHeader(http.StatusFound)
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFakeHEYFiles(t, attachEdit)

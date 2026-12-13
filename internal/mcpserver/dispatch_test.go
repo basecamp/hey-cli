@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
@@ -407,8 +410,7 @@ func TestDispatchEmptyResponseReportsStatus(t *testing.T) {
 	}
 }
 
-// A merged thread's rename is redirected, and the GET net/http follows it with answers
-// 200 with the thread it was merged into. That read is not a rename.
+// Only the 204 acknowledges a rename: a 200 with some other thread's JSON is not one.
 func TestDispatchRenameTopicRequiresItsAcknowledgement(t *testing.T) {
 	cat := loadForTest(t)
 	threads := domainByKey(t, cat, "threads")
@@ -437,5 +439,36 @@ func TestDispatchRenameTopicRequiresItsAcknowledgement(t *testing.T) {
 	}
 	if result.IsError {
 		t.Fatalf("an acknowledged rename was reported as an error: %s", textContent(t, result))
+	}
+}
+
+// A merged thread's rename is redirected to the thread it was merged into. The SDK follows
+// no write's redirect, so the rename is an error, and no read is made of where it pointed.
+func TestDispatchRenameTopicRedirectIsAnError(t *testing.T) {
+	var mu sync.Mutex
+	var hits []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hits = append(hits, r.Method+" "+r.URL.Path)
+		mu.Unlock()
+		w.Header().Set("Location", "/topics/4471830")
+		w.WriteHeader(http.StatusFound)
+	}))
+	t.Cleanup(srv.Close)
+
+	cat := loadForTest(t)
+	threads := domainByKey(t, cat, "threads")
+	params := map[string]any{"topicId": float64(4471829), "topic": map[string]any{"name": "Kitchen renovation quotes"}}
+	result, err := (dispatcher{api: heyAt(srv.URL)}).handle(context.Background(), threads, mustFind(t, threads, "rename_topic"), params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.IsError {
+		t.Fatalf("a redirected rename was reported as done: %s", textContent(t, result))
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if want := []string{"PATCH /topics/4471829"}; !slices.Equal(hits, want) {
+		t.Errorf("requests = %v, want %v", hits, want)
 	}
 }

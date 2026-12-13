@@ -143,8 +143,9 @@ func TestThreadUpdateNotFound(t *testing.T) {
 	}
 }
 
-// A merged thread redirects to the one it was merged into, and net/http follows that
-// PATCH as a GET. The read that answers is not a rename, so it must not be reported as one.
+// A merged thread redirects to the one it was merged into, renaming nothing. The SDK
+// follows no write's redirect, so the rename is an error that says why, and nothing is
+// read from where it pointed.
 func TestThreadUpdateMergedThreadIsNotReportedRenamed(t *testing.T) {
 	var patches atomic.Int32
 	_, err := runJSONCommand(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -152,9 +153,6 @@ func TestThreadUpdateMergedThreadIsNotReportedRenamed(t *testing.T) {
 		case r.URL.Path == "/topics/4471829.json" && r.Method == http.MethodPatch:
 			patches.Add(1)
 			http.Redirect(w, r, "/topics/4471830", http.StatusFound)
-		case r.URL.Path == "/topics/4471830" && r.Method == http.MethodGet:
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"id":4471830}`))
 		default:
 			t.Errorf("request = %s %s", r.Method, r.URL.Path)
 			http.NotFound(w, r)

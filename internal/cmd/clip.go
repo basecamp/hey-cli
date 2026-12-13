@@ -208,7 +208,7 @@ func (c *clipCreateCommand) run(cmd *cobra.Command, args []string) error {
 			"Copy an exact passage from the entry; whitespace differences are allowed.",
 		)
 	}
-	if err := sdk.Clips().Create(cmd.Context(), entryID, c.content); err != nil {
+	if _, err := sdk.Clips().Create(cmd.Context(), entryID, c.content); err != nil {
 		return apierr.FromSDK(err)
 	}
 	return writeMutation(cmd, fmt.Sprintf("Clip from entry %d created", entryID), map[string]any{"entry_id": entryID},

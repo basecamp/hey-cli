@@ -229,7 +229,7 @@ func (c *collectionCreateCommand) run(cmd *cobra.Command, args []string) error {
 		return apierr.ErrUsage("collection name is required")
 	}
 	accountID, _ := sdk.AccountID()
-	if err := sdk.Collections().Create(cmd.Context(), hey.CreateCollectionParams{
+	if _, err := sdk.Collections().Create(cmd.Context(), hey.CreateCollectionParams{
 		Name:      name,
 		Summary:   strings.TrimSpace(c.summary),
 		AccountID: accountID,

@@ -32,7 +32,10 @@ func FromSDK(err error) error {
 		return ErrAuth(sdkErr.Message)
 	case hey.CodeNotFound:
 		return &Error{Code: CodeNotFound, Message: sdkErr.Message, HTTPStatus: 404}
-	case hey.CodeForbidden:
+	case hey.CodeForbidden, hey.CodeSudoRequired:
+		// HEY asks for the password (sudo) only on account pages the CLI doesn't
+		// serve; such a refusal is a 403 all the same, as it was before the SDK
+		// gave it a code of its own.
 		return ErrForbidden(sdkErr.Message)
 	case hey.CodeRateLimit:
 		var retryAfter int

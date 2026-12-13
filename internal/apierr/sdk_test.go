@@ -40,6 +40,13 @@ func TestFromSDK(t *testing.T) {
 			wantHTTPStatus: 403,
 		},
 		{
+			name:           "a refusal for want of sudo is still forbidden",
+			sdkErr:         &hey.Error{Code: hey.CodeSudoRequired, Message: "HEY needs your password for this", HTTPStatus: 403},
+			wantCode:       CodeForbidden,
+			wantMessage:    "HEY needs your password for this",
+			wantHTTPStatus: 403,
+		},
+		{
 			name:           "rate limit reads the retry-after out of the hint",
 			sdkErr:         &hey.Error{Code: hey.CodeRateLimit, Message: "429", Hint: "30 seconds", HTTPStatus: 429},
 			wantCode:       CodeRateLimit,

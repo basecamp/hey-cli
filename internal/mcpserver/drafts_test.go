@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
@@ -227,12 +228,13 @@ func TestDraftOnlyLeavesParamsUntouched(t *testing.T) {
 }
 
 // A save HEY didn't answer as a draft is refused as unconfirmed, since it may
-// have been sent: delivery answers the sent message, and an entry HEY didn't
-// keep as a draft answers a redirect that net/http follows to a 200.
+// have been sent: delivery answers the sent message. (An entry HEY didn't keep as
+// a draft answers a redirect, which the SDK no longer follows; see
+// TestDraftSaveRedirectedIsUnconfirmed.)
 func TestDraftSaveNotAnsweredAsADraftIsUnconfirmed(t *testing.T) {
 	for name, resp := range map[string]*hey.Response{
 		"the sent message":     {StatusCode: http.StatusOK, Data: json.RawMessage(`{"id":77,"status":"delivered"}`)},
-		"a followed redirect":  {StatusCode: http.StatusOK, Data: json.RawMessage(`{"id":4471830}`)},
+		"some other record":    {StatusCode: http.StatusOK, Data: json.RawMessage(`{"id":4471830}`)},
 		"created":              {StatusCode: http.StatusCreated, Data: json.RawMessage(`null`)},
 		"204 without Location": {StatusCode: http.StatusNoContent, Data: json.RawMessage(`null`)},
 	} {
@@ -675,4 +677,34 @@ func TestDraftEditPathIsTheModels(t *testing.T) {
 		}
 	}
 	t.Fatal("GetMessageEdit isn't in the catalog")
+}
+
+// A save HEY answers with a redirect, as it does an entry it didn't keep as a draft,
+// is refused as unconfirmed, and nothing is read from where it pointed.
+func TestDraftSaveRedirectedIsUnconfirmed(t *testing.T) {
+	for _, action := range []string{"create_message", "create_reply", "update_message"} {
+		t.Run(action, func(t *testing.T) {
+			var mu sync.Mutex
+			var hits []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				hits = append(hits, r.Method+" "+r.URL.Path)
+				mu.Unlock()
+				w.Header().Set("Location", "/topics/4471830")
+				w.WriteHeader(http.StatusFound)
+			}))
+			t.Cleanup(srv.Close)
+
+			text, isError := callThreads(t, heyAt(srv.URL), action, paramsFor(action, nil))
+			if !isError {
+				t.Fatalf("a redirected save was reported as a success: %s", text)
+			}
+			mustContain(t, text, "may not have saved a draft", "may have been sent")
+			mu.Lock()
+			defer mu.Unlock()
+			if len(hits) != 1 || strings.HasPrefix(hits[0], "GET ") {
+				t.Errorf("requests = %v, want the one write", hits)
+			}
+		})
+	}
 }

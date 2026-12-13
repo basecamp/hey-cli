@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 
-	"github.com/basecamp/hey-sdk/go/pkg/generated"
 	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -32,8 +32,12 @@ type API interface {
 	Delete(ctx context.Context, path string) (*hey.Response, error)
 }
 
-// The CLI hands its *hey.Client straight to New.
-var _ API = (*hey.Client)(nil)
+// The CLI hands New its mcpAPI, two *hey.Clients behind this interface; a
+// *hey.Client alone satisfies it too, as the tests use it.
+var (
+	_ API               = (*hey.Client)(nil)
+	_ redirectAnswering = (*hey.Client)(nil)
+)
 
 // dispatcher turns catalog operations into hey-sdk requests.
 //
@@ -84,13 +88,14 @@ func (d dispatcher) handle(ctx context.Context, dom gateway.Domain, op gateway.O
 		return gateway.ErrorResult("%v", err), nil
 	}
 
-	if full.ID == "DeleteMessage" {
-		// Raw SDK verbs otherwise have no operation metadata. Preserve the typed
-		// deletion's no-redirect policy, including same-origin 303s to a page.
-		ctx = generated.ContextWithOperation(ctx, full.ID)
+	if answer, answered := d.answerRedirectedWrite(ctx, full, gateway.KindOf(op), params); answered {
+		return answer, nil
 	}
 	resp, err := d.call(ctx, full.Method, path, body)
 	if err != nil {
+		if status, redirected := redirectStatus(err); draft && redirected {
+			return gateway.ErrorResult("%s", unconfirmedDraftStatus(full.Action, status, "")), nil
+		}
 		if draft && !refusedByHEY(err) {
 			if answer := heyUpstreamFailure(err, gateway.KindWrite, unsettledDraftNext); answer != nil {
 				return answer, nil
@@ -172,15 +177,138 @@ func checkAccountFilter(api API, params map[string]any) error {
 		"Leave %s out, or restart hey mcp with --account all to filter by account", accountFilterParam, value, accountID, accountFilterParam)
 }
 
-// acknowledgedBy names the mutations whose success is one exact status, because a
-// redirect would otherwise pass for it: net/http follows a PATCH's 302 as a GET, and
-// the read that answers is a 200 the dispatcher would hand back as a result. HEY
-// redirects a topic merged into another before updating it (TopicsController's
-// redirect_merged_topic, the only such redirect in haystack), so a rename of a merged
-// thread changes nothing — the typed Topics().Rename refuses anything but its 204 for
-// the same reason.
+// acknowledgedBy names the mutations whose success is one exact status, as the typed
+// Topics().Rename takes only its 204. HEY redirects a topic merged into another before
+// updating it (TopicsController's redirect_merged_topic), and the SDK now refuses that
+// redirect itself (hey-sdk 0.41.0); any other answer but the 204 is no acknowledgement
+// either.
 var acknowledgedBy = map[string]int{
 	"RenameTopic": http.StatusNoContent,
+}
+
+// redirectAnswering is the slice of the hey-sdk client whose conveniences read a
+// redirect as the answer it is, and ForAccount to carry a call's account filter to
+// them. *hey.Client has it, as does the CLI's mcpAPI.
+type redirectAnswering interface {
+	Entries() *hey.EntriesService
+	Topics() *hey.TopicsService
+	ForAccount(ctx context.Context, accountID int64) (*hey.Client, error)
+}
+
+// answerRedirectedWrite makes the served writes HEY answers with a redirect when they go
+// through. The SDK follows no write's redirect (hey-sdk 0.41.0): a raw PUT or POST
+// answered with one is an error carrying its status, though the restore or the undo was
+// made. The SDK's conveniences read the Location instead, and tell a redirect that is
+// the answer from one that says nothing was done. Every other write's redirect stays an
+// error: a merged thread's rename, a shared thread's trash awaiting confirmation, a
+// draft save HEY didn't keep as a draft (dispatch's draft path).
+func (d dispatcher) answerRedirectedWrite(ctx context.Context, full *catalog.Operation, kind gateway.Kind, params map[string]any) (*mcp.CallToolResult, bool) {
+	api, ok := d.api.(redirectAnswering)
+	if !ok || (full.ID != "RestoreEntry" && full.ID != "UndoTopicSend") {
+		return nil, false
+	}
+	client, err := d.accountClient(ctx, api, params)
+	if err != nil {
+		// Nothing was sent: the account filter is checked before the write.
+		var unreachable unreachableAccountError
+		if errors.As(err, &unreachable) {
+			return gateway.ErrorResult("%s was not sent: account %d isn't one hey mcp's sign-in can reach; leave %s out or name one it can", full.Action, int64(unreachable), accountFilterParam), true
+		}
+		return gateway.ErrorResult("%s was not sent: %s", full.Action, heyReason(err)), true
+	}
+	switch full.ID {
+	case "RestoreEntry":
+		entryID, err := pathID(params, "entryId")
+		if err != nil {
+			return gateway.ErrorResult("%v", err), true
+		}
+		if restoreErr := client.Entries().Restore(ctx, entryID); restoreErr != nil {
+			return heyFailure(restoreErr, kind), true
+		}
+		result, err := gateway.JSONResult(map[string]any{"restored": true, "entry_id": entryID})
+		return resultOrError(result, err), true
+	case "UndoTopicSend":
+		topicID, err := pathID(params, "topicId")
+		if err != nil {
+			return gateway.ErrorResult("%v", err), true
+		}
+		entryID, err := client.Topics().UndoSend(ctx, topicID)
+		if err != nil {
+			return heyFailure(err, kind), true
+		}
+		if entryID == 0 {
+			// A redirect that names no draft is no undo HEY confirmed; another undo
+			// could call back the next held message, so it says to look first.
+			return gateway.ErrorResult("%s may not have called the message back: HEY's answer named no draft. Check the thread and Drafts in HEY before trying again.", full.Action), true
+		}
+		// The entry names the draft. The topic asked for doesn't: a breakout reply
+		// goes back to the thread it answered, and its emptied thread is deleted.
+		result, err := gateway.JSONResult(map[string]any{"undone": true, "entry_id": entryID})
+		return resultOrError(result, err), true
+	default:
+		return nil, false
+	}
+}
+
+// accountClient is api, or, when the call carries an account filter the client isn't
+// already pinned to (checkAccountFilter refused any other on a pinned server), a client
+// for that account, as a raw request would carry it in its query.
+func (d dispatcher) accountClient(ctx context.Context, api redirectAnswering, params map[string]any) (redirectAnswering, error) {
+	raw, filtered := params[accountFilterParam]
+	if !filtered {
+		return api, nil
+	}
+	value, err := scalarString(raw)
+	if err != nil {
+		return nil, fmt.Errorf("query parameter %q: %w", accountFilterParam, err)
+	}
+	accountID, err := strconv.ParseInt(value, 10, 64)
+	if err != nil {
+		return nil, fmt.Errorf("query parameter %q must be an account ID, got %q", accountFilterParam, value)
+	}
+	if pinned, ok := api.(pinnedAccount); ok {
+		if current, scoped := pinned.AccountID(); scoped && current == accountID {
+			return api, nil
+		}
+	}
+	client, err := api.ForAccount(ctx, accountID)
+	var heyErr *hey.Error
+	if errors.As(err, &heyErr) && heyErr.Code == hey.CodeNotFound && heyErr.HTTPStatus == 0 {
+		// ForAccount's own refusal, made from the identity HEY answered: no 404 came back.
+		return nil, unreachableAccountError(accountID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return client, nil
+}
+
+// unreachableAccountError is an account filter naming an account the sign-in's identity
+// doesn't list as accessible.
+type unreachableAccountError int64
+
+func (a unreachableAccountError) Error() string {
+	return fmt.Sprintf("account %d isn't one this sign-in can reach", int64(a))
+}
+
+// pathID reads a path parameter buildRequest has already checked is present.
+func pathID(params map[string]any, name string) (int64, error) {
+	value, err := scalarString(params[name])
+	if err != nil {
+		return 0, fmt.Errorf("path parameter %q: %w", name, err)
+	}
+	id, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || id <= 0 {
+		return 0, fmt.Errorf("path parameter %q must be a positive ID, got %q", name, value)
+	}
+	return id, nil
+}
+
+func resultOrError(result *mcp.CallToolResult, err error) *mcp.CallToolResult {
+	if err != nil {
+		return gateway.ErrorResult("%v", err)
+	}
+	return result
 }
 
 // nextCursorFields extracts the next-read cursor from a geared_pagination Link
@@ -300,6 +428,21 @@ func (d dispatcher) call(ctx context.Context, method, path string, body any) (*h
 // params and gathers the remaining entries into the request body. Missing
 // path parameters, stray parameters, and non-scalar path or query values are
 // errors pointing at the describe action.
+// positiveDecimal reports whether s is a positive integer in plain decimal digits that
+// fits an int64: no sign, no leading zero, nothing else.
+func positiveDecimal(s string) bool {
+	if s == "" || s[0] == '0' {
+		return false
+	}
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	_, err := strconv.ParseInt(s, 10, 64)
+	return err == nil
+}
+
 func buildRequest(op *catalog.Operation, params map[string]any) (string, any, error) {
 	consumed := map[string]bool{}
 
@@ -315,6 +458,11 @@ func buildRequest(op *catalog.Operation, params map[string]any) (string, any, er
 		value, err := scalarString(raw)
 		if err != nil {
 			return "", nil, fmt.Errorf("path parameter %q: %w", p.Name, err)
+		}
+		if p.Schema["type"] == "integer" && !positiveDecimal(value) {
+			// An ID is digits alone: url.PathEscape leaves "." as it is, so "all.json"
+			// for delete_draft's entryId would name the withheld bulk delete.
+			return "", nil, fmt.Errorf("path parameter %q must be a positive integer, got %q", p.Name, value)
 		}
 		path = strings.ReplaceAll(path, "{"+p.Name+"}", url.PathEscape(value))
 		consumed[p.Name] = true
