@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -209,6 +210,10 @@ func (d dispatcher) answerRedirectedWrite(ctx context.Context, full *catalog.Ope
 	client, err := d.accountClient(ctx, api, params)
 	if err != nil {
 		// Nothing was sent: the account filter is checked before the write.
+		var unreachable unreachableAccountError
+		if errors.As(err, &unreachable) {
+			return gateway.ErrorResult("%s was not sent: account %d isn't one hey mcp's sign-in can reach; leave %s out or name one it can", full.Action, int64(unreachable), accountFilterParam), true
+		}
 		return gateway.ErrorResult("%s was not sent: %s", full.Action, heyReason(err)), true
 	}
 	switch full.ID {
@@ -266,7 +271,24 @@ func (d dispatcher) accountClient(ctx context.Context, api redirectAnswering, pa
 			return api, nil
 		}
 	}
-	return api.ForAccount(ctx, accountID)
+	client, err := api.ForAccount(ctx, accountID)
+	var heyErr *hey.Error
+	if errors.As(err, &heyErr) && heyErr.Code == hey.CodeNotFound && heyErr.HTTPStatus == 0 {
+		// ForAccount's own refusal, made from the identity HEY answered: no 404 came back.
+		return nil, unreachableAccountError(accountID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return client, nil
+}
+
+// unreachableAccountError is an account filter naming an account the sign-in's identity
+// doesn't list as accessible.
+type unreachableAccountError int64
+
+func (a unreachableAccountError) Error() string {
+	return fmt.Sprintf("account %d isn't one this sign-in can reach", int64(a))
 }
 
 // pathID reads a path parameter buildRequest has already checked is present.

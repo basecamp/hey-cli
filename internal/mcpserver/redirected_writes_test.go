@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -110,7 +111,10 @@ func TestRestoreEntryWithAnUnknownAccountSendsNothing(t *testing.T) {
 	if !isError {
 		t.Fatalf("restore with an unknown account: %s", text)
 	}
-	mustContain(t, text, "restore_entry was not sent")
+	mustContain(t, text, "restore_entry was not sent", "account 8 isn't one hey mcp's sign-in can reach")
+	if strings.Contains(text, "404") {
+		t.Errorf("a local refusal reads as HEY's 404: %s", text)
+	}
 }
 
 // An identity read that fails sends nothing, and says so without the transport's text.
