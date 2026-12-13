@@ -851,7 +851,7 @@
       "untrusted_content": false
     },
     "DeleteMessage": {
-      "destructive": false,
+      "destructive": true,
       "idempotent": true,
       "no_redirect": true,
       "open_world": false,
