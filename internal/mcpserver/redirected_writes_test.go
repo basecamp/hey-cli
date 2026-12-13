@@ -113,6 +113,19 @@ func TestRestoreEntryWithAnUnknownAccountSendsNothing(t *testing.T) {
 	mustContain(t, text, "restore_entry was not sent")
 }
 
+// An identity read that fails sends nothing, and says so without the transport's text.
+func TestRestoreEntryWhenTheAccountCantBeCheckedSendsNothing(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	url := srv.URL
+	srv.Close()
+	text, isError := callThreads(t, heyAt(url), "restore_entry", map[string]any{"entryId": float64(5), "filtered_account_id": float64(7)})
+	if !isError {
+		t.Fatalf("restore with no HEY to answer: %s", text)
+	}
+	mustContain(t, text, "restore_entry was not sent")
+	assertNoLeak(t, text)
+}
+
 // HEY answers an undo with a redirect to the unsent message's editor; the undo reads
 // the entry from it.
 func TestUndoTopicSendReadsItsRedirect(t *testing.T) {

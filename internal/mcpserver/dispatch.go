@@ -209,7 +209,7 @@ func (d dispatcher) answerRedirectedWrite(ctx context.Context, full *catalog.Ope
 	client, err := d.accountClient(ctx, api, params)
 	if err != nil {
 		// Nothing was sent: the account filter is checked before the write.
-		return gateway.ErrorResult("%s was not sent: %v", full.Action, err), true
+		return gateway.ErrorResult("%s was not sent: %s", full.Action, heyReason(err)), true
 	}
 	switch full.ID {
 	case "RestoreEntry":
