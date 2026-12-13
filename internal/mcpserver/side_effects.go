@@ -34,7 +34,7 @@ var sideEffects = map[string]string{
 // their names say, described the same way. DeleteMessage can cancel a send Undo Send is
 // still holding (basecamp/hey-mcp-server#111).
 var localEffects = map[string]string{
-	"DeleteMessage": "Can cancel a send: a message Undo Send is still holding is trashed instead of delivered. restore_entry brings it back as a draft, unsent, to be sent again, and drops the hold; restore_topic on a thread the deletion trashed, before HEY has dropped the hold, lets the send go. To recover it unsent, call restore_entry first, then restore_topic if its thread is still in the Trash. It trashes the message for everyone with access to the thread, not only for you, and trashing the last active message of an active thread trashes the thread.",
+	"DeleteMessage": "Can cancel a send: a message Undo Send is still holding is trashed instead of delivered. restore_entry brings it back as a draft, unsent, to be sent again, and drops the hold; restore_topic on a thread the deletion trashed, before HEY has dropped the hold, lets the send go. To recover it unsent, call restore_entry first, then restore_topic if its thread is still in the Trash. It trashes the message for everyone with access to the thread, not only for you. The thread goes to the trash too when the message is its only entry, or when the thread is active and this was its last active message; a thread in Spam with other messages stays in Spam.",
 }
 
 // effectOf is an operation's described effect, open-world or local, or "" for none.

@@ -63,7 +63,7 @@ func TestMessageDeleteUsesSDKModelAndIsAbsentReadOnly(t *testing.T) {
 func TestMessageDeleteNamesUndoSendAndSharedThreadsWhereServed(t *testing.T) {
 	_, session := connect(t, &fakeAPI{}, Config{})
 	effect := localEffects["DeleteMessage"]
-	for _, want := range []string{"Undo Send is still holding", "restore_entry brings it back as a draft, unsent", "for everyone with access", "call restore_entry first", "last active message of an active thread trashes the thread"} {
+	for _, want := range []string{"Undo Send is still holding", "restore_entry brings it back as a draft, unsent", "for everyone with access", "call restore_entry first", "when the message is its only entry", "a thread in Spam with other messages stays in Spam"} {
 		if !strings.Contains(effect, want) {
 			t.Errorf("DeleteMessage's effect doesn't say %q", want)
 		}
