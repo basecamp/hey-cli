@@ -17,8 +17,8 @@ func TestSideEffectsAreDescribedAndAnnotated(t *testing.T) {
 	found := map[string]bool{}
 	for i, d := range cat.Domains {
 		for j, op := range d.Operations {
-			effect, ok := sideEffects[op.ID]
-			if !ok {
+			effect := effectOf(op.ID)
+			if effect == "" {
 				continue
 			}
 			found[op.ID] = true
@@ -42,13 +42,21 @@ func TestSideEffectsAreDescribedAndAnnotated(t *testing.T) {
 			}
 		}
 	}
+	for id := range localEffects {
+		if !found[id] {
+			t.Errorf("%s has a described effect and isn't in the catalog", id)
+		}
+		if _, ok := sideEffects[id]; ok {
+			t.Errorf("%s is described as both open-world and local", id)
+		}
+	}
 	for id := range sideEffects {
 		if !found[id] {
 			t.Errorf("%s has a described effect and isn't in the catalog", id)
 		}
 	}
 	for id := range irreversible {
-		if sideEffects[id] == "" {
+		if effectOf(id) == "" {
 			t.Errorf("%s is marked irreversible with no described effect", id)
 		}
 	}

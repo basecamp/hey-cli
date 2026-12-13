@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -52,5 +53,37 @@ func TestMessageDeleteUsesSDKModelAndIsAbsentReadOnly(t *testing.T) {
 	_, isError = mcptest.CallText(t, readOnly, "hey_threads", params)
 	if !isError || readOnlyAPI.method != "" {
 		t.Errorf("read-only deletion: error = %t, method = %q", isError, readOnlyAPI.method)
+	}
+}
+
+// delete_message says what HEY does to a message Undo Send is still holding, and to a
+// shared thread and its last active message (basecamp/hey-mcp-server#111), where a client
+// reads it: the hey_threads listing and the action's describe, which also marks it
+// destructive.
+func TestMessageDeleteNamesUndoSendAndSharedThreadsWhereServed(t *testing.T) {
+	_, session := connect(t, &fakeAPI{}, Config{})
+	effect := localEffects["DeleteMessage"]
+	for _, want := range []string{"Undo Send is still holding", "restore_entry brings it back as a draft, unsent", "for everyone with access", "call restore_entry first", "when the message is its only entry", "a thread in Spam with other messages stays in Spam"} {
+		if !strings.Contains(effect, want) {
+			t.Errorf("DeleteMessage's effect doesn't say %q", want)
+		}
+	}
+	threads := mcptest.ListTools(t, session)["hey_threads"]
+	if threads == nil || !strings.Contains(threads.Description, effect) {
+		t.Errorf("hey_threads' description doesn't carry delete_message's effect")
+	}
+	text, isError := mcptest.CallText(t, session, "hey_threads", map[string]any{
+		"action": "describe", "params": map[string]any{"action": "delete_message"},
+	})
+	var described struct {
+		Summary     string `json:"summary"`
+		Doc         string `json:"doc"`
+		Destructive bool   `json:"destructive"`
+	}
+	if isError || json.Unmarshal([]byte(text), &described) != nil {
+		t.Fatalf("describe delete_message = %q, error = %t", text, isError)
+	}
+	if !strings.HasPrefix(described.Doc, effect) || !strings.HasSuffix(described.Summary, effect) || !described.Destructive {
+		t.Errorf("describe delete_message = %s", text)
 	}
 }

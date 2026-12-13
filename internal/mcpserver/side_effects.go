@@ -30,6 +30,21 @@ var sideEffects = map[string]string{
 	"UpdateAutoResponder": "Sends mail: while the auto responder is active, HEY answers mail that arrives in the account with its reply, to the senders its audience covers, the screened ones or new contacts too. Turning it off stops further replies; the ones already sent stay sent.",
 }
 
+// localEffects are what HEY does on actions the model doesn't mark open-world, beyond what
+// their names say, described the same way. DeleteMessage can cancel a send Undo Send is
+// still holding (basecamp/hey-mcp-server#111).
+var localEffects = map[string]string{
+	"DeleteMessage": "Can cancel a send: a message Undo Send is still holding is trashed instead of delivered. restore_entry brings it back as a draft, unsent, to be sent again, and drops the hold; restore_topic on a thread the deletion trashed, before HEY has dropped the hold, lets the send go. To recover it unsent, call restore_entry first, then restore_topic if its thread is still in the Trash. It trashes the message for everyone with access to the thread, not only for you. The thread goes to the trash too when the message is its only entry, or when the thread is active and this was its last active message; a thread in Spam with other messages stays in Spam.",
+}
+
+// effectOf is an operation's described effect, open-world or local, or "" for none.
+func effectOf(id string) string {
+	if effect, ok := sideEffects[id]; ok {
+		return effect
+	}
+	return localEffects[id]
+}
+
 // staleDocs are sentences of hey-sdk's description that these annotations contradict,
 // taken out of the served doc. TestSideEffectsAreDescribedAndAnnotated fails when one is no
 // longer there to take out, so a model change retires it. hey-sdk calls MarkTopicHam not
@@ -39,23 +54,28 @@ var staleDocs = map[string]string{
 	"MarkTopicHam": "Not destructive: marking the\nthread spam again (MarkEntrySpam) puts it back, and screening the sender out reverses the\napproval.",
 }
 
-// irreversible are the sideEffects no opposite action takes back: a sent message, an
-// approved sender. hey-sdk's model already marks MarkEntrySpam destructive.
+// irreversible are the described effects no opposite action takes back: a sent message, an
+// approved sender, a cancelled send (restore_entry brings the message back a draft, and only
+// a new send delivers it). hey-sdk's model already marks MarkEntrySpam destructive; it
+// declares DeleteMessage not destructive, though the toolkit's trait means deletes or
+// irreversibly alters data, and the declaration also keeps the catalog's
+// DestructiveActions override from applying.
 var irreversible = map[string]bool{
 	"RestoreEntry":        true,
 	"MarkTopicHam":        true,
 	"RestoreTopic":        true,
+	"DeleteMessage":       true,
 	"UpdateAutoResponder": true,
 }
 
-// describeSideEffects writes sideEffects into each affected operation's summary and doc,
+// describeSideEffects writes sideEffects and localEffects into each affected operation's summary and doc,
 // and marks the irreversible ones destructive. Describe serves the operation as it is, so
 // this is what a client reading the tool or the action sees.
 func describeSideEffects(cat *catalog.Catalog) {
 	for _, d := range cat.Domains {
 		for _, op := range d.Operations {
-			effect, ok := sideEffects[op.ID]
-			if !ok {
+			effect := effectOf(op.ID)
+			if effect == "" {
 				continue
 			}
 			op.Summary = strings.TrimSuffix(op.Summary, ".") + ". " + effect

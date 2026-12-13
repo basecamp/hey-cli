@@ -521,6 +521,11 @@ func TestEveryServedOpenWorldOperationIsDraftFirstOrDescribed(t *testing.T) {
 			t.Errorf("described effect for %s, which the model no longer marks open-world: decide whether it still needs one", id)
 		}
 	}
+	for id := range localEffects {
+		if model.Operations[id].OpenWorld {
+			t.Errorf("local effect for %s, which the model marks open-world: move it to sideEffects", id)
+		}
+	}
 }
 
 // describe serves what a client can use. A paged read answers its next page as
