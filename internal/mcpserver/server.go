@@ -56,6 +56,7 @@ func New(api API, cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("derive catalog: %w", err)
 	}
+	withholdOperations(cat)
 	if err = holdToDrafts(cat); err != nil {
 		return nil, fmt.Errorf("hold sending operations to drafts: %w", err)
 	}

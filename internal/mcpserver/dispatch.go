@@ -236,7 +236,9 @@ func (d dispatcher) answerRedirectedWrite(ctx context.Context, full *catalog.Ope
 			// could call back the next held message, so it says to look first.
 			return gateway.ErrorResult("%s may not have called the message back: HEY's answer named no draft. Check the thread and Drafts in HEY before trying again.", full.Action), true
 		}
-		result, err := gateway.JSONResult(map[string]any{"undone": true, "topic_id": topicID, "entry_id": entryID})
+		// The entry names the draft. The topic asked for doesn't: a breakout reply
+		// goes back to the thread it answered, and its emptied thread is deleted.
+		result, err := gateway.JSONResult(map[string]any{"undone": true, "entry_id": entryID})
 		return resultOrError(result, err), true
 	default:
 		return nil, false

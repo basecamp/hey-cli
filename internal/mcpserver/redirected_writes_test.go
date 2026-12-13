@@ -139,7 +139,7 @@ func TestUndoTopicSendReadsItsRedirect(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &got); err != nil {
 		t.Fatalf("result %q: %v", text, err)
 	}
-	if got["undone"] != true || got["topic_id"] != float64(3) || got["entry_id"] != float64(9) {
+	if _, named := got["topic_id"]; got["undone"] != true || named || got["entry_id"] != float64(9) {
 		t.Errorf("result = %v", got)
 	}
 	if hits := hey.called(); len(hits) != 1 {
