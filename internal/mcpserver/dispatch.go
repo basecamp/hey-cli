@@ -406,6 +406,21 @@ func (d dispatcher) call(ctx context.Context, method, path string, body any) (*h
 // params and gathers the remaining entries into the request body. Missing
 // path parameters, stray parameters, and non-scalar path or query values are
 // errors pointing at the describe action.
+// positiveDecimal reports whether s is a positive integer in plain decimal digits that
+// fits an int64: no sign, no leading zero, nothing else.
+func positiveDecimal(s string) bool {
+	if s == "" || s[0] == '0' {
+		return false
+	}
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	_, err := strconv.ParseInt(s, 10, 64)
+	return err == nil
+}
+
 func buildRequest(op *catalog.Operation, params map[string]any) (string, any, error) {
 	consumed := map[string]bool{}
 
@@ -421,6 +436,11 @@ func buildRequest(op *catalog.Operation, params map[string]any) (string, any, er
 		value, err := scalarString(raw)
 		if err != nil {
 			return "", nil, fmt.Errorf("path parameter %q: %w", p.Name, err)
+		}
+		if p.Schema["type"] == "integer" && !positiveDecimal(value) {
+			// An ID is digits alone: url.PathEscape leaves "." as it is, so "all.json"
+			// for delete_draft's entryId would name the withheld bulk delete.
+			return "", nil, fmt.Errorf("path parameter %q must be a positive integer, got %q", p.Name, value)
 		}
 		path = strings.ReplaceAll(path, "{"+p.Name+"}", url.PathEscape(value))
 		consumed[p.Name] = true

@@ -1,11 +1,16 @@
 package mcpserver
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
+
+	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
 
 	"github.com/basecamp/mcp/mcptest"
 )
@@ -95,5 +100,36 @@ func TestWithheldCallIsRefusedBeforeAnyRequest(t *testing.T) {
 				t.Errorf("HEY was asked %s %s", api.method, api.path)
 			}
 		})
+	}
+}
+
+// An integer path parameter takes digits alone, so a served action can't name a
+// withheld one's path: delete_draft's path is /entries/drafts/{entryId}, and
+// "all.json" there would be the withheld bulk delete.
+func TestIntegerPathParameterRefusesAnythingButDigits(t *testing.T) {
+	threads := domainByKey(t, loadForTest(t), "threads")
+	deleteDraft := mustFind(t, threads, "delete_draft")
+	for _, entryID := range []any{"all", "all.json", "1/../all", "-1", "0", "+5", "05", "1.5", "99999999999999999999", float64(-1), float64(1.5)} {
+		t.Run(fmt.Sprint(entryID), func(t *testing.T) {
+			api := &fakeAPI{}
+			result, err := (dispatcher{api: api}).handle(context.Background(), threads, deleteDraft, map[string]any{"entryId": entryID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !result.IsError {
+				t.Errorf("delete_draft took entryId %v: %s", entryID, textContent(t, result))
+			}
+			if api.method != "" {
+				t.Errorf("HEY was asked %s %s", api.method, api.path)
+			}
+		})
+	}
+	api := &fakeAPI{resp: &hey.Response{StatusCode: http.StatusNoContent}}
+	result, err := (dispatcher{api: api}).handle(context.Background(), threads, deleteDraft, map[string]any{"entryId": float64(42)})
+	if err != nil || result.IsError {
+		t.Fatalf("delete_draft 42: %v %v", err, result)
+	}
+	if api.method != "DELETE" || api.path != "/entries/drafts/42" {
+		t.Errorf("request = %s %s", api.method, api.path)
 	}
 }
