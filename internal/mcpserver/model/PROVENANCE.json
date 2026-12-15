@@ -1,7 +1,7 @@
 {
   "source": "github.com/basecamp/hey-sdk",
-  "commit": "6d4bf338366aed467e3d3a168632f0f571ba5bc5",
-  "ref": "go/v0.41.1",
+  "commit": "520f6e1d27356d0f95c63c4f01de2f2006f23614",
+  "ref": "go/v0.42.0",
   "files": ["behavior-model.json", "openapi.json"],
   "synced_by": "scripts/sync-mcp-model.sh"
 }
