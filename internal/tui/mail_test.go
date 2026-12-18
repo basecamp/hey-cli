@@ -798,7 +798,94 @@ func TestMailViewMarksTheOpenThreadUnseen(t *testing.T) {
 		t.Errorf("posting_ids = %v, want [100]", recorded.body.PostingIDs)
 	}
 	if !v.inThread {
-		t.Error("marking unseen should leave the thread open: it has not gone anywhere")
+		t.Error("the thread should remain open until marking unseen succeeds")
+	}
+	refresh, _ := v.Update(done)
+	deliverToView(v, refresh)
+	if v.inThread || !v.showsImbox() {
+		t.Fatal("successful unseen action did not return to the Imbox")
+	}
+}
+
+func TestOpenThreadUnseenReturnsToImboxFromEachSource(t *testing.T) {
+	for _, source := range []string{"imbox", "feed", "seen", "search"} {
+		t.Run(source, func(t *testing.T) {
+			var requests []string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests = append(requests, r.Method+" "+r.URL.Path)
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/postings/unseen.json":
+					w.WriteHeader(http.StatusOK)
+				case "/imbox.json":
+					fmt.Fprint(w, `{"postings":[{"id":101,"name":"Travel itinerary","seen":false}]}`)
+				default:
+					t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			defer server.Close()
+			v := mailWithPostings()
+			v.vc.sdk = hey.NewClient(&hey.Config{BaseURL: server.URL}, &hey.StaticTokenProvider{Token: "test-token"}, hey.WithMaxRetries(0))
+			v.inThread = true
+			v.threadPosting = v.postingList.postings[1]
+			switch source {
+			case "feed":
+				v.boxIndex = 1
+			case "seen":
+				v.seenActive = true
+				v.seenList.setPostings([]mail.Posting{v.threadPosting})
+			case "search":
+				v.searchActive = true
+				v.searchList.setPostings([]mail.Posting{v.threadPosting})
+			}
+			done := runCmd(v.HandleContentKey(keyPress("u"))).(postingActionDoneMsg)
+			if done.err != nil || !v.inThread {
+				t.Fatal("unseen did not dispatch while preserving the open thread")
+			}
+			refresh, _ := v.Update(done)
+			if v.inThread || v.seenActive || v.searchActive || !v.showsImbox() {
+				t.Fatal("successful unseen action did not return to the Imbox")
+			}
+			deliverToView(v, refresh)
+			if !slices.Equal(requests, []string{"POST /postings/unseen.json", "GET /imbox.json"}) {
+				t.Fatalf("requests = %v, want unseen followed by an Imbox read", requests)
+			}
+			if len(v.postingList.postings) != 1 || v.postingList.postings[0].ID != 101 || v.postingList.postings[0].Seen {
+				t.Fatal("Imbox did not show the unread thread from the fresh response")
+			}
+		})
+	}
+}
+
+func TestOpenThreadUnseenFailureOrLateResultDoesNotNavigate(t *testing.T) {
+	for _, scenario := range []string{"failure", "another thread", "reopened thread", "list action"} {
+		t.Run(scenario, func(t *testing.T) {
+			status := http.StatusOK
+			if scenario == "failure" {
+				status = http.StatusUnprocessableEntity
+			}
+			v, _ := mailWithTestServer(t, status)
+			v.postingList.postings[0].Seen = true
+			posting := v.postingList.postings[0]
+			v.threadPosting = posting
+			v.inThread = scenario != "list action"
+			done := runCmd(v.HandleContentKey(keyPress("u"))).(postingActionDoneMsg)
+			switch scenario {
+			case "another thread":
+				v.threadPosting = v.postingList.postings[1]
+			case "reopened thread":
+				v.ExitThread()
+				v.inThread = true
+				v.threadPosting = posting
+			case "list action":
+				v.inThread = true
+			}
+			v.Update(done)
+			if !v.inThread {
+				t.Fatal("failure or stale/list action closed the current thread")
+			}
+		})
 	}
 }
 
