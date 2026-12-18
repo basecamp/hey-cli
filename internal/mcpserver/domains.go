@@ -12,8 +12,7 @@ import (
 // tool. This mapping is the only hand-maintained part of the catalog —
 // everything else derives from the SDK model via the toolkit.
 //
-// The first release serves five domains covering everyday mail and task
-// work: boxes, search, threads, contacts, todos. Tags left unmapped are
+// The domains cover everyday mail, task and calendar work. Tags left unmapped are
 // reported in Catalog.Unmapped and pinned by tests, so growing the surface
 // is a one-line change here plus a snapshot refresh.
 var DomainSpecs = []catalog.DomainSpec{
@@ -51,8 +50,26 @@ var DomainSpecs = []catalog.DomainSpec{
 	{
 		Key:   "calendar",
 		Title: "HEY Calendars",
-		Tags:  []string{"Calendars"},
-		Blurb: "HEY Calendars: list calendars, read their recordings (to-dos and events — the to-do read path), and toggle calendar visibility.",
+		Tags:  []string{"Calendars", "Calendar Periods"},
+		Blurb: "HEY Calendars: list calendars, read their recordings (to-dos and events — the to-do read path), toggle calendar visibility, and read a day or week as HEY draws it (repeating events expanded into occurrences, plus habits), or a year as a grid of days with its all-day and multi-day events.",
+	},
+	{
+		Key:   "timetracks",
+		Title: "HEY Calendar Time Tracks",
+		Tags:  []string{"Calendar Time Tracks"},
+		Blurb: "HEY Calendar time tracks: start tracking, read the ongoing track, stop it (update_time_track with ends_at, optionally filing it under a category_title), record a finished stretch, list, edit or delete completed tracks, and list the categories.",
+	},
+	{
+		Key:   "habits",
+		Title: "HEY Calendar Habits",
+		Tags:  []string{"Calendar Habits"},
+		Blurb: "HEY Calendar habits: create, update, stop, resume and delete habits, and mark or unmark a day complete. List habits through the calendar domain's week read.",
+	},
+	{
+		Key:   "journal",
+		Title: "HEY Calendar Journal",
+		Tags:  []string{"Calendar Journal"},
+		Blurb: "HEY Calendar journal: list and search entries, read one day's entry, and write it. A write replaces the whole entry, so read it first; empty content deletes it.",
 	},
 	{
 		Key:   "identity",
@@ -70,14 +87,16 @@ const boxPaging = "HEY sizes each page: The Feed sends 2 threads, then 6, 9 and 
 // write, and a blurb describing one (create_message, designations, bundling,
 // toggling a calendar) would point the model at an action this server doesn't
 // list. TestReadOnlyBlurbsCoverEveryWritingDomain holds that every such domain
-// is here; search writes nothing, and todos, all writes, isn't served
-// read-only.
+// is here; search writes nothing, and todos and habits, all writes, aren't
+// served read-only.
 var readOnlyBlurbs = map[string]string{
-	"boxes":    "HEY mail boxes: the Imbox, The Feed, the Paper Trail, Reply Later, Set Aside and Bubble Up, box groups, and incremental posting changes. " + boxPaging,
-	"threads":  "HEY email threads: topics and their entries, full message content, and drafts. These actions only read: nothing here sends, saves or changes mail.",
-	"contacts": "HEY contacts and The Screener: contact records and notes, the contacts mail can be addressed to, and the senders waiting in The Screener. These actions only read: nothing here screens, bundles or changes a contact.",
-	"calendar": "HEY Calendars: list calendars and read their recordings (to-dos and events).",
-	"identity": "Your HEY identity: accounts, senders, and preferences.",
+	"boxes":      "HEY mail boxes: the Imbox, The Feed, the Paper Trail, Reply Later, Set Aside and Bubble Up, box groups, and incremental posting changes. " + boxPaging,
+	"threads":    "HEY email threads: topics and their entries, full message content, and drafts. These actions only read: nothing here sends, saves or changes mail.",
+	"contacts":   "HEY contacts and The Screener: contact records and notes, the contacts mail can be addressed to, and the senders waiting in The Screener. These actions only read: nothing here screens, bundles or changes a contact.",
+	"calendar":   "HEY Calendars: list calendars, read their recordings (to-dos and events), and read a day or week as HEY draws it (repeating events expanded into occurrences, plus habits), or a year as a grid of days with its all-day and multi-day events.",
+	"timetracks": "HEY Calendar time tracks: read the ongoing track, list completed tracks and list the categories. These actions only read: nothing here starts, stops or changes a track.",
+	"journal":    "HEY Calendar journal: list and search entries and read one day's entry. These actions only read: nothing here writes the journal.",
+	"identity":   "Your HEY identity: accounts, senders, and preferences.",
 }
 
 // domainSpecs is DomainSpecs as a server serves it: with the read-only
