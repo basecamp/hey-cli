@@ -18,9 +18,9 @@ func FileAttachmentNames(content string) []string {
 
 // WithoutFileAttachments removes every file content carries by sgid — the edit that
 // deleting an attachment in HEY's composer makes — and answers the content that is left
-// with the filenames it removed. Everything else is kept byte for byte, including an
-// attachment that is not a file: an inbound HTML email's body rides in a text/html
-// attachment with no filename (see docs/architecture/email-bodies.md), and dropping it
+// with the filenames it removed. Everything else is kept byte for byte, including the
+// one sgid attachment that is not a file: an inbound HTML email's body rides in a
+// text/html attachment with no filename (see docs/architecture/email-bodies.md), and dropping it
 // would drop the forwarded message itself.
 func WithoutFileAttachments(content string) (string, []string) {
 	return scanFileAttachments(content, true)
@@ -72,10 +72,12 @@ func scanFileAttachments(content string, drop bool) (string, []string) {
 }
 
 // fileAttachmentFilename reports whether a start tag opens a file attachment — a Trix
-// figure or an action-text-attachment that names a file and carries its sgid — and
-// answers the file's name.
+// figure or an action-text-attachment carrying an sgid — and answers the file's name, as
+// HEY serves it. The one sgid attachment that is not a file is an embedded HTML body: a
+// text/html attachment with no filename, the same test embeddedActionTextContent makes.
+// A file HEY stored without a name is still a file, and its name is "".
 func fileAttachmentFilename(token html.Token) (string, bool) {
-	var sgid, filename string
+	var sgid, filename, contentType string
 	switch token.Data {
 	case "figure":
 		raw := tokenAttr(token, "data-trix-attachment")
@@ -86,11 +88,12 @@ func fileAttachmentFilename(token html.Token) (string, bool) {
 		if err := json.Unmarshal([]byte(raw), &attachment); err != nil {
 			return "", false
 		}
-		sgid, filename = attachment.SGID, attachment.Filename
+		sgid, filename, contentType = attachment.SGID, attachment.Filename, attachment.ContentType
 	case "action-text-attachment":
-		sgid, filename = tokenAttr(token, "sgid"), tokenAttr(token, "filename")
+		sgid, filename, contentType = tokenAttr(token, "sgid"), tokenAttr(token, "filename"), tokenAttr(token, "content-type")
 	}
-	return filename, sgid != "" && filename != ""
+	embeddedBody := filename == "" && isHTMLContentType(contentType)
+	return filename, sgid != "" && !embeddedBody
 }
 
 func tokenAttr(token html.Token, key string) string {

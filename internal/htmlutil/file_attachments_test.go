@@ -109,3 +109,20 @@ func TestWithoutFileAttachmentsHandlesAFigureInsideAFigure(t *testing.T) {
 		t.Errorf("content = %q, want %q", got, want)
 	}
 }
+
+// A file HEY stored without a name — a MIME part that gave none — still goes with the
+// forward, so it is listed (by its empty name) and dropped. Only text/html with no
+// filename is the message's body.
+func TestWithoutFileAttachmentsDropsAFileWithNoName(t *testing.T) {
+	unnamed := `<figure data-trix-attachment="{&quot;contentType&quot;:&quot;application/pdf&quot;,&quot;sgid&quot;:&quot;BAh7CEkiCGdpZAY6BkVU--unnamed&quot;}"></figure>`
+	unnamedTag := `<action-text-attachment sgid="BAh7CEkiCGdpZAY6BkVU--unnamed2" content-type="application/octet-stream"></action-text-attachment>`
+	content := forwardQuote + embeddedBodyFigure + unnamed + unnamedTag
+
+	if got, want := FileAttachmentNames(content), []string{"", ""}; !slices.Equal(got, want) {
+		t.Errorf("names = %q, want %q", got, want)
+	}
+	got, _ := WithoutFileAttachments(content)
+	if want := forwardQuote + embeddedBodyFigure; got != want {
+		t.Errorf("content = %q, want %q", got, want)
+	}
+}
