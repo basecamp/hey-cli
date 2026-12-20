@@ -204,7 +204,7 @@ func (c *replyCommand) run(cmd *cobra.Command, args []string) error {
 		if draftErr != nil {
 			return apierr.FromSDK(draftErr)
 		}
-		return writeDraftSaved(cmd, draftID, len(c.attachments))
+		return writeDraftSaved(cmd, draftID, len(c.attachments), nil)
 	}
 	sent, err := replySDK.Entries().CreateReply(ctx, target.EntryID, target.ActingSenderID, target.Subject, message, target.Addressed.To, target.Addressed.CC, target.Addressed.BCC)
 	if err != nil {

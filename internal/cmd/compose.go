@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 
@@ -184,7 +185,7 @@ func (c *composeCommand) run(cmd *cobra.Command, args []string) error {
 			if draftErr != nil {
 				return apierr.FromSDK(draftErr)
 			}
-			return writeDraftSaved(cmd, draftID, len(c.attachments))
+			return writeDraftSaved(cmd, draftID, len(c.attachments), nil)
 		}
 		sent, err := replySDK.Entries().CreateReply(ctx, target.EntryID, target.ActingSenderID, target.Subject, messageWithAttachments,
 			target.Addressed.To, target.Addressed.CC, target.Addressed.BCC)
@@ -221,7 +222,7 @@ func (c *composeCommand) run(cmd *cobra.Command, args []string) error {
 		if draftErr != nil {
 			return apierr.FromSDK(draftErr)
 		}
-		return writeDraftSaved(cmd, draftID, len(c.attachments))
+		return writeDraftSaved(cmd, draftID, len(c.attachments), nil)
 	}
 	sent, err := sdk.Messages().Create(ctx, c.subject, messageWithAttachments, to, cc, bcc)
 	if err != nil {
@@ -257,10 +258,15 @@ func appendSenderNameTag(ctx context.Context, message string) (string, error) {
 }
 
 // writeDraftSaved confirms a saved draft, naming the id every draft verb takes
-// and, where there is one, the draft's page in HEY.
-func writeDraftSaved(cmd *cobra.Command, draftID int64, attachments int) error {
+// and, where there is one, the draft's page in HEY. reported is what the command
+// reports beside them, as a send reports it; the draft's own keys win over it.
+func writeDraftSaved(cmd *cobra.Command, draftID int64, attachments int, reported map[string]any) error {
 	summary := sentWithAttachmentsSummary("Draft saved", attachments)
-	data := map[string]any{"id": draftID}
+	data := maps.Clone(reported)
+	if data == nil {
+		data = map[string]any{}
+	}
+	data["id"] = draftID
 	line := fmt.Sprintf("%s (id %d).", summary, draftID)
 	if link := draftAppURL(draftID); link != "" {
 		data["app_url"] = link

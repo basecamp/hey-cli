@@ -181,7 +181,7 @@ func TestSendsReportTheEmptySubjectHEYServed(t *testing.T) {
 		assertSentData(t, decodeResponse(t, stdout), map[string]any{
 			"thread_id": float64(7), "entry_id": float64(12),
 			"id": float64(2201), "topic_id": float64(880), "subject": "", "delayed": false,
-			"to": []any{"alice@example.com"}, "cc": []any{}, "bcc": []any{},
+			"to": []any{"alice@example.com"}, "cc": []any{}, "bcc": []any{}, "attachments": []any{},
 		})
 	})
 }
@@ -257,7 +257,7 @@ func TestForwardAnswersTheNewThreadBesideTheOneItForwarded(t *testing.T) {
 		"thread_id": float64(7), "entry_id": float64(12),
 		"id": float64(2203), "topic_id": float64(882),
 		"subject": "Fwd: Quarterly planning", "delayed": false,
-		"to": []any{"alice@example.com"}, "cc": []any{}, "bcc": []any{},
+		"to": []any{"alice@example.com"}, "cc": []any{}, "bcc": []any{}, "attachments": []any{},
 	})
 	assertReadsThread(t, response, "882")
 }
@@ -271,7 +271,7 @@ func TestForwardAgainstAHEYThatNamesNoEntryKeepsItsOwnFields(t *testing.T) {
 	}
 	assertSentData(t, decodeResponse(t, stdout), map[string]any{
 		"thread_id": float64(7), "entry_id": float64(12), "subject": "Fwd: Quarterly planning",
-		"to": []any{"alice@example.com"}, "cc": []any{}, "bcc": []any{},
+		"to": []any{"alice@example.com"}, "cc": []any{}, "bcc": []any{}, "attachments": []any{},
 	})
 }
 
