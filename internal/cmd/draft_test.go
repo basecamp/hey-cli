@@ -2,11 +2,17 @@ package cmd
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
+	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/basecamp/hey-cli/internal/apierr"
 	"github.com/basecamp/hey-cli/internal/config"
 )
 
@@ -152,6 +158,199 @@ func TestDraftShowAnswersTheEditableState(t *testing.T) {
 	}
 	if len(writes) != 0 {
 		t.Errorf("show must not write, wrote %+v", writes)
+	}
+}
+
+const attachedDraft = `<div>Signed contract:</div><action-text-attachment sgid="signed-file" filename="test.pdf"></action-text-attachment>`
+
+func draftJSONWithContent(t *testing.T, content string) string {
+	t.Helper()
+	data, err := json.Marshal(map[string]any{"id": 12345, "subject": "Quarterly planning", "content": content})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestDraftShowReportsBodyAndAttachments(t *testing.T) {
+	for _, tt := range []struct {
+		name        string
+		content     string
+		lossless    bool
+		attachments []any
+	}{
+		{"plain", "<div>Agenda to follow.</div>", true, []any{}},
+		{"action text attachment", attachedDraft, false, []any{"test.pdf"}},
+		{"trix attachment", `<div>Agenda:</div><figure data-trix-attachment='{"sgid":"signed-file","filename":"test.pdf","contentType":"application/pdf"}'></figure>`, false, []any{"test.pdf"}},
+		{"non-sgid attachment", `<div>Agenda:</div><figure data-trix-attachment='{"filename":"contract.pdf","contentType":"application/pdf","url":"/rails/blobs/contract.pdf"}'></figure>`, false, []any{}},
+		{"embedded html body", `<action-text-attachment sgid="body" content-type="text/html" content="&lt;p&gt;Forwarded&lt;/p&gt;"></action-text-attachment>`, false, []any{}},
+		{"colored markup", `<div style="color: red">Agenda</div>`, false, []any{}},
+		{"literal attachment text", "<div>📄 test.pdf</div>", true, []any{}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var writes []draftWrite
+			response, err := runJSONCommand(t, draftLifecycleServer(t, draftJSONWithContent(t, tt.content), &writes), "draft", "show", "12345")
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, _ := response.Data.(map[string]any)
+			if data["body_html"] != tt.content || data["body_markdown_lossless"] != tt.lossless || !reflect.DeepEqual(data["attachments"], tt.attachments) {
+				t.Errorf("data = %#v, want HTML %q, lossless %v, attachments %#v", data, tt.content, tt.lossless, tt.attachments)
+			}
+			if len(writes) != 0 {
+				t.Errorf("writes = %+v, want none", writes)
+			}
+		})
+	}
+}
+
+func TestDraftShowStyledListsAttachments(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		content string
+		line    string
+	}{
+		{"attachment", attachedDraft, "Attachments: test.pdf"},
+		{"unnamed", `<action-text-attachment sgid="first" filename="test.pdf"></action-text-attachment><action-text-attachment sgid="second"></action-text-attachment>`, "Attachments: test.pdf, (unnamed)"},
+		{"literal text", "<div>📄 test.pdf</div>", ""},
+		{"sanitized name", "<action-text-attachment sgid=\"file\" filename=\"report&#10;final.pdf\"></action-text-attachment>", "Attachments: report final.pdf"},
+		{"control only name", "<action-text-attachment sgid=\"file\" filename=\"\x1b[31m\"></action-text-attachment>", "Attachments: (unnamed)"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var writes []draftWrite
+			out, err := runStyledCommand(t, draftLifecycleServer(t, draftJSONWithContent(t, tt.content), &writes), "draft", "show", "12345")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.line == "" && strings.Contains(out, "Attachments:") || tt.line != "" && !strings.Contains(out, tt.line) {
+				t.Errorf("output = %q, want attachment line %q", out, tt.line)
+			}
+			if strings.Contains(out, tt.content) || strings.Contains(out, "<action-text-attachment") {
+				t.Errorf("output contains raw HTML: %q", out)
+			}
+		})
+	}
+}
+
+func TestDraftBodyFromEditorRefusesLossyContent(t *testing.T) {
+	for _, content := range []string{attachedDraft, `<div style="color: red">Agenda</div>`} {
+		opened := false
+		_, err := draftBodyFromEditor(12345, content, func(string) (string, error) {
+			opened = true
+			return "Changed", nil
+		})
+		var cliErr *apierr.Error
+		if !errors.As(err, &cliErr) || cliErr.Code != apierr.CodeUsage || !strings.Contains(cliErr.Hint, "--message-html") || !strings.Contains(cliErr.Hint, "body_html") {
+			t.Fatalf("error = %#v, want a usage error pointing to body_html and --message-html", err)
+		}
+		if opened {
+			t.Error("editor opened on lossy content")
+		}
+	}
+}
+
+func TestDraftBodyFromEditorHandlesEditorResults(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		body string
+		err  error
+		code string
+	}{
+		{name: "editor error", err: errors.New("editor failed"), code: apierr.CodeAPI},
+		{name: "empty body", code: apierr.CodeUsage},
+		{name: "whitespace body", body: " \n\t ", code: apierr.CodeUsage},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			body, err := draftBodyFromEditor(12345, "<div>Agenda to follow.</div>", func(prefill string) (string, error) {
+				if prefill != "Agenda to follow." {
+					t.Errorf("prefill = %q", prefill)
+				}
+				return tt.body, tt.err
+			})
+			if tt.code == "" {
+				if err != nil || body != tt.body {
+					t.Errorf("body = %q, error = %v", body, err)
+				}
+				return
+			}
+			var cliErr *apierr.Error
+			if !errors.As(err, &cliErr) || cliErr.Code != tt.code {
+				t.Errorf("error = %#v, want code %s", err, tt.code)
+			}
+		})
+	}
+}
+
+func TestDraftEditGuardsTheEditor(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in editor is a shell script")
+	}
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "opened")
+	script := filepath.Join(dir, "editor")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\n: > '"+marker+"'\nprintf '\\n\\nBudget is approved.\\n' >> \"$1\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("EDITOR", script)
+	var writes []draftWrite
+	_, err := runJSONCommand(t, draftLifecycleServer(t, draftJSONWithContent(t, attachedDraft), &writes), "draft", "edit", "12345")
+	var cliErr *apierr.Error
+	if !errors.As(err, &cliErr) || cliErr.Code != apierr.CodeUsage {
+		t.Fatalf("error = %#v, want a usage error", err)
+	}
+	if len(writes) != 0 {
+		t.Errorf("writes = %+v, want none", writes)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Errorf("editor marker stat = %v, want not exist", err)
+	}
+	_, err = runJSONCommand(t, draftLifecycleServer(t, draftJSONWithContent(t, "<div>Agenda to follow.</div>"), &writes), "draft", "edit", "12345")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Errorf("editor marker: %v", err)
+	}
+	if len(writes) != 1 {
+		t.Fatalf("writes = %+v, want one", writes)
+	}
+	message, _ := writes[0].Body["message"].(map[string]any)
+	if content, _ := message["content"].(string); !strings.Contains(content, "Agenda to follow.") || !strings.Contains(content, "Budget is approved.") {
+		t.Errorf("content = %q, want original and edited text", content)
+	}
+}
+
+func TestDraftEditPreservesAttachments(t *testing.T) {
+	var writes []draftWrite
+	handler := draftLifecycleServer(t, draftJSONWithContent(t, attachedDraft), &writes)
+	response, err := runJSONCommand(t, handler, "draft", "show", "12345")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := response.Data.(map[string]any)
+	bodyHTML, _ := data["body_html"].(string)
+	if bodyHTML != attachedDraft {
+		t.Fatalf("body_html = %q, want %q", bodyHTML, attachedDraft)
+	}
+	changed := bodyHTML + "<div>Renewal due in March.</div>"
+	for _, tt := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--subject", "Signed agreement"}, attachedDraft},
+		{[]string{"--message-html", changed}, changed},
+	} {
+		_, err := runJSONCommand(t, handler, append([]string{"draft", "edit", "12345"}, tt.args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		message, _ := writes[len(writes)-1].Body["message"].(map[string]any)
+		if message["content"] != tt.want {
+			t.Errorf("%v: content = %q, want %q", tt.args, message["content"], tt.want)
+		}
+	}
+	if len(writes) != 2 {
+		t.Errorf("writes = %+v, want two", writes)
 	}
 }
 
