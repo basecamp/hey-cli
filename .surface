@@ -259,8 +259,10 @@ hey event week --limit
 hey forward
 hey forward --bcc
 hey forward --cc
+hey forward --draft
 hey forward --message
 hey forward --message-html
+hey forward --no-attachments
 hey forward --to
 hey habit
 hey habit complete

@@ -211,7 +211,7 @@ func (c *composeCommand) composeFrom(cmd *cobra.Command, client *hey.Client, sen
 		if err != nil {
 			return apierr.FromSDK(err)
 		}
-		return writeDraftSaved(cmd, id, len(c.attachments))
+		return writeDraftSaved(cmd, id, len(c.attachments), nil)
 	}
 	sent, sendErr := client.Messages().Send(ctx, hey.MessageContent{
 		Subject: c.subject, Content: message, To: to, CC: cc, BCC: bcc, ActingSenderID: sender.Id,
