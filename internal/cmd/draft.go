@@ -23,30 +23,39 @@ import (
 // draftOutput is what hey draft show answers with: the draft's editable state, its body
 // as Markdown the way every email body leaves this CLI.
 type draftOutput struct {
-	From                string            `json:"from,omitempty"`
-	ID                  int64             `json:"id"`
-	Subject             string            `json:"subject,omitempty"`
-	Body                htmlutil.Markdown `json:"body"`
-	To                  []string          `json:"to,omitempty"`
-	CC                  []string          `json:"cc,omitempty"`
-	BCC                 []string          `json:"bcc,omitempty"`
-	IsReply             bool              `json:"is_reply,omitempty"`
-	ScheduledDeliveryAt *time.Time        `json:"scheduled_delivery_at,omitempty"`
-	UpdatedAt           *time.Time        `json:"updated_at,omitempty"`
-	AppURL              string            `json:"app_url,omitempty"`
+	From                 string            `json:"from,omitempty"`
+	ID                   int64             `json:"id"`
+	Subject              string            `json:"subject,omitempty"`
+	Body                 htmlutil.Markdown `json:"body"`
+	BodyHTML             string            `json:"body_html"`
+	BodyMarkdownLossless bool              `json:"body_markdown_lossless"`
+	Attachments          []string          `json:"attachments"`
+	To                   []string          `json:"to,omitempty"`
+	CC                   []string          `json:"cc,omitempty"`
+	BCC                  []string          `json:"bcc,omitempty"`
+	IsReply              bool              `json:"is_reply,omitempty"`
+	ScheduledDeliveryAt  *time.Time        `json:"scheduled_delivery_at,omitempty"`
+	UpdatedAt            *time.Time        `json:"updated_at,omitempty"`
+	AppURL               string            `json:"app_url,omitempty"`
 }
 
 func draftOutputFor(id int64, edit *generated.MessageEditState) draftOutput {
 	out := draftOutput{
-		From:    hey.DraftSentAs(edit).EmailAddress,
-		ID:      id,
-		Subject: edit.Subject,
-		Body:    htmlutil.ToMarkdown(edit.Content),
-		To:      addressEmails(edit.Addressed.Directly),
-		CC:      addressEmails(edit.Addressed.Copied),
-		BCC:     addressEmails(edit.Addressed.Blindcopied),
-		IsReply: edit.IsReply,
-		AppURL:  draftAppURL(id),
+		From:                 hey.DraftSentAs(edit).EmailAddress,
+		ID:                   id,
+		Subject:              edit.Subject,
+		Body:                 htmlutil.ToMarkdown(edit.Content),
+		BodyHTML:             edit.Content,
+		BodyMarkdownLossless: htmlutil.MarkdownIsLossless(edit.Content),
+		Attachments:          htmlutil.FileAttachmentNames(edit.Content),
+		To:                   addressEmails(edit.Addressed.Directly),
+		CC:                   addressEmails(edit.Addressed.Copied),
+		BCC:                  addressEmails(edit.Addressed.Blindcopied),
+		IsReply:              edit.IsReply,
+		AppURL:               draftAppURL(id),
+	}
+	if out.Attachments == nil {
+		out.Attachments = []string{}
 	}
 	if !edit.ScheduledDeliveryAt.IsZero() {
 		at := edit.ScheduledDeliveryAt
@@ -103,8 +112,9 @@ func newDraftShowCommand() *draftShowCommand {
 	showCommand.cmd = &cobra.Command{
 		Use:   "show <draft-id>",
 		Short: "Read a draft back",
+		Long:  "Read a draft back. JSON output includes body_html, body_markdown_lossless, and attachments.",
 		Annotations: map[string]string{
-			"agent_notes": "Draft IDs come from `hey draft list` or from saving with `hey compose --draft`. The body is Markdown. The answer includes from, the sender the draft goes out as, app_url, the draft's page in HEY, and, for a draft scheduled in a HEY app, scheduled_delivery_at in UTC like every HEY timestamp (the styled view shows it in local time).",
+			"agent_notes": "Draft IDs come from `hey draft list` or from saving with `hey compose --draft`. The body is Markdown; body_html is the original HTML, body_markdown_lossless says whether Markdown can carry it, and attachments lists file names. The answer includes from, the sender the draft goes out as, app_url, the draft's page in HEY, and, for a draft scheduled in a HEY app, scheduled_delivery_at in UTC like every HEY timestamp (the styled view shows it in local time).",
 		},
 		Example: `  hey draft show 12345
   hey draft show 12345 --json`,
@@ -149,6 +159,17 @@ func (c *draftShowCommand) run(cmd *cobra.Command, args []string) error {
 		if out.ScheduledDeliveryAt != nil {
 			fmt.Fprintf(w, "Scheduled: %s\n", out.ScheduledDeliveryAt.Local().Format("2006-01-02 15:04"))
 		}
+		if len(out.Attachments) > 0 {
+			names := make([]string, len(out.Attachments))
+			for i, name := range out.Attachments {
+				name = terminal.SanitizeLine(name)
+				if name == "" {
+					name = "(unnamed)"
+				}
+				names[i] = name
+			}
+			fmt.Fprintf(w, "Attachments: %s\n", strings.Join(names, ", "))
+		}
 		if out.AppURL != "" {
 			fmt.Fprintf(w, "In HEY: %s\n", terminal.SanitizeLine(out.AppURL))
 		}
@@ -185,10 +206,13 @@ func newDraftEditCommand() *draftEditCommand {
 		Short: "Change a draft",
 		Long: `Change a draft.
 
+With no field flags, edit the body in $EDITOR as Markdown. If Markdown would lose
+part of the body, read body_html with draft show and change it with --message-html.
+
 A --to, --cc or --bcc address HEY would drop without saying so — one with no domain,
 or a top-level domain HEY does not know — is refused before anything is sent.`,
 		Annotations: map[string]string{
-			"agent_notes": "--from chooses a configured sender email or ID within this draft account. It preserves the body verbatim, including existing signatures; use a body flag to replace those. Each flag replaces its field and an omitted flag keeps what the draft has — --to/--cc/--bcc replace that whole recipient kind (an explicit empty value clears it). With no field flags the body opens in $EDITOR as Markdown. A scheduled delivery is preserved. A draft scheduled between whole UTC hours, which HEY's API cannot express, is refused as a usage error (exit 1) rather than moved — adjust it in a HEY app first. --from saves no default sender. It answers the draft's id and app_url, its page in HEY.",
+			"agent_notes": "--from chooses a configured sender email or ID within this draft account. It preserves the body verbatim, including existing signatures; use a body flag to replace those. Each flag replaces its field and an omitted flag keeps what the draft has — --to/--cc/--bcc replace that whole recipient kind (an explicit empty value clears it). With no field flags the body opens in $EDITOR as Markdown, unless Markdown would lose part of it; read body_html with draft show and change it with --message-html instead. A scheduled delivery is preserved. A draft scheduled between whole UTC hours, which HEY's API cannot express, is refused as a usage error (exit 1) rather than moved — adjust it in a HEY app first. --from saves no default sender. It answers the draft's id and app_url, its page in HEY.",
 		},
 		Example: `  hey draft edit 12345 --subject "Quarterly planning (v2)"
   hey draft edit 12345 --to maria@example.com --cc finance@example.com
@@ -270,13 +294,9 @@ func (c *draftEditCommand) run(cmd *cobra.Command, args []string) error {
 	case flags.Changed("message"):
 		content.Content = htmlutil.FromMarkdown(c.message)
 	case !fieldFlagged:
-		// No field named: the edit is the body, in $EDITOR, prefilled as Markdown.
-		body, editorErr := editor.Open(htmlutil.ToMarkdown(edit.Content).String())
+		body, editorErr := draftBodyFromEditor(draftID, edit.Content, editor.Open)
 		if editorErr != nil {
-			return apierr.ErrAPI(0, fmt.Sprintf("could not open editor: %v", editorErr))
-		}
-		if body == "" {
-			return apierr.ErrUsage("empty body, aborting — delete the draft with `hey draft delete` instead")
+			return editorErr
 		}
 		content.Content = htmlutil.FromMarkdown(body)
 	}
@@ -291,6 +311,23 @@ func (c *draftEditCommand) run(cmd *cobra.Command, args []string) error {
 		line = fmt.Sprintf("Draft %d updated: %s", draftID, link)
 	}
 	return writeMutationLine(cmd, line, "Draft updated", data)
+}
+
+func draftBodyFromEditor(draftID int64, existing string, open func(string) (string, error)) (string, error) {
+	if !htmlutil.MarkdownIsLossless(existing) {
+		return "", apierr.ErrUsageHint(
+			fmt.Sprintf("draft %d holds an attachment or other markup Markdown cannot carry, so editing it as Markdown would drop it", draftID),
+			fmt.Sprintf("Change its HTML instead: read it with `hey draft show %d --jq '.data.body_html'` and write it back with `hey draft edit %d --message-html '<the changed HTML>'`", draftID, draftID),
+		)
+	}
+	body, err := open(htmlutil.ToMarkdown(existing).String())
+	if err != nil {
+		return "", apierr.ErrAPI(0, fmt.Sprintf("could not open editor: %v", err))
+	}
+	if strings.TrimSpace(body) == "" {
+		return "", apierr.ErrUsage("empty body, aborting — delete the draft with `hey draft delete` instead")
+	}
+	return body, nil
 }
 
 // draftAppURL is where a person opens draft id in HEY, or "" when there is no
