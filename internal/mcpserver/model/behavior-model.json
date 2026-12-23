@@ -179,6 +179,42 @@
       "unsigned": false,
       "untrusted_content": false
     },
+    "CreateAccountDeletion": {
+      "destructive": true,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "max": 0
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "CreateAccountExport": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "max": 0
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "CreateAccountFamilyInvitationAcceptance": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": true,
+      "readonly": false,
+      "retry": {
+        "max": 0
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
     "CreateBoxDesignation": {
       "destructive": false,
       "idempotent": false,
@@ -305,6 +341,30 @@
       "unsigned": false,
       "untrusted_content": true
     },
+    "CreateContactNoteTyping": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "max": 0
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "CreateDevice": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "max": 0
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
     "CreateDirectUpload": {
       "destructive": false,
       "idempotent": false,
@@ -351,6 +411,24 @@
       "destructive": false,
       "idempotent": false,
       "no_redirect": false,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 2,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "CreateIcalFileUpload": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": true,
       "open_world": false,
       "readonly": false,
       "retry": {
@@ -1072,6 +1150,18 @@
       "unsigned": false,
       "untrusted_content": false
     },
+    "DestroyDevice": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "max": 0
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
     "DisableNotificationBell": {
       "destructive": false,
       "idempotent": true,
@@ -1089,6 +1179,42 @@
       },
       "unsigned": false,
       "untrusted_content": false
+    },
+    "DisableTopicNotificationBell": {
+      "destructive": false,
+      "idempotent": true,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "DownloadMessageOriginal": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": true,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": true
     },
     "EmptySpam": {
       "destructive": true,
@@ -1144,6 +1270,42 @@
       "unsigned": false,
       "untrusted_content": false
     },
+    "EnableTopicNotificationBell": {
+      "destructive": false,
+      "idempotent": true,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "EraseScreenedOut": {
+      "destructive": true,
+      "idempotent": true,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 2,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
     "FilePostings": {
       "destructive": false,
       "idempotent": false,
@@ -1180,7 +1342,79 @@
       "unsigned": false,
       "untrusted_content": true
     },
+    "GetAccountExportDownload": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": true,
+      "open_world": false,
+      "readonly": true,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "GetAccountFamily": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": true,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": true
+    },
+    "GetAccountFamilyInvitation": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": true,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": true
+    },
     "GetAccountInvoice": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": true,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "GetAccountPaidStatus": {
       "destructive": false,
       "idempotent": false,
       "no_redirect": false,
@@ -1273,6 +1507,24 @@
       },
       "unsigned": false,
       "untrusted_content": true
+    },
+    "GetBoxGlance": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": true,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
     },
     "GetBoxGroup": {
       "destructive": false,
@@ -1474,6 +1726,24 @@
       "unsigned": false,
       "untrusted_content": true
     },
+    "GetClosedAccount": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": true,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
     "GetCollection": {
       "destructive": false,
       "idempotent": false,
@@ -1535,6 +1805,24 @@
       },
       "unsigned": false,
       "untrusted_content": true
+    },
+    "GetContactImport": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": true,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
     },
     "GetContactNote": {
       "destructive": false,
@@ -1690,6 +1978,9 @@
     },
     "GetJournalEntry": {
       "destructive": false,
+      "empty_on": [
+        204
+      ],
       "idempotent": false,
       "no_redirect": false,
       "open_world": false,
@@ -1725,6 +2016,42 @@
       "untrusted_content": true
     },
     "GetMessage": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": true,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": true
+    },
+    "GetMessageAttachment": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": true,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": true
+    },
+    "GetMessageAttachmentPage": {
       "destructive": false,
       "idempotent": false,
       "no_redirect": false,
@@ -1821,6 +2148,28 @@
       "unsigned": false,
       "untrusted_content": false
     },
+    "GetScreenedOutTopics": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "pagination": {
+        "style": "link",
+        "totalCountHeader": "X-Total-Count"
+      },
+      "readonly": true,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": true
+    },
     "GetSentTopics": {
       "destructive": false,
       "idempotent": false,
@@ -1864,6 +2213,24 @@
       },
       "unsigned": false,
       "untrusted_content": true
+    },
+    "GetStorefrontLocation": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": true,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
     },
     "GetTopic": {
       "destructive": false,
@@ -1940,6 +2307,24 @@
       },
       "unsigned": false,
       "untrusted_content": true
+    },
+    "GetTopicNotificationBell": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": true,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
     },
     "GetTopicPublication": {
       "destructive": false,
@@ -2146,7 +2531,43 @@
       "unsigned": false,
       "untrusted_content": false
     },
+    "ListAccountExports": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": true,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
     "ListAddressableContacts": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": true,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": true
+    },
+    "ListAttendableContacts": {
       "destructive": false,
       "idempotent": false,
       "no_redirect": false,
@@ -2319,6 +2740,69 @@
       "unsigned": false,
       "untrusted_content": false
     },
+    "ListContactAttachments": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "pagination": {
+        "style": "link"
+      },
+      "readonly": true,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": true
+    },
+    "ListContactEmailsFrom": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "pagination": {
+        "style": "link"
+      },
+      "readonly": true,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": true
+    },
+    "ListContactEmailsTo": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "pagination": {
+        "style": "link"
+      },
+      "readonly": true,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": true
+    },
     "ListContactGroupContacts": {
       "destructive": false,
       "idempotent": false,
@@ -2383,6 +2867,27 @@
       "unsigned": false,
       "untrusted_content": true
     },
+    "ListDomainAttachments": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "pagination": {
+        "style": "link"
+      },
+      "readonly": true,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": true
+    },
     "ListDrafts": {
       "destructive": false,
       "idempotent": false,
@@ -2391,6 +2896,27 @@
       "pagination": {
         "style": "link",
         "totalCountHeader": "X-Total-Count"
+      },
+      "readonly": true,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": true
+    },
+    "ListEntryIcalEvents": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "pagination": {
+        "style": "link"
       },
       "readonly": true,
       "retry": {
@@ -2446,6 +2972,24 @@
       },
       "unsigned": false,
       "untrusted_content": false
+    },
+    "ListMessageAttachments": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": true,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 3,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": true
     },
     "ListNotificationBells": {
       "destructive": false,
@@ -2747,6 +3291,18 @@
       "unsigned": false,
       "untrusted_content": false
     },
+    "MergeContacts": {
+      "destructive": true,
+      "idempotent": false,
+      "no_redirect": true,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "max": 0
+      },
+      "unsigned": false,
+      "untrusted_content": true
+    },
     "MovePostings": {
       "destructive": false,
       "idempotent": false,
@@ -2915,6 +3471,24 @@
       "unsigned": false,
       "untrusted_content": false
     },
+    "RecordBoxGlance": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 2,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
     "RemovePostingsFromBoxGroup": {
       "destructive": false,
       "idempotent": true,
@@ -2952,6 +3526,24 @@
       "untrusted_content": false
     },
     "ReplyToCalendarEvent": {
+      "destructive": true,
+      "idempotent": false,
+      "no_redirect": true,
+      "open_world": true,
+      "readonly": false,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 2,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "ReplyToEntryIcalEvent": {
       "destructive": true,
       "idempotent": false,
       "no_redirect": true,
@@ -3089,6 +3681,18 @@
       "unsigned": false,
       "untrusted_content": false
     },
+    "SendEntryAgain": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": true,
+      "readonly": false,
+      "retry": {
+        "max": 0
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
     "StartTimeTrack": {
       "destructive": false,
       "idempotent": false,
@@ -3111,6 +3715,24 @@
       "destructive": false,
       "idempotent": false,
       "no_redirect": false,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "backoff": "exponential",
+        "base_delay_ms": 1000,
+        "max": 2,
+        "retry_on": [
+          429,
+          503
+        ]
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
+    "SyncEntryIcalEvent": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": true,
       "open_world": false,
       "readonly": false,
       "retry": {
@@ -3536,6 +4158,18 @@
       "unsigned": false,
       "untrusted_content": false
     },
+    "UpdateDevice": {
+      "destructive": false,
+      "idempotent": false,
+      "no_redirect": false,
+      "open_world": false,
+      "readonly": false,
+      "retry": {
+        "max": 0
+      },
+      "unsigned": false,
+      "untrusted_content": false
+    },
     "UpdateFirstWeekDay": {
       "destructive": false,
       "idempotent": true,
@@ -3854,11 +4488,67 @@
         "redact": true
       }
     ],
+    "EntryIcalEvent": [
+      {
+        "bearer": false,
+        "category": "pii",
+        "path": "$.sender_email_address",
+        "redact": true
+      }
+    ],
+    "FamilyInvitationOrganizer": [
+      {
+        "bearer": false,
+        "category": "pii",
+        "path": "$.email_address",
+        "redact": true
+      }
+    ],
+    "FamilyRelation": [
+      {
+        "bearer": false,
+        "category": "pii",
+        "path": "$.email_address",
+        "redact": true
+      }
+    ],
+    "GetAccountExportDownloadOutput": [
+      {
+        "bearer": true,
+        "category": "credential",
+        "path": "$.url",
+        "redact": true
+      }
+    ],
     "GetAccountInvoiceOutput": [
       {
         "bearer": true,
         "category": "credential",
         "path": "$.url",
+        "redact": true
+      }
+    ],
+    "GetStorefrontLocationOutput": [
+      {
+        "bearer": true,
+        "category": "credential",
+        "path": "$.url",
+        "redact": true
+      }
+    ],
+    "IcalEventAttendee": [
+      {
+        "bearer": false,
+        "category": "pii",
+        "path": "$.email_address",
+        "redact": true
+      }
+    ],
+    "IcalEventOrganizer": [
+      {
+        "bearer": false,
+        "category": "pii",
+        "path": "$.email_address",
         "redact": true
       }
     ],
