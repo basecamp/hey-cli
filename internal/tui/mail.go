@@ -210,6 +210,7 @@ type postingActionDoneMsg struct {
 	effect          postingActionEffect
 	destinationKind string // the box kind a move filed into, empty for every other action
 	filingSeq       uint64 // which open-thread filing dispatched the move, zero for a list row's
+	threadRequestID uint64 // the thread read that dispatched the action
 	seen            bool   // the action was taken on the Previously Seen screen
 	err             error
 }
@@ -800,6 +801,11 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 
 	case postingActionDoneMsg:
 		v.finishMutation()
+		if msg.err == nil && msg.effect == postingActionUnseen && msg.filingSeq != 0 &&
+			msg.filingSeq == v.threadFilingSeq && v.inThread &&
+			msg.postingID == v.threadPosting.ID && msg.threadRequestID == v.requests.id {
+			return tea.Batch(notify(msg.action), v.returnToImbox()), true
+		}
 		// A move of the open thread leaves it on screen in its new box, so later
 		// filing keys measure against where it landed, not where it was opened —
 		// and only the latest dispatched filing gets to say where that is.
@@ -2803,6 +2809,22 @@ func (v *mailView) imboxIndex() int {
 	return -1
 }
 
+// Marking the open thread unseen puts it away and returns to the Imbox. Read
+// it afresh, including when the thread came from search or Previously Seen.
+func (v *mailView) returnToImbox() tea.Cmd {
+	index := v.imboxIndex()
+	if index < 0 {
+		v.ExitThread()
+		return nil
+	}
+	v.liveRequestID++
+	if index != v.boxIndex {
+		return v.switchBox(index)
+	}
+	v.closeOverlays()
+	return v.reloadPostings()
+}
+
 const unfileableThreadNotice = "Can't file this thread from here"
 
 // fileOpenThread files the thread on screen the way the same key files it on the
@@ -2831,10 +2853,12 @@ func (v *mailView) fileOpenThread(key string) tea.Cmd {
 	// records where the thread landed.
 	v.threadFilingSeq++
 	seq := v.threadFilingSeq
+	requestID := v.requests.id
 	return func() tea.Msg {
 		msg := move()
 		if done, ok := msg.(postingActionDoneMsg); ok {
 			done.filingSeq = seq
+			done.threadRequestID = requestID
 			return done
 		}
 		return msg
