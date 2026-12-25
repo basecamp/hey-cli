@@ -79,6 +79,31 @@ func TestFromMarkdown(t *testing.T) {
 			want: "<h1>Agenda</h1>\n<ul>\n<li>budget</li>\n<li>hiring</li>\n</ul>",
 		},
 		{
+			name: "ordered list starting at one stays a list",
+			md:   "1. first\n2. second",
+			want: "<ol>\n<li>first</li>\n<li>second</li>\n</ol>",
+		},
+		{
+			name: "line starting with a European date stays a paragraph",
+			md:   "Hello,\n\n26. 11. 2026 I ordered four domains.\n\nThanks",
+			want: "<p>Hello,</p>\n<p>26. 11. 2026 I ordered four domains.</p>\n<p>Thanks</p>",
+		},
+		{
+			name: "continued numbering after a paragraph stays text",
+			md:   "4. fourth\n5. fifth",
+			want: "<p>4. fourth<br>5. fifth</p>",
+		},
+		{
+			name: "zero-based numbered line stays text",
+			md:   "0. zero",
+			want: "<p>0. zero</p>",
+		},
+		{
+			name: "date inside a bullet item does not become a nested ordered list",
+			md:   "- 26. 11. 2026 ordered four domains",
+			want: "<ul>\n<li>26. 11. 2026 ordered four domains</li>\n</ul>",
+		},
+		{
 			name: "links keep their destinations",
 			md:   "[HEY](https://hey.com) and <https://example.com>",
 			want: `<p><a href="https://hey.com">HEY</a> and <a href="https://example.com">https://example.com</a></p>`,
