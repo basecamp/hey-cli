@@ -39,7 +39,7 @@ func newMCPCommand() *mcpCommand {
 		Use:   "mcp",
 		Short: "Serve HEY to MCP clients over stdio",
 		Long: "Run an MCP (Model Context Protocol) server on stdin/stdout, serving HEY mail,\n" +
-			"contacts, and todos as tools.\n\n" +
+			"contacts, todos, and calendar (time tracks, habits, journal) as tools.\n\n" +
 			"hey mcp has its own sign-in, separate from the CLI's: run `hey auth login --mcp`\n" +
 			"first. It signs in as \"HEY MCP (local)\", which can read, write and send but\n" +
 			"can't reach settings, forwarding, trash or HEY World, and shows in HEY's Connected\n" +
