@@ -115,35 +115,44 @@ func FromMarkdown(md string) string {
 	return strings.TrimSpace(buf.String())
 }
 
-// blankLineInEditor is a blank line in HEY's draft editor and nothing anywhere else.
-// HEY turns a paragraph holding only whitespace into <div><br></div> when it opens a
-// draft; in sent mail the same paragraph has no height and its margins collapse, so the
-// next paragraph's own margin stays the only gap. Writing <div><br></div> here instead
-// would add a second gap to every message sent without passing through the editor.
-const blankLineInEditor = "<p> </p>"
-
 // MessageFromMarkdown converts Markdown to HTML for a mail body, keeping the blank line
-// between a list and the paragraph after it when HEY opens the draft in its editor. Notes
-// and journal entries use FromMarkdown so they can round-trip through the editor.
+// between a list and the paragraph after it when HEY opens the draft in its editor.
+//
+// The blank line is a paragraph holding only a space. HEY turns that into <div><br></div>
+// when it serves a body for editing. In mail sent as it is, the paragraph has no height
+// and its margins collapse, so the next paragraph's own margin stays the only gap; a
+// <div><br></div> written here would double it. The mail's plain-text part does gain a
+// second empty line there.
+//
+// Notes and journal entries use FromMarkdown: MarkdownIsLossless compares them with what
+// it writes, and would refuse a body holding a blank line it does not.
 func MessageFromMarkdown(md string) string {
 	source := []byte(md)
 	doc := fromMarkdown.Parser().Parse(text.NewReader(source))
 	for block := doc.FirstChild(); block != nil; block = block.NextSibling() {
-		prev := block.PreviousSibling()
+		prev := previousShownBlock(block)
 		if block.Kind() != ast.KindParagraph || prev == nil || prev.Kind() != ast.KindList || endsInItsOwnGap(prev) {
 			continue
 		}
-		space := ast.NewString([]byte(blankLineInEditor))
-		space.SetCode(true)
-		line := ast.NewTextBlock()
-		line.AppendChild(line, space)
-		doc.InsertBefore(doc, block, line)
+		blank := ast.NewParagraph()
+		blank.AppendChild(blank, ast.NewString([]byte(" ")))
+		doc.InsertBefore(doc, block, blank)
 	}
 	var buf bytes.Buffer
 	if err := fromMarkdown.Renderer().Render(&buf, source, doc); err != nil {
 		return textAsHTML(md)
 	}
 	return strings.TrimSpace(buf.String())
+}
+
+// previousShownBlock is the block before this one, past any link reference definitions,
+// which stay in the document and show nothing.
+func previousShownBlock(block ast.Node) ast.Node {
+	prev := block.PreviousSibling()
+	for prev != nil && prev.Kind() == ast.KindLinkReferenceDefinition {
+		prev = prev.PreviousSibling()
+	}
+	return prev
 }
 
 // endsInItsOwnGap reports whether a list's last item ends in something HEY's editor

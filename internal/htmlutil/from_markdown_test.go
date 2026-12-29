@@ -181,6 +181,11 @@ func TestMessageFromMarkdown(t *testing.T) {
 			want: "<ul>\n<li>\n<p>Planning</p>\n</li>\n<li>\n<p>Shipping</p>\n<ul>\n<li>Review</li>\n</ul>\n</li>\n</ul>\n<p> </p>\n<p>Next week.</p>",
 		},
 		{
+			name: "a link definition between the list and the paragraph shows nothing",
+			md:   "- Planning\n\n[plan]: https://example.com/plan\n\nNext week, see [plan].",
+			want: "<ul>\n<li>Planning</li>\n</ul>\n<p> </p>\n<p>Next week, see <a href=\"https://example.com/plan\">plan</a>.</p>",
+		},
+		{
 			name: "a list at the end gets no trailing space",
 			md:   "- Review the plans",
 			want: "<ul>\n<li>Review the plans</li>\n</ul>",
