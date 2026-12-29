@@ -124,8 +124,10 @@ Most of those keep working while you are reading a thread, the way the web app's
 toolbar stays live: `r`, `f`, `v`, `b`, `u`, `i`, `l`, `a`, `d`, `p` and `t` all act on
 the thread on screen rather than on the list behind it. Filing a thread leaves it open in
 the box it landed in, so the next key files it on from there; `t` closes it, because a
-trashed thread is not somewhere you file out of. Where you opened the thread from does
-not come into it: a bundle, a contact's threads, a label and a search all work, because
+trashed thread is not somewhere you file out of. After `u` successfully marks the thread
+unseen, it closes and returns to a refreshed Imbox; a failed request leaves it open.
+Where you opened the thread from does not come into it: a bundle, a contact's threads,
+a label and a search all work, because
 every thread carries the box it is in and files out of that one rather than out of the
 list you found it through. Filing takes the row out of the list you were reading. Only a
 thread opened by its id has no row behind it, and says so instead.
