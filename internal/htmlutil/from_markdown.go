@@ -8,8 +8,10 @@ import (
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
+	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/renderer"
 	htmlrenderer "github.com/yuin/goldmark/renderer/html"
+	"github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
 )
 
@@ -17,6 +19,7 @@ import (
 // Hard wraps keep a message breaking where it was typed, and raw HTML passes
 // through because the author could send it verbatim without this conversion.
 var fromMarkdown = goldmark.New(
+	goldmark.WithParser(newTrixParser()),
 	goldmark.WithExtensions(extension.Strikethrough),
 	goldmark.WithRendererOptions(
 		htmlrenderer.WithHardWraps(),
@@ -27,6 +30,36 @@ var fromMarkdown = goldmark.New(
 		),
 	),
 )
+
+// trixListParser wraps Goldmark's list parser so ordered lists only open when they
+// start at 1. HEY's editor drops the start attribute from <ol>, so parsing a line like
+// "26. 11. 2026 ..." or "4. ..." as an ordered list would lose the author's numbers.
+type trixListParser struct {
+	parser.BlockParser
+}
+
+func (p *trixListParser) Open(parent ast.Node, reader text.Reader, pc parser.Context) (ast.Node, parser.State) {
+	node, state := p.BlockParser.Open(parent, reader, pc)
+	if list, ok := node.(*ast.List); ok && list.IsOrdered() && list.Start != 1 {
+		return nil, parser.NoChildren
+	}
+	return node, state
+}
+
+func newTrixParser() parser.Parser {
+	blocks := parser.DefaultBlockParsers()
+	listParser := parser.NewListParser()
+	for i, bp := range blocks {
+		if bp.Value == listParser {
+			blocks[i].Value = &trixListParser{BlockParser: listParser}
+		}
+	}
+	return parser.NewParser(
+		parser.WithBlockParsers(blocks...),
+		parser.WithInlineParsers(parser.DefaultInlineParsers()...),
+		parser.WithParagraphTransformers(parser.DefaultParagraphTransformers()...),
+	)
+}
 
 // trixTextRenderer writes line breaks without formatting whitespace after them, so the
 // next line starts with exactly the text the author wrote. Goldmark's default renderer
