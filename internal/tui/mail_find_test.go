@@ -448,3 +448,14 @@ func TestThreadFindResynchronizesLinksWhenResizeChangesResults(t *testing.T) {
 		})
 	}
 }
+
+func TestThreadFindKeepsBubbleShortcutAsQueryText(t *testing.T) {
+	m := bodyFindModel(t)
+	for _, key := range []string{"/", "w", "W"} {
+		updated, _ := m.Update(keyPress(key))
+		m = updated.(model)
+	}
+	if m.mailView.modal != nil || m.mailView.bodyFind.input.Value() != "wW" {
+		t.Fatal("Bubble Up shortcut interrupted find input")
+	}
+}
