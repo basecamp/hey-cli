@@ -144,6 +144,54 @@ func TestFromMarkdown(t *testing.T) {
 	}
 }
 
+func TestMessageFromMarkdown(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		md   string
+		want string
+	}{
+		{
+			name: "a paragraph after a numbered list starts a blank line below it",
+			md:   "1. Book the room\n2. Send invitations\n\nSee you Friday.",
+			want: "<ol>\n<li>Book the room</li>\n<li>Send invitations</li>\n</ol>\n<div><br></div>\n<p>See you Friday.</p>",
+		},
+		{
+			name: "only the outer list gets a blank line",
+			md:   "- Planning\n  - Review\n  - Budget\n- Shipping\n\nNext week.",
+			want: "<ul>\n<li>Planning\n<ul>\n<li>Review</li>\n<li>Budget</li>\n</ul>\n</li>\n<li>Shipping</li>\n</ul>\n<div><br></div>\n<p>Next week.</p>",
+		},
+		{
+			name: "a quoted list keeps its original spacing",
+			md:   "> - Planning\n>\n> Next week.",
+			want: "<blockquote>\n<ul>\n<li>Planning</li>\n</ul>\n<p>Next week.</p>\n</blockquote>",
+		},
+		{
+			name: "a list at the end gets no trailing space",
+			md:   "- Review the plans",
+			want: "<ul>\n<li>Review the plans</li>\n</ul>",
+		},
+		{
+			name: "raw HTML passes through",
+			md:   "<ol><li>Book the room</li></ol>\n<p>See you Friday.</p>",
+			want: "<ol><li>Book the room</li></ol>\n<p>See you Friday.</p>",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := MessageFromMarkdown(tt.md); got != tt.want {
+				t.Errorf("MessageFromMarkdown(%q) = %q, want %q", tt.md, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestEditingADraftKeepsOneBlankLineAfterTheList(t *testing.T) {
+	const draft = "<ul><li>Call Jane</li></ul><div><br></div><div>See you Friday.</div>"
+	const want = "<ul>\n<li>Call Jane</li>\n</ul>\n<div><br></div>\n<p>See you Friday.</p>"
+	if got := MessageFromMarkdown(ToMarkdown(draft).String()); got != want {
+		t.Errorf("edited draft = %q, want %q", got, want)
+	}
+}
+
 func TestMarkdownHardBreakRoundTripKeepsItsMeaningWithoutHTMLWhitespace(t *testing.T) {
 	const source = "AAA.\nBBB.\n\nCCC."
 	const body = "<p>AAA.<br>BBB.</p>\n<p>CCC.</p>"

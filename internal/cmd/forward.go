@@ -133,7 +133,7 @@ func (c *forwardCommand) run(cmd *cobra.Command, args []string) error {
 	}
 	note := c.messageHTML
 	if note == "" {
-		note = htmlutil.FromMarkdown(c.message)
+		note = htmlutil.MessageFromMarkdown(c.message)
 	}
 	content := htmlutil.PrependHTML(forwarded, note)
 	attachments := htmlutil.FileAttachmentNames(content)

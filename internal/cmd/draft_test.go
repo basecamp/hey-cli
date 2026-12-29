@@ -83,6 +83,20 @@ func TestComposeDraftSavesInsteadOfSending(t *testing.T) {
 	}
 }
 
+func TestComposeDraftKeepsTheBlankLineAfterAList(t *testing.T) {
+	var writes []draftWrite
+	_, err := runJSONCommand(t, draftLifecycleServer(t, draftEditJSON, &writes),
+		"compose", "--subject", "Friday planning", "-m", "1. Book the room\n2. Send invitations\n\nSee you Friday.", "--draft")
+	if err != nil {
+		t.Fatalf("compose --draft: %v", err)
+	}
+
+	want := "<ol>\n<li>Book the room</li>\n<li>Send invitations</li>\n</ol>\n<div><br></div>\n<p>See you Friday.</p>"
+	if got := sentContent(t, writes); got != want {
+		t.Errorf("draft content = %q, want %q", got, want)
+	}
+}
+
 func TestComposeDraftStartsEveryWrappedLineFlush(t *testing.T) {
 	var writes []draftWrite
 	_, err := runJSONCommand(t, draftLifecycleServer(t, draftEditJSON, &writes),

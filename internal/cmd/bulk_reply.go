@@ -167,7 +167,7 @@ func (c *bulkReplySendCommand) run(cmd *cobra.Command, args []string) error {
 		if readErr != nil {
 			return readErr
 		}
-		message = htmlutil.FromMarkdown(markdownMessage)
+		message = htmlutil.MessageFromMarkdown(markdownMessage)
 	}
 	attachments, err := prepareAttachments(c.attachments)
 	if err != nil {

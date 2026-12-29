@@ -10,6 +10,7 @@ import (
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/renderer"
 	htmlrenderer "github.com/yuin/goldmark/renderer/html"
+	"github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
 )
 
@@ -104,11 +105,36 @@ func (r *trixCodeBlockRenderer) renderFencedCodeBlock(w util.BufWriter, source [
 	return ast.WalkContinue, nil
 }
 
-// FromMarkdown converts Markdown the user wrote into HTML for one of HEY's
-// rich-text fields: a message body, a journal entry, a contact note, a snippet.
+// FromMarkdown converts Markdown to HTML for a journal entry, contact note or
+// other rich-text field. For a mail body, use MessageFromMarkdown.
 func FromMarkdown(md string) string {
 	var buf bytes.Buffer
 	if err := fromMarkdown.Convert([]byte(md), &buf); err != nil {
+		return textAsHTML(md)
+	}
+	return strings.TrimSpace(buf.String())
+}
+
+// MessageFromMarkdown preserves a blank line after a list in mail. Notes and
+// journal entries use FromMarkdown so they can round-trip through the editor.
+func MessageFromMarkdown(md string) string {
+	source := []byte(md)
+	doc := fromMarkdown.Parser().Parse(text.NewReader(source))
+	// Trix drops the margin after a list. Give the following paragraph
+	// the same empty line the editor creates on Enter.
+	for block := doc.FirstChild(); block != nil; block = block.NextSibling() {
+		prev := block.PreviousSibling()
+		if block.Kind() != ast.KindParagraph || prev == nil || prev.Kind() != ast.KindList {
+			continue
+		}
+		space := ast.NewString([]byte("<div><br></div>"))
+		space.SetCode(true)
+		line := ast.NewTextBlock()
+		line.AppendChild(line, space)
+		doc.InsertBefore(doc, block, line)
+	}
+	var buf bytes.Buffer
+	if err := fromMarkdown.Renderer().Render(&buf, source, doc); err != nil {
 		return textAsHTML(md)
 	}
 	return strings.TrimSpace(buf.String())

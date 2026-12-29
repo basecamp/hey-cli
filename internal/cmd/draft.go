@@ -268,7 +268,7 @@ func (c *draftEditCommand) run(cmd *cobra.Command, args []string) error {
 	case flags.Changed("message-html"):
 		content.Content = c.messageHTML
 	case flags.Changed("message"):
-		content.Content = htmlutil.FromMarkdown(c.message)
+		content.Content = htmlutil.MessageFromMarkdown(c.message)
 	case !fieldFlagged:
 		// No field named: the edit is the body, in $EDITOR, prefilled as Markdown.
 		body, editorErr := editor.Open(htmlutil.ToMarkdown(edit.Content).String())
@@ -278,7 +278,7 @@ func (c *draftEditCommand) run(cmd *cobra.Command, args []string) error {
 		if body == "" {
 			return apierr.ErrUsage("empty body, aborting — delete the draft with `hey draft delete` instead")
 		}
-		content.Content = htmlutil.FromMarkdown(body)
+		content.Content = htmlutil.MessageFromMarkdown(body)
 	}
 
 	if err := editClient.Messages().UpdateDraft(ctx, draftID, content); err != nil {
