@@ -115,19 +115,25 @@ func FromMarkdown(md string) string {
 	return strings.TrimSpace(buf.String())
 }
 
-// MessageFromMarkdown preserves a blank line after a list in mail. Notes and
-// journal entries use FromMarkdown so they can round-trip through the editor.
+// blankLineInEditor is a blank line in HEY's draft editor and nothing anywhere else.
+// HEY turns a paragraph holding only whitespace into <div><br></div> when it opens a
+// draft; in sent mail the same paragraph has no height and its margins collapse, so the
+// next paragraph's own margin stays the only gap. Writing <div><br></div> here instead
+// would add a second gap to every message sent without passing through the editor.
+const blankLineInEditor = "<p> </p>"
+
+// MessageFromMarkdown converts Markdown to HTML for a mail body, keeping the blank line
+// between a list and the paragraph after it when HEY opens the draft in its editor. Notes
+// and journal entries use FromMarkdown so they can round-trip through the editor.
 func MessageFromMarkdown(md string) string {
 	source := []byte(md)
 	doc := fromMarkdown.Parser().Parse(text.NewReader(source))
-	// Trix drops the margin after a list. Give the following paragraph
-	// the same empty line the editor creates on Enter.
 	for block := doc.FirstChild(); block != nil; block = block.NextSibling() {
 		prev := block.PreviousSibling()
-		if block.Kind() != ast.KindParagraph || prev == nil || prev.Kind() != ast.KindList {
+		if block.Kind() != ast.KindParagraph || prev == nil || prev.Kind() != ast.KindList || endsInItsOwnGap(prev) {
 			continue
 		}
-		space := ast.NewString([]byte("<div><br></div>"))
+		space := ast.NewString([]byte(blankLineInEditor))
 		space.SetCode(true)
 		line := ast.NewTextBlock()
 		line.AppendChild(line, space)
@@ -138,6 +144,23 @@ func MessageFromMarkdown(md string) string {
 		return textAsHTML(md)
 	}
 	return strings.TrimSpace(buf.String())
+}
+
+// endsInItsOwnGap reports whether a list's last item ends in something HEY's editor
+// already shows a gap after: a paragraph, as in a list with blank lines between its
+// items, or a code block.
+func endsInItsOwnGap(node ast.Node) bool {
+	for node != nil {
+		switch node.Kind() {
+		case ast.KindList, ast.KindListItem, ast.KindBlockquote:
+			node = node.LastChild()
+		case ast.KindParagraph, ast.KindFencedCodeBlock, ast.KindCodeBlock:
+			return true
+		default:
+			return false
+		}
+	}
+	return false
 }
 
 func textAsHTML(text string) string {

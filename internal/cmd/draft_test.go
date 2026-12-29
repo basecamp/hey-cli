@@ -91,7 +91,7 @@ func TestComposeDraftKeepsTheBlankLineAfterAList(t *testing.T) {
 		t.Fatalf("compose --draft: %v", err)
 	}
 
-	want := "<ol>\n<li>Book the room</li>\n<li>Send invitations</li>\n</ol>\n<div><br></div>\n<p>See you Friday.</p>"
+	want := "<ol>\n<li>Book the room</li>\n<li>Send invitations</li>\n</ol>\n<p> </p>\n<p>See you Friday.</p>"
 	if got := sentContent(t, writes); got != want {
 		t.Errorf("draft content = %q, want %q", got, want)
 	}

@@ -153,17 +153,32 @@ func TestMessageFromMarkdown(t *testing.T) {
 		{
 			name: "a paragraph after a numbered list starts a blank line below it",
 			md:   "1. Book the room\n2. Send invitations\n\nSee you Friday.",
-			want: "<ol>\n<li>Book the room</li>\n<li>Send invitations</li>\n</ol>\n<div><br></div>\n<p>See you Friday.</p>",
+			want: "<ol>\n<li>Book the room</li>\n<li>Send invitations</li>\n</ol>\n<p> </p>\n<p>See you Friday.</p>",
 		},
 		{
 			name: "only the outer list gets a blank line",
 			md:   "- Planning\n  - Review\n  - Budget\n- Shipping\n\nNext week.",
-			want: "<ul>\n<li>Planning\n<ul>\n<li>Review</li>\n<li>Budget</li>\n</ul>\n</li>\n<li>Shipping</li>\n</ul>\n<div><br></div>\n<p>Next week.</p>",
+			want: "<ul>\n<li>Planning\n<ul>\n<li>Review</li>\n<li>Budget</li>\n</ul>\n</li>\n<li>Shipping</li>\n</ul>\n<p> </p>\n<p>Next week.</p>",
 		},
 		{
 			name: "a quoted list keeps its original spacing",
 			md:   "> - Planning\n>\n> Next week.",
 			want: "<blockquote>\n<ul>\n<li>Planning</li>\n</ul>\n<p>Next week.</p>\n</blockquote>",
+		},
+		{
+			name: "a list with blank lines between its items already ends in one",
+			md:   "- Planning\n\n- Shipping\n\nNext week.",
+			want: "<ul>\n<li>\n<p>Planning</p>\n</li>\n<li>\n<p>Shipping</p>\n</li>\n</ul>\n<p>Next week.</p>",
+		},
+		{
+			name: "a list ending in a code block keeps the gap the block has",
+			md:   "- Run this:\n  ```\n  make build\n  ```\n\nNext week.",
+			want: "<ul>\n<li>Run this:\n<pre><code>make build\n</code></pre>\n</li>\n</ul>\n<p>Next week.</p>",
+		},
+		{
+			name: "a spaced list ending in a compact one gets a blank line",
+			md:   "- Planning\n\n- Shipping\n  - Review\n\nNext week.",
+			want: "<ul>\n<li>\n<p>Planning</p>\n</li>\n<li>\n<p>Shipping</p>\n<ul>\n<li>Review</li>\n</ul>\n</li>\n</ul>\n<p> </p>\n<p>Next week.</p>",
 		},
 		{
 			name: "a list at the end gets no trailing space",
@@ -186,7 +201,7 @@ func TestMessageFromMarkdown(t *testing.T) {
 
 func TestEditingADraftKeepsOneBlankLineAfterTheList(t *testing.T) {
 	const draft = "<ul><li>Call Jane</li></ul><div><br></div><div>See you Friday.</div>"
-	const want = "<ul>\n<li>Call Jane</li>\n</ul>\n<div><br></div>\n<p>See you Friday.</p>"
+	const want = "<ul>\n<li>Call Jane</li>\n</ul>\n<p> </p>\n<p>See you Friday.</p>"
 	if got := MessageFromMarkdown(ToMarkdown(draft).String()); got != want {
 		t.Errorf("edited draft = %q, want %q", got, want)
 	}
