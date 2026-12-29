@@ -10,6 +10,7 @@ import (
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/renderer"
 	htmlrenderer "github.com/yuin/goldmark/renderer/html"
+	"github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
 )
 
@@ -104,14 +105,71 @@ func (r *trixCodeBlockRenderer) renderFencedCodeBlock(w util.BufWriter, source [
 	return ast.WalkContinue, nil
 }
 
-// FromMarkdown converts Markdown the user wrote into HTML for one of HEY's
-// rich-text fields: a message body, a journal entry, a contact note, a snippet.
+// FromMarkdown converts Markdown to HTML for a journal entry, contact note or
+// other rich-text field. For a mail body, use MessageFromMarkdown.
 func FromMarkdown(md string) string {
 	var buf bytes.Buffer
 	if err := fromMarkdown.Convert([]byte(md), &buf); err != nil {
 		return textAsHTML(md)
 	}
 	return strings.TrimSpace(buf.String())
+}
+
+// MessageFromMarkdown converts Markdown to HTML for a mail body, keeping the blank line
+// between a list and the paragraph after it when HEY opens the draft in its editor.
+//
+// The blank line is a paragraph holding only a space. HEY turns that into <div><br></div>
+// when it serves a body for editing. In mail sent as it is, the paragraph has no height
+// and its margins collapse, so the next paragraph's own margin stays the only gap; a
+// <div><br></div> written here would double it. The mail's plain-text part does gain a
+// second empty line there.
+//
+// Notes and journal entries use FromMarkdown: MarkdownIsLossless compares them with what
+// it writes, and would refuse a body holding a blank line it does not.
+func MessageFromMarkdown(md string) string {
+	source := []byte(md)
+	doc := fromMarkdown.Parser().Parse(text.NewReader(source))
+	for block := doc.FirstChild(); block != nil; block = block.NextSibling() {
+		prev := previousShownBlock(block)
+		if block.Kind() != ast.KindParagraph || prev == nil || prev.Kind() != ast.KindList || endsInItsOwnGap(prev) {
+			continue
+		}
+		blank := ast.NewParagraph()
+		blank.AppendChild(blank, ast.NewString([]byte(" ")))
+		doc.InsertBefore(doc, block, blank)
+	}
+	var buf bytes.Buffer
+	if err := fromMarkdown.Renderer().Render(&buf, source, doc); err != nil {
+		return textAsHTML(md)
+	}
+	return strings.TrimSpace(buf.String())
+}
+
+// previousShownBlock is the block before this one, past any link reference definitions,
+// which stay in the document and show nothing.
+func previousShownBlock(block ast.Node) ast.Node {
+	prev := block.PreviousSibling()
+	for prev != nil && prev.Kind() == ast.KindLinkReferenceDefinition {
+		prev = prev.PreviousSibling()
+	}
+	return prev
+}
+
+// endsInItsOwnGap reports whether a list's last item ends in something HEY's editor
+// already shows a gap after: a paragraph, as in a list with blank lines between its
+// items, or a code block.
+func endsInItsOwnGap(node ast.Node) bool {
+	for node != nil {
+		switch node.Kind() {
+		case ast.KindList, ast.KindListItem, ast.KindBlockquote:
+			node = node.LastChild()
+		case ast.KindParagraph, ast.KindFencedCodeBlock, ast.KindCodeBlock:
+			return true
+		default:
+			return false
+		}
+	}
+	return false
 }
 
 func textAsHTML(text string) string {

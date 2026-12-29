@@ -260,9 +260,9 @@ func (f *composeForm) values() (to, cc, bcc []string, subject, body string) {
 	}
 	body = strings.TrimSpace(f.body.Value())
 	if f.mode == composeForward {
-		body = htmlutil.PrependHTML(f.forwardedContent, htmlutil.FromMarkdown(body))
+		body = htmlutil.PrependHTML(f.forwardedContent, htmlutil.MessageFromMarkdown(body))
 	} else if body != "" {
-		body = htmlutil.FromMarkdown(body)
+		body = htmlutil.MessageFromMarkdown(body)
 	}
 	return
 }

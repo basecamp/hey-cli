@@ -790,10 +790,10 @@ func TestComposeMarkdownRendersLiveInTheEditor(t *testing.T) {
 
 func TestComposeBodyIsMarkdown(t *testing.T) {
 	f := newComposeForm(composeNew, styles{})
-	f.body.SetValue("**Bold** move\nsee the list:\n\n- budget\n- hiring")
+	f.body.SetValue("**Bold** move\nsee the list:\n\n- budget\n- hiring\n\nLet's discuss on Friday.")
 
 	_, _, _, _, body := f.values()
-	want := "<p><strong>Bold</strong> move<br>see the list:</p>\n<ul>\n<li>budget</li>\n<li>hiring</li>\n</ul>"
+	want := "<p><strong>Bold</strong> move<br>see the list:</p>\n<ul>\n<li>budget</li>\n<li>hiring</li>\n</ul>\n<p> </p>\n<p>Let's discuss on Friday.</p>"
 	if body != want {
 		t.Errorf("body = %q, want %q", body, want)
 	}
@@ -802,10 +802,10 @@ func TestComposeBodyIsMarkdown(t *testing.T) {
 func TestForwardNoteIsMarkdown(t *testing.T) {
 	f := newComposeForm(composeForward, styles{})
 	f.forwardedContent = "<div>Quoted message</div>"
-	f.body.SetValue("For **your** review")
+	f.body.SetValue("For **your** review:\n\n- budget\n- hiring\n\nLet's discuss on Friday.")
 
 	_, _, _, _, body := f.values()
-	want := "<p>For <strong>your</strong> review</p><br><div>Quoted message</div>"
+	want := "<p>For <strong>your</strong> review:</p>\n<ul>\n<li>budget</li>\n<li>hiring</li>\n</ul>\n<p> </p>\n<p>Let's discuss on Friday.</p><br><div>Quoted message</div>"
 	if body != want {
 		t.Errorf("body = %q, want %q", body, want)
 	}

@@ -170,7 +170,7 @@ func (c *composeCommand) run(cmd *cobra.Command, args []string) error {
 				return apierr.ErrUsage("empty message, aborting")
 			}
 		}
-		message = htmlutil.FromMarkdown(markdownMessage)
+		message = htmlutil.MessageFromMarkdown(markdownMessage)
 	}
 
 	if target != nil {

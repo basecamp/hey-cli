@@ -286,7 +286,7 @@ func TestTUIBulkReplyReviewsThenSendsAndOffersUndo(t *testing.T) {
 	if bulkReplyModal(view) == nil || !bulkReplyModal(view).composing {
 		t.Fatal("preview should advance to the editor")
 	}
-	typeText(view, "Thanks everyone")
+	bulkReplyModal(view).body.SetValue("- budget\n- hiring\n\nThanks everyone")
 	cmd := view.HandleContentKey(ctrlS())
 	if cmd == nil || !bulkReplyModal(view).sending {
 		t.Fatal("ctrl+s should submit the bulk reply")
@@ -323,7 +323,7 @@ func TestTUIBulkReplyReviewsThenSendsAndOffersUndo(t *testing.T) {
 	if len(request.EntryIDs) != 2 || request.EntryIDs[0] != 501 || request.EntryIDs[1] != 502 {
 		t.Errorf("entry IDs = %v", request.EntryIDs)
 	}
-	want := "<p>Thanks everyone</p><br><div>Signing off with a tag!</div>"
+	want := "<ul>\n<li>budget</li>\n<li>hiring</li>\n</ul>\n<p> </p>\n<p>Thanks everyone</p><br><div>Signing off with a tag!</div>"
 	if request.Message.Content != want {
 		t.Errorf("content = %q, want %q", request.Message.Content, want)
 	}
